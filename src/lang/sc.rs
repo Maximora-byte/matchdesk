@@ -903,5 +903,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable Unicode input", "Abìlita s'intrada Unicode"),
         ("unicode-input-tip", "Catura su testu Unicode imbiadu dae ainas comente KeePassXC Auto-Type. Bisòngiat sa mitza de intrada 1."),
         ("Fill and crop", ""),
+        ("Keyboard mode", "Modalidade de tecladu"),
     ].iter().cloned().collect();
 }

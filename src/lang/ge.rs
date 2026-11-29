@@ -903,5 +903,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable Unicode input", "Unicode შეყვანის ჩართვა"),
         ("unicode-input-tip", "Unicode ტექსტის მიღება, რომელსაც აგზავნიან ისეთი ხელსაწყოები, როგორიცაა KeePassXC Auto-Type. საჭიროა შეყვანის წყარო 1."),
         ("Fill and crop", ""),
+        ("Keyboard mode", "კლავიატურის რეჟიმი"),
     ].iter().cloned().collect();
 }

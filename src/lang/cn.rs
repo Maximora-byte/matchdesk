@@ -1028,5 +1028,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable Unicode input", "启用 Unicode 输入"),
         ("unicode-input-tip", "捕获 KeePassXC 自动输入等工具发送的 Unicode 文本。需要使用输入源 1。"),
         ("Fill and crop", "填满并裁剪"),
+        ("Keyboard mode", "键盘模式"),
     ].iter().cloned().collect();
 }
