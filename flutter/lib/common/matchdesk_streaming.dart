@@ -9,10 +9,12 @@ import 'matchdesk_stream_profile.dart';
 class MatchDeskStreaming {
   static const _embeddedChannel = MethodChannel('rustdesk/moonlight');
   static const _androidChannel = MethodChannel('matchdesk/moonlight-launcher');
+  static const _androidEmbeddedChannel =
+      MethodChannel('com.maximora.matchdesk/moonlight');
   static const _flatpakAppId = 'com.moonlight_stream.Moonlight';
   static final _hostCharacters = RegExp(r'^[A-Za-z0-9.:\[\]-]+$');
 
-  static bool get copiesHostToClipboard =>
+  static bool get isAndroid =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   static bool get canPairHost =>
@@ -23,16 +25,16 @@ class MatchDeskStreaming {
         TargetPlatform.linux,
       }.contains(defaultTargetPlatform);
 
-  static bool get usesExternalClient => copiesHostToClipboard || canPairHost;
+  static bool get supportsEmbeddedTailnet =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
   static bool get supportsStreamProfileEditor =>
-      !kIsWeb &&
-      (defaultTargetPlatform == TargetPlatform.iOS || usesExternalClient);
+      supportsEmbeddedTailnet || isAndroid || canPairHost;
 
   static Future<bool> isAvailable() async {
     if (kIsWeb) return false;
-    if (usesExternalClient) return true;
-    if (defaultTargetPlatform != TargetPlatform.iOS) return false;
+    if (isAndroid || canPairHost) return true;
+    if (!supportsEmbeddedTailnet) return false;
     try {
       return await _embeddedChannel.invokeMethod<bool>('available') == true;
     } on MissingPluginException {
@@ -42,12 +44,22 @@ class MatchDeskStreaming {
     }
   }
 
+  static Future<bool> hasEmbeddedAndroidPlayer() async {
+    if (!isAndroid) return false;
+    try {
+      return await _androidEmbeddedChannel.invokeMethod<bool>('available') ==
+          true;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
   static Future<void> open({
     required String host,
     bool useTailnet = false,
     MatchDeskStreamProfile profile = const MatchDeskStreamProfile(),
   }) async {
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+    if (supportsEmbeddedTailnet) {
       final overrides = profile.embeddedArguments();
       return _embeddedChannel.invokeMethod<void>('open', {
         'host': host,
@@ -55,11 +67,19 @@ class MatchDeskStreaming {
         if (overrides.isNotEmpty) 'streamProfile': overrides,
       });
     }
-    if (!usesExternalClient) {
+    if (!isAndroid && !canPairHost) {
       throw MissingPluginException('No Moonlight client on this platform.');
     }
     final address = _externalAddress(host);
-    if (copiesHostToClipboard) {
+    if (isAndroid) {
+      if (await hasEmbeddedAndroidPlayer()) {
+        final opened = await _androidEmbeddedChannel.invokeMethod<bool>(
+            'openStream', {'address': address, ...profile.androidArguments()});
+        if (opened != true) {
+          throw PlatformException(code: 'moonlight_launch_failed');
+        }
+        return;
+      }
       return _androidChannel.invokeMethod<void>('open', {'host': address});
     }
     return _launchDesktop(

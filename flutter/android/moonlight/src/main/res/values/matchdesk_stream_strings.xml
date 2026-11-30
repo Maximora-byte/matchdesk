@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="matchdesk_stream_connecting">Connecting to Sunshine…</string>
+    <string name="matchdesk_stream_enter_pin">Open the PIN page in Sunshine on your computer and enter %1$s.</string>
+    <string name="matchdesk_stream_invalid_request">Check the Sunshine address and selected stream settings.</string>
+    <string name="matchdesk_stream_connection_failed">Could not reach Sunshine. Check the host address, service and network.</string>
+    <string name="matchdesk_stream_paired_failed">Could not open the paired Sunshine host. Check the network first. Pair again if the host pairing changed.</string>
+    <string name="matchdesk_stream_pair_failed">Sunshine pairing was unsuccessful. Return to the computer card and try again.</string>
+    <string name="matchdesk_stream_save_failed">Could not save the Sunshine pairing.</string>
+    <string name="matchdesk_stream_forget_pin">Pair again</string>
+    <string name="matchdesk_stream_choose_app">Choose a Sunshine app</string>
+    <string name="matchdesk_stream_no_apps">The Sunshine host does not have any streaming apps configured.</string>
+</resources>

@@ -1560,6 +1560,14 @@ jobs:
           ndk-version: ${{ env.NDK_VERSION }}
           add-to-path: true
 
+      - name: Prepare embedded Moonlight Android
+        if: ${{ inputs.matchdesk-preview }}
+        shell: bash
+        run: |
+          sdkmanager 'platforms;android-37.0' 'ndk;28.2.13676358'
+          python3 scripts/prepare-android-moonlight.py "$RUNNER_TEMP/moonlight-android"
+          echo "ORG_GRADLE_PROJECT_matchdeskMoonlightSource=$RUNNER_TEMP/moonlight-android" >> "$GITHUB_ENV"
+
       - name: Setup vcpkg with Github Actions binary cache
         uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
         with:
@@ -1703,6 +1711,22 @@ jobs:
       - name: Name the Android preview APK
         if: inputs.matchdesk-preview
         run: mv "signed-apk/rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}${{ matrix.job.suffix }}.apk" "MatchDesk-Android-${{ matrix.job.arch }}.apk"
+
+      - name: Verify the Android controller APK and embedded player
+        if: inputs.matchdesk-preview
+        shell: bash
+        env:
+          MATCHDESK_ANDROID_ARCH: ${{ matrix.job.arch }}
+        run: |
+          case "$MATCHDESK_ANDROID_ARCH" in
+            aarch64) abi=arm64-v8a ;;
+            armv7) abi=armeabi-v7a ;;
+            x86_64) abi=x86_64 ;;
+            *) exit 1 ;;
+          esac
+          apk="MatchDesk-Android-$MATCHDESK_ANDROID_ARCH.apk"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "$apk" |
+            python3 scripts/verify-matchdesk-android-apk.py "$apk" "$abi"
 
       - name: Upload MatchDesk Android preview
         if: inputs.matchdesk-preview

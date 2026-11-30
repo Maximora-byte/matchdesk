@@ -1,0 +1,152 @@
+diff --git a/app/src/main/java/com/limelight/Game.java b/app/src/main/java/com/limelight/Game.java
+index 8d369b3eabf662c67f047311cad8b6337e1d68af..41a136a532df1643f0840f5873148523e43d6b3e 100644
+--- a/app/src/main/java/com/limelight/Game.java
++++ b/app/src/main/java/com/limelight/Game.java
+@@ -217,6 +217,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
+ 
+         // Read the stream preferences
+         prefConfig = PreferenceConfiguration.readPreferences(this);
++        com.limelight.matchdesk.MatchDeskStreamActivity.applyProfile(getIntent(), prefConfig);
+         tombstonePrefs = Game.this.getSharedPreferences("DecoderTombstone", 0);
+ 
+         // Enter landscape unless we're on a square screen
+diff --git a/app/src/main/java/com/limelight/nvstream/http/NvHTTP.java b/app/src/main/java/com/limelight/nvstream/http/NvHTTP.java
+index ccf1921ad3b172f9e3b1af249ef09bab8d255452..312df6e6415c916ac3dfb7b395baf6e16f58dfc2 100644
+--- a/app/src/main/java/com/limelight/nvstream/http/NvHTTP.java
++++ b/app/src/main/java/com/limelight/nvstream/http/NvHTTP.java
+@@ -32,7 +32,6 @@ import javax.net.ssl.HostnameVerifier;
+ import javax.net.ssl.HttpsURLConnection;
+ import javax.net.ssl.KeyManager;
+ import javax.net.ssl.SSLContext;
+-import javax.net.ssl.SSLHandshakeException;
+ import javax.net.ssl.SSLPeerUnverifiedException;
+ import javax.net.ssl.SSLSession;
+ import javax.net.ssl.SSLSocket;
+@@ -46,7 +45,6 @@ import org.xmlpull.v1.XmlPullParser;
+ import org.xmlpull.v1.XmlPullParserException;
+ import org.xmlpull.v1.XmlPullParserFactory;
+ 
+-import com.limelight.BuildConfig;
+ import com.limelight.LimeLog;
+ import com.limelight.nvstream.ConnectionContext;
+ import com.limelight.nvstream.http.PairingManager.PairState;
+@@ -71,7 +69,7 @@ public class NvHTTP {
+     public static final int READ_TIMEOUT = 7000;
+ 
+     // Print URL and content to logcat on debug builds
+-    private static boolean verbose = BuildConfig.DEBUG;
++    private static final boolean verbose = false;
+ 
+     private HttpUrl baseUrlHttp;
+ 
+@@ -134,23 +132,11 @@ public class NvHTTP {
+                 throw new IllegalStateException("Should never be called");
+             }
+             public void checkServerTrusted(X509Certificate[] certs, String authType) throws CertificateException {
+-                try {
+-                    // Try the default trust manager first to allow pairing with certificates
+-                    // that chain up to a trusted root CA. This will raise CertificateException
+-                    // if the certificate is not trusted (expected for GFE's self-signed certs).
++                X509Certificate pinned = NvHTTP.this.serverCert;
++                if (pinned == null) {
+                     defaultTrustManager.checkServerTrusted(certs, authType);
+-                } catch (CertificateException e) {
+-                    // Check the server certificate if we've paired to this host
+-                    if (certs.length == 1 && NvHTTP.this.serverCert != null) {
+-                        if (!certs[0].equals(NvHTTP.this.serverCert)) {
+-                            throw new CertificateException("Certificate mismatch");
+-                        }
+-                    }
+-                    else {
+-                        // The cert chain doesn't look like a self-signed cert or we don't have
+-                        // a certificate pinned, so re-throw the original validation error.
+-                        throw e;
+-                    }
++                } else if (certs.length == 0 || !pinned.equals(certs[0])) {
++                    throw new CertificateException("Certificate mismatch");
+                 }
+             }
+         };
+@@ -178,6 +164,8 @@ public class NvHTTP {
+                 .readTimeout(READ_TIMEOUT, TimeUnit.MILLISECONDS)
+                 .connectTimeout(LONG_CONNECTION_TIMEOUT, TimeUnit.MILLISECONDS)
+                 .proxy(Proxy.NO_PROXY)
++                .followRedirects(false)
++                .followSslRedirects(false)
+                 .fastFallback(false)
+                 .build();
+ 
+@@ -300,54 +288,10 @@ public class NvHTTP {
+     }
+     
+     public String getServerInfo(boolean likelyOnline) throws IOException, XmlPullParserException {
+-        String resp;
+-
+-        // If we believe the PC is online, give it a little extra time to respond
+         OkHttpClient client = likelyOnline ? httpClientLongConnectTimeout : httpClientShortConnectTimeout;
+-        
+-        //
+-        // TODO: Shield Hub uses HTTP for this and is able to get an accurate PairStatus with HTTP.
+-        // For some reason, we always see PairStatus is 0 over HTTP and only 1 over HTTPS. It looks
+-        // like there are extra request headers required to make this stuff work over HTTP.
+-        //
+-
+-        // When we have a pinned cert, use HTTPS to fetch serverinfo and fall back on cert mismatch
+-        if (serverCert != null) {
+-            try {
+-                try {
+-                    resp = openHttpConnectionToString(client, getHttpsUrl(likelyOnline), "serverinfo");
+-                } catch (SSLHandshakeException e) {
+-                    // Detect if we failed due to a server cert mismatch
+-                    if (e.getCause() instanceof CertificateException) {
+-                        // Jump to the GfeHttpResponseException exception handler to retry
+-                        // over HTTP which will allow us to pair again to update the cert
+-                        throw new HostHttpResponseException(401, "Server certificate mismatch");
+-                    }
+-                    else {
+-                        throw e;
+-                    }
+-                }
+-
+-                // This will throw an exception if the request came back with a failure status.
+-                // We want this because it will throw us into the HTTP case if the client is unpaired.
+-                getServerVersion(resp);
+-            }
+-            catch (HostHttpResponseException e) {
+-                if (e.getErrorCode() == 401) {
+-                    // Cert validation error - fall back to HTTP
+-                    return openHttpConnectionToString(client, baseUrlHttp, "serverinfo");
+-                }
+-
+-                // If it's not a cert validation error, throw it
+-                throw e;
+-            }
+-
+-            return resp;
+-        }
+-        else {
+-            // No pinned cert, so use HTTP
+-            return openHttpConnectionToString(client, baseUrlHttp, "serverinfo");
+-        }
++        // Pairing starts over HTTP. Once a certificate is pinned, never downgrade server metadata.
++        return openHttpConnectionToString(client, serverCert == null ? baseUrlHttp : getHttpsUrl(likelyOnline),
++                "serverinfo");
+     }
+ 
+     private static ComputerDetails.AddressTuple makeTuple(String address, int port) {
+@@ -704,8 +648,14 @@ public class NvHTTP {
+         }
+     }
+ 
++    public void cancelMatchDeskRequests() {
++        httpClientLongConnectTimeout.dispatcher().cancelAll();
++    }
++
+     String executePairingCommand(String additionalArguments, boolean enableReadTimeout) throws HostHttpResponseException, IOException {
+-        return openHttpConnectionToString(enableReadTimeout ? httpClientLongConnectTimeout : httpClientLongConnectNoReadTimeout,
++        OkHttpClient client = enableReadTimeout ? httpClientLongConnectTimeout :
++                httpClientLongConnectTimeout.newBuilder().readTimeout(120, TimeUnit.SECONDS).build();
++        return openHttpConnectionToString(client,
+                 baseUrlHttp, "pair", "devicename=roth&updateState=1&" + additionalArguments);
+     }
+ 

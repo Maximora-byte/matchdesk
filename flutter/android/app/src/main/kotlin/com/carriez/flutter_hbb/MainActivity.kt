@@ -2,7 +2,6 @@ package com.carriez.flutter_hbb
 
 /**
  * Handle events from flutter
- * Request MediaProjection permission
  *
  * Inspired by [droidVNC-NG] https://github.com/bk138/droidVNC-NG
  */
@@ -121,13 +120,6 @@ class MainActivity : FlutterActivity() {
         return super.dispatchKeyEvent(event)
     }
 
-    private fun requestMediaProjection() {
-        val intent = Intent(this, PermissionRequestTransparentActivity::class.java).apply {
-            action = ACT_REQUEST_MEDIA_PROJECTION
-        }
-        startActivityForResult(intent, REQ_INVOKE_PERMISSION_ACTIVITY_MEDIA_PROJECTION)
-    }
-
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (documentPicker.onResult(requestCode, resultCode, data)) return
@@ -241,9 +233,6 @@ class MainActivity : FlutterActivity() {
             }
             return
         }
-        if (requestCode == REQ_INVOKE_PERMISSION_ACTIVITY_MEDIA_PROJECTION && resultCode == RES_FAILED) {
-            flutterMethodChannel?.invokeMethod("on_media_projection_canceled", null)
-        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -291,17 +280,7 @@ class MainActivity : FlutterActivity() {
             if (documentPicker.handle(call, result)) return@setMethodCallHandler
             // make sure result will be invoked, otherwise flutter will await forever
             when (call.method) {
-                "init_service" -> {
-                    Intent(activity, MainService::class.java).also {
-                        bindService(it, serviceConnection, Context.BIND_AUTO_CREATE)
-                    }
-                    if (MainService.isReady) {
-                        result.success(false)
-                        return@setMethodCallHandler
-                    }
-                    requestMediaProjection()
-                    result.success(true)
-                }
+                "init_service" -> result.success(false)
                 "start_capture" -> {
                     mainService?.let {
                         result.success(it.startCapture())

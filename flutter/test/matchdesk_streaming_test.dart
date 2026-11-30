@@ -8,12 +8,64 @@ void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
   const embeddedChannel = MethodChannel('rustdesk/moonlight');
   const androidChannel = MethodChannel('matchdesk/moonlight-launcher');
+  const androidEmbeddedChannel =
+      MethodChannel('com.maximora.matchdesk/moonlight');
 
   tearDown(() {
     debugDefaultTargetPlatformOverride = null;
     final messenger = binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(embeddedChannel, null);
     messenger.setMockMethodCallHandler(androidChannel, null);
+    messenger.setMockMethodCallHandler(androidEmbeddedChannel, null);
+  });
+
+  test('Android starts the embedded player with settings for the selected PC',
+      () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    MethodCall? launch;
+    final messenger = binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(androidEmbeddedChannel, (call) async {
+      if (call.method == 'available') return true;
+      launch = call;
+      return true;
+    });
+    messenger.setMockMethodCallHandler(androidChannel,
+        (_) async => fail('Embedded playback must stay in Match ALL Desk.'));
+
+    await MatchDeskStreaming.open(
+      host: '100.70.8.9',
+      profile: const MatchDeskStreamProfile(
+        resolution: '1920x1080',
+        fps: 90,
+        bitrate: 40000,
+      ),
+    );
+    expect(launch?.method, 'openStream');
+    expect(launch?.arguments, {
+      'address': '100.70.8.9',
+      'width': 1920,
+      'height': 1080,
+      'fps': 90,
+      'bitrateMbps': 40,
+    });
+  });
+
+  test('Android surfaces embedded errors without opening another app',
+      () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    final messenger = binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(androidEmbeddedChannel, (call) async {
+      if (call.method == 'available') return true;
+      throw PlatformException(code: 'embedded_player_failed');
+    });
+    messenger.setMockMethodCallHandler(androidChannel,
+        (_) async => fail('An embedded error must never trigger handoff.'));
+
+    await expectLater(
+      MatchDeskStreaming.open(host: 'gaming-pc.local'),
+      throwsA(isA<PlatformException>()
+          .having((error) => error.code, 'code', 'embedded_player_failed')),
+    );
   });
 
   test('Android forwards the selected host to the installed Moonlight launcher',

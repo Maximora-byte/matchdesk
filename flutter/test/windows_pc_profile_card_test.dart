@@ -131,6 +131,60 @@ void main() {
     });
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
+  testWidgets('Android device card launches in-app with its saved profile',
+      (tester) async {
+    const channel = MethodChannel('com.maximora.matchdesk/moonlight');
+    MethodCall? launch;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'available') return true;
+      launch = call;
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: WindowsPcProfileCard(
+          initialProfile: '{"peerId":"pc","host":"gaming-pc.local",'
+              '"streamProfile":{"codec":"HEVC","fps":90,"trackpad":false}}',
+          saveProfile: (_) async {},
+          connectDesktop: (_) {},
+          translate: (name) => name,
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Paste the copied host address in Moonlight.'),
+        findsNothing);
+    await tester.tap(find.text('Streaming settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Copy to clipboard'), findsNothing);
+    expect(find.text('Display mode'), findsNothing);
+    expect(find.text('Codec'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Game streaming'));
+    await tester.pumpAndSettle();
+    expect(launch?.method, 'openStream');
+    expect(launch?.arguments, {
+      'address': 'gaming-pc.local',
+      'fps': 90,
+      'codec': 'hevc',
+      'trackpad': false,
+    });
+
+    await tester.tap(find.byTooltip('Edit'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Use Tailscale for game streaming'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).last, '100.70.8.9');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Game streaming'));
+    await tester.pumpAndSettle();
+    expect((launch?.arguments as Map)['address'], '100.70.8.9');
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
   testWidgets(
       'device shortcuts open file and terminal sessions for the saved ID',
       (tester) async {

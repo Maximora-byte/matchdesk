@@ -10,11 +10,13 @@ class MatchDeskStreamProfileDialog extends StatefulWidget {
     required this.androidHandoff,
     required this.translate,
     this.embedded = false,
+    this.embeddedAndroid = false,
   });
 
   final MatchDeskStreamProfile profile;
   final bool androidHandoff;
   final bool embedded;
+  final bool embeddedAndroid;
   final String Function(String) translate;
 
   @override
@@ -120,7 +122,7 @@ class _MatchDeskStreamProfileDialogState
             if (!widget.embedded) ...[
               _field('Codec', _codec, MatchDeskStreamProfile.codecs, _codecName,
                   (v) => setState(() => _codec = v)),
-              if (!widget.androidHandoff)
+              if (!widget.androidHandoff && !widget.embeddedAndroid)
                 _field(
                     'Display mode',
                     _displayMode,

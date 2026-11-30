@@ -100,18 +100,36 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
   String? _selectedId;
   _WindowsPcProfile? get _profile => _devices[_selectedId];
   bool _busy = false;
+  bool _embeddedAndroidPlayer = false;
   String? _actionError;
   bool? _tailnetAvailable;
   bool _tailnetBusy = false;
   String? _tailnetState;
   String? _tailnetError;
 
+  bool get _androidHandoff =>
+      MatchDeskStreaming.isAndroid && !_embeddedAndroidPlayer;
+
   @override
   void initState() {
     super.initState();
     _loadDevices();
-    if (widget.streamingAvailable && !MatchDeskStreaming.usesExternalClient) {
+    if (widget.streamingAvailable &&
+        MatchDeskStreaming.supportsEmbeddedTailnet) {
       _checkTailnetAvailability();
+    }
+    if (widget.streamingAvailable && MatchDeskStreaming.isAndroid) {
+      _checkAndroidPlayer();
+    }
+  }
+
+  Future<void> _checkAndroidPlayer() async {
+    try {
+      if (await MatchDeskStreaming.hasEmbeddedAndroidPlayer() && mounted) {
+        setState(() => _embeddedAndroidPlayer = true);
+      }
+    } on PlatformException catch (error) {
+      _showStreamingError(error);
     }
   }
 
@@ -260,7 +278,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
     final useTailnet = profile?.useTailnet == true;
     final streamHost = useTailnet ? profile?.tailnetHost : profile?.host;
     final useEmbeddedTailnet =
-        useTailnet && !MatchDeskStreaming.usesExternalClient;
+        useTailnet && MatchDeskStreaming.supportsEmbeddedTailnet;
     final tailnetCanOpen = _tailnetAvailable == true &&
         !_tailnetBusy &&
         _tailnetState != 'NeedsLogin' &&
@@ -465,7 +483,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
                   ],
                 ),
               if (widget.streamingAvailable &&
-                  MatchDeskStreaming.copiesHostToClipboard &&
+                  _androidHandoff &&
                   streamHost?.isNotEmpty == true)
                 Padding(
                   padding: const EdgeInsets.only(top: 10),
@@ -560,7 +578,8 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
     var tailnetHost = current?.tailnetHost ?? '';
     var tailnetDraft = tailnetHost;
     var useTailnet = current?.useTailnet ?? false;
-    final showTailnetSwitch = _tailnetAvailable == true || useTailnet;
+    final showTailnetSwitch =
+        _tailnetAvailable == true || _embeddedAndroidPlayer || useTailnet;
     final profile = await showDialog<_WindowsPcProfile>(
       context: context,
       builder: (dialogContext) {
@@ -690,8 +709,9 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
       context: context,
       builder: (context) => MatchDeskStreamProfileDialog(
         profile: profile.streamProfile,
-        androidHandoff: MatchDeskStreaming.copiesHostToClipboard,
-        embedded: !MatchDeskStreaming.usesExternalClient,
+        androidHandoff: _androidHandoff,
+        embedded: MatchDeskStreaming.supportsEmbeddedTailnet,
+        embeddedAndroid: _embeddedAndroidPlayer,
         translate: widget.translate,
       ),
     );
@@ -725,7 +745,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
     }
     if (mounted &&
         profile.useTailnet &&
-        !MatchDeskStreaming.usesExternalClient) {
+        MatchDeskStreaming.supportsEmbeddedTailnet) {
       await _updateTailnet();
     }
   }

@@ -565,7 +565,7 @@ _registerEventHandler() {
       reloadAllWindows();
     });
   }
-  if (isAndroid) {
+  if (isAndroid && !bind.isOutgoingOnly()) {
     platformFFI.registerEventHandler(
         'android_needs_deploy', 'android_needs_deploy', (_) async {
       WidgetsBinding.instance.addPostFrameCallback((_) {

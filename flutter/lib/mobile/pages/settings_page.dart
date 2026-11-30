@@ -165,29 +165,43 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       var update = false;
 
-      if (_hasIgnoreBattery) {
-        if (await checkAndUpdateIgnoreBatteryStatus()) {
+      final hostSettings = isAndroid && !bind.isOutgoingOnly();
+      if (hostSettings) {
+        if (_hasIgnoreBattery && await checkAndUpdateIgnoreBatteryStatus()) {
           update = true;
         }
-      }
-
-      if (await checkAndUpdateStartOnBoot()) {
-        update = true;
-      }
-
-      // start on boot depends on ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS and SYSTEM_ALERT_WINDOW
-      var enableStartOnBoot =
-          await gFFI.invokeMethod(AndroidChannel.kGetStartOnBootOpt);
-      if (enableStartOnBoot) {
-        if (!await canStartOnBoot()) {
+        if (await checkAndUpdateStartOnBoot()) {
+          update = true;
+        }
+        // Start on boot requires permission to ignore battery optimizations
+        // and to display over other apps.
+        var enableStartOnBoot =
+            await gFFI.invokeMethod(AndroidChannel.kGetStartOnBootOpt);
+        if (enableStartOnBoot && !await canStartOnBoot()) {
           enableStartOnBoot = false;
           gFFI.invokeMethod(AndroidChannel.kSetStartOnBootOpt, false);
         }
-      }
 
-      if (enableStartOnBoot != _enableStartOnBoot) {
-        update = true;
-        _enableStartOnBoot = enableStartOnBoot;
+        if (enableStartOnBoot != _enableStartOnBoot) {
+          update = true;
+          _enableStartOnBoot = enableStartOnBoot;
+        }
+        var floatingWindowDisabled =
+            bind.mainGetLocalOption(key: kOptionDisableFloatingWindow) == "Y" ||
+                !await AndroidPermissionManager.check(kSystemAlertWindow);
+        if (floatingWindowDisabled != _floatingWindowDisabled) {
+          update = true;
+          _floatingWindowDisabled = floatingWindowDisabled;
+        }
+
+        final keepScreenOn = _floatingWindowDisabled
+            ? KeepScreenOn.never
+            : optionToKeepScreenOn(
+                bind.mainGetLocalOption(key: kOptionKeepScreenOn));
+        if (keepScreenOn != _keepScreenOn) {
+          update = true;
+          _keepScreenOn = keepScreenOn;
+        }
       }
 
       var checkUpdateOnStartup =
@@ -195,23 +209,6 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
       if (checkUpdateOnStartup != _checkUpdateOnStartup) {
         update = true;
         _checkUpdateOnStartup = checkUpdateOnStartup;
-      }
-
-      var floatingWindowDisabled =
-          bind.mainGetLocalOption(key: kOptionDisableFloatingWindow) == "Y" ||
-              !await AndroidPermissionManager.check(kSystemAlertWindow);
-      if (floatingWindowDisabled != _floatingWindowDisabled) {
-        update = true;
-        _floatingWindowDisabled = floatingWindowDisabled;
-      }
-
-      final keepScreenOn = _floatingWindowDisabled
-          ? KeepScreenOn.never
-          : optionToKeepScreenOn(
-              bind.mainGetLocalOption(key: kOptionKeepScreenOn));
-      if (keepScreenOn != _keepScreenOn) {
-        update = true;
-        _keepScreenOn = keepScreenOn;
       }
 
       final fingerprint = await bind.mainGetFingerprint();
@@ -252,7 +249,9 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
+    if (state == AppLifecycleState.resumed &&
+        isAndroid &&
+        !bind.isOutgoingOnly()) {
       () async {
         final ibs = await checkAndUpdateIgnoreBatteryStatus();
         final sob = await checkAndUpdateStartOnBoot();

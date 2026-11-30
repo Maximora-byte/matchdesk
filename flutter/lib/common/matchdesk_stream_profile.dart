@@ -64,6 +64,20 @@ class MatchDeskStreamProfile {
         if (_valid(bitrate, bitrates) case final value?) 'bitrate': value,
       };
 
+  Map<String, Object> androidArguments() {
+    final dimensions = _valid(resolution, resolutions)?.split('x');
+    return {
+      if (dimensions != null) 'width': int.parse(dimensions[0]),
+      if (dimensions != null) 'height': int.parse(dimensions[1]),
+      if (_valid(fps, frameRates) case final value?) 'fps': value,
+      if (_valid(bitrate, bitrates) case final value?)
+        'bitrateMbps': value ~/ 1000,
+      if (_valid(codec, codecs) case final value?) 'codec': value.toLowerCase(),
+      if (trackpad case final value?) 'trackpad': value,
+      if (swapButtons case final value?) 'swapButtons': value,
+    };
+  }
+
   // Moonlight Qt 4.2.1 accepts these options on its stream subcommand.
   List<String> desktopArguments() => [
         if (_valid(resolution, resolutions) case final value?) ...[

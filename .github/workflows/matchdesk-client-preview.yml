@@ -14,6 +14,8 @@ on:
       - 'flutter/linux/**'
       - 'flutter/macos/**'
       - 'flutter/windows/**'
+      - 'scripts/prepare-android-moonlight.py'
+      - 'scripts/verify-matchdesk-android-apk.py'
       - 'packaging/unix-host/**'
       - '.github/workflows/flutter-build.yml'
       - '.github/workflows/matchdesk-client-preview.yml'
