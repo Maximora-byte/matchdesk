@@ -224,7 +224,7 @@ index 39bd354..5bdb011 100644
          [request.response populateWithData:requestResp];
 +
 +        if (_host.loopbackOnly && _host.uuid.length != 0 &&
-+            [request.response isKindOfClass:ServerInfoResponse.class] && [request.response isStatusOk] &&
++            [request.response isKindOfClass:ServerInfoResponse.class] && request.response.statusCode == 200 &&
 +            ![[[(ServerInfoResponse *)request.response getStringTag:TAG_UNIQUE_ID] trim] isEqualToString:_host.uuid]) {
 +            request.response.statusCode = EHOSTUNREACH;
 +            request.response.statusMessage = @"The Sunshine host on this Tailnet route changed.";
