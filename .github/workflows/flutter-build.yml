@@ -1564,7 +1564,8 @@ jobs:
         if: ${{ inputs.matchdesk-preview }}
         shell: bash
         run: |
-          sdkmanager 'platforms;android-37.0' 'ndk;28.2.13676358'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
+            'platforms;android-37.0' 'ndk;28.2.13676358'
           python3 scripts/prepare-android-moonlight.py "$RUNNER_TEMP/moonlight-android"
           echo "ORG_GRADLE_PROJECT_matchdeskMoonlightSource=$RUNNER_TEMP/moonlight-android" >> "$GITHUB_ENV"
 
