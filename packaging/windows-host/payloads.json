@@ -1,0 +1,23 @@
+{
+  "components": [
+    {
+      "id": "RustDesk",
+      "filename": "rustdesk.msi",
+      "url": "https://github.com/rustdesk/rustdesk/releases/download/1.5.3/rustdesk-1.5.3-x86_64.msi",
+      "sha256": "27f6bfb48a93d524860dd7f4a79e349be14b6dc71295746cf132a060ba4869c8"
+    },
+    {
+      "id": "Tailscale",
+      "filename": "tailscale.msi",
+      "url": "https://pkgs.tailscale.com/stable/tailscale-setup-1.104.7-amd64.msi",
+      "sha256": "676b5b32fdd1aeaee90d8e8f38e222635b216fbdfbf877bf01cb1d7cda330ec5",
+      "publisher": "CN=Tailscale Inc."
+    },
+    {
+      "id": "Sunshine",
+      "filename": "sunshine.zip",
+      "url": "https://github.com/SunshineStream/Sunshine/releases/download/v2026.914.233613/Sunshine-Windows-AMD64-lite.zip",
+      "sha256": "233008e46f4c0e501a586cbfd6c4fd4a4c0d414a0b5fc7f13c070eb92ec3824b"
+    }
+  ]
+}

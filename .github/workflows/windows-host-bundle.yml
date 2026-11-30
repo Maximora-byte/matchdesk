@@ -1,0 +1,153 @@
+name: Windows host setup
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - prototype/windows-host
+    paths:
+      - 'packaging/windows-host/**'
+      - '.github/workflows/windows-host-bundle.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-smoke-test:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+
+      - name: Build the setup bootstrapper
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $innoSetup = Join-Path $env:RUNNER_TEMP 'innosetup-6.4.3.exe'
+          $compilerDir = Join-Path $env:RUNNER_TEMP 'Inno Setup 6.4.3'
+          $compilerUrl = 'https://github.com/jrsoftware/issrc/releases/download/is-6_4_3/innosetup-6.4.3.exe'
+          $compilerSha256 = 'f3c42116542c4cc57263c5ba6c4feabfc49fe771f2f98a79d2f7628b8762723b'
+          curl.exe --fail --silent --show-error --location --retry 3 --output $innoSetup $compilerUrl
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup download failed: $LASTEXITCODE" }
+          if ((Get-FileHash -LiteralPath $innoSetup -Algorithm SHA256).Hash -ne $compilerSha256) {
+            throw 'Inno Setup compiler package SHA-256 mismatch.'
+          }
+          $compilerInstall = Start-Process -FilePath $innoSetup -ArgumentList @(
+            '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', '/PORTABLE=1', ('/DIR="{0}"' -f $compilerDir)
+          ) -Wait -PassThru
+          if ($compilerInstall.ExitCode -ne 0) { throw "Compiler setup failed: $($compilerInstall.ExitCode)" }
+          ./packaging/windows-host/Build-WindowsHost.ps1 -IsccPath (Join-Path $compilerDir 'ISCC.exe')
+
+      - name: Install from official sources and repair on the disposable Windows runner
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $artifactDir = (Resolve-Path 'dist/windows-host').ProviderPath
+          $installer = Join-Path $artifactDir 'WindowsHost-x64-Setup.exe'
+          $appDir = Join-Path $env:ProgramFiles 'RustDesk Windows Host'
+          $shortcut = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'RustDesk Windows Host.lnk'
+          $serviceNames = 'RustDesk', 'Tailscale', 'SunshineService'
+          $tailscale = Join-Path $env:ProgramFiles 'Tailscale\tailscale.exe'
+
+          function Assert-HostServices {
+            foreach ($name in $serviceNames) {
+              $service = Get-Service -Name $name
+              $service.WaitForStatus('Running', [TimeSpan]::FromSeconds(30))
+              if ($name -in 'Tailscale', 'SunshineService' -and $service.StartType -ne 'Automatic') {
+                throw "$name is not set to start automatically."
+              }
+              Write-Host "$name service is running."
+            }
+          }
+
+          function Get-HostSnapshot {
+            $services = foreach ($name in $serviceNames) {
+              Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$name" |
+                Select-Object ImagePath, Start, ObjectName
+            }
+            $profiles = & $tailscale switch --list --json
+            if ($LASTEXITCODE -ne 0) { throw 'Could not read Tailscale profiles.' }
+            [pscustomobject]@{
+              Services = $services
+              Profiles = ConvertFrom-Json -InputObject ($profiles -join "`n") -NoEnumerate
+            } | ConvertTo-Json -Depth 5 -Compress
+          }
+
+          if (Get-Service -Name $serviceNames -ErrorAction SilentlyContinue) {
+            throw 'The smoke test requires a runner without the bundled services.'
+          }
+          foreach ($run in 1, 2) {
+            $log = Join-Path $artifactDir "windows-host-install-$run.log"
+            $setup = Start-Process -FilePath $installer -ArgumentList @(
+              '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/RESTARTEXITCODE=3010', ('/LOG="{0}"' -f $log)
+            ) -Wait -PassThru
+            if ($setup.ExitCode -notin 0, 3010) {
+              throw "Setup run $run failed with exit code $($setup.ExitCode). See $log."
+            }
+            Write-Host "Setup run $run exited with code $($setup.ExitCode)."
+            Assert-HostServices
+            if (-not (Test-Path -LiteralPath $shortcut -PathType Leaf)) {
+              throw 'The common Start menu shortcut is missing.'
+            }
+            $snapshot = Get-HostSnapshot
+            if ($run -eq 1) {
+              $freshSnapshot = $snapshot
+            } elseif ($freshSnapshot -cne $snapshot) {
+              throw 'Reinstall changed registered services or the Tailscale profile list.'
+            }
+          }
+          Write-Host 'Reinstall retained service registration and the original Tailscale profile list. No account was authenticated.'
+
+          for ($attempt = 0; $attempt -lt 30; $attempt++) {
+            $serverInfo = curl.exe --silent --fail --max-time 2 --noproxy '*' http://127.0.0.1:47989/serverinfo
+            if ($LASTEXITCODE -eq 0 -and ([xml]($serverInfo -join "`n")).root.status_code -eq '200') { break }
+            Start-Sleep -Seconds 2
+          }
+          if ($attempt -eq 30) { throw 'Sunshine did not return a successful local GameStream /serverinfo response.' }
+          Write-Host 'Sunshine returned GameStream /serverinfo status 200 on localhost.'
+
+          $uninstallLog = Join-Path $artifactDir 'windows-host-uninstall.log'
+          $uninstaller = Get-ChildItem -LiteralPath $appDir -Filter 'unins*.exe' -File | Select-Object -First 1
+          if (-not $uninstaller) { throw 'Setup uninstaller is missing.' }
+          $uninstall = Start-Process -FilePath $uninstaller.FullName -ArgumentList @(
+            '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', ('/LOG="{0}"' -f $uninstallLog)
+          ) -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0) { throw "Uninstall failed with exit code $($uninstall.ExitCode)." }
+          if ((Get-Service SunshineService -ErrorAction SilentlyContinue) -or (Test-Path -LiteralPath $shortcut)) {
+            throw 'Uninstall left a managed Sunshine service or Start menu shortcut.'
+          }
+          foreach ($name in 'RustDesk', 'Tailscale') {
+            if ((Get-Service -Name $name).Status -ne 'Running') { throw "$name service is not running after uninstall." }
+          }
+          Write-Host 'Uninstall removed the managed Sunshine service and launcher and retained both vendor services.'
+
+      - name: Publish the verified setup and checksum
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: windows-host-x64-setup
+          path: |
+            dist/windows-host/WindowsHost-x64-Setup.exe
+            dist/windows-host/WindowsHost-x64-Setup.exe.sha256
+          if-no-files-found: error
+          compression-level: 0
+
+      - name: Collect vendor logs on failure
+        if: ${{ failure() }}
+        run: |
+          $logDirectory = Join-Path $env:ProgramFiles 'RustDesk Windows Host\logs'
+          if ((Test-Path 'dist/windows-host') -and (Test-Path -LiteralPath $logDirectory)) {
+            Get-ChildItem -LiteralPath $logDirectory -Filter '*.msi.log' -File | ForEach-Object {
+              Copy-Item -LiteralPath $_.FullName -Destination "dist/windows-host/windows-host-$($_.Name)"
+            }
+          }
+
+      - name: Upload smoke test logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: windows-host-smoke-logs
+          path: dist/windows-host/windows-host-*.log
+          if-no-files-found: ignore
