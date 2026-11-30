@@ -38,6 +38,15 @@ func RDCloseTailnetBridge() {
 	node.closeBridge()
 }
 
+//export RDTailnetWake
+func RDTailnetWake(peer, name, target *C.RDConstChar) *C.char {
+	err := node.wake(C.GoString((*C.char)(peer)), C.GoString((*C.char)(name)), C.GoString((*C.char)(target)))
+	if err != nil {
+		return encodeResult(bridgeResult{Error: err.Error()})
+	}
+	return encodeResult(bridgeResult{})
+}
+
 //export RDTailnetFree
 func RDTailnetFree(ptr *C.char) {
 	C.free(unsafe.Pointer(ptr))

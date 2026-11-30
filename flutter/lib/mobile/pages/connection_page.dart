@@ -16,6 +16,7 @@ import '../../common/widgets/autocomplete.dart';
 import '../../consts.dart';
 import '../../models/model.dart';
 import '../../models/platform_model.dart';
+import '../widgets/matchdesk_wake_action.dart';
 import '../widgets/windows_pc_profile_card.dart';
 import 'home_page.dart';
 
@@ -115,6 +116,12 @@ class _ConnectionPageState extends State<ConnectionPage> {
                 saveProfile: (profile) => bind.setLocalFlutterOption(
                     k: WindowsPcProfileCard.profileOptionKey, v: profile),
                 connectDesktop: (id) => connect(context, id),
+                connectFiles: (id) => connect(context, id, isFileTransfer: true),
+                connectTerminal: (id) => connect(context, id, isTerminal: true),
+                buildWakeAction: (peerId, useTailnet) => MatchDeskWakeAction(
+                  peerId: peerId,
+                  useEmbeddedTailnet: useTailnet,
+                ),
                 translate: translate,
               ),
             ),

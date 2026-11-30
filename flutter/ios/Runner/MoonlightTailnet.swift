@@ -97,6 +97,29 @@ final class MoonlightTailnet {
     operations.async { RDCloseTailnetBridge() }
   }
 
+  func wake(peer: String, name: String, target: String,
+            completion: @escaping (Result<Void, Error>) -> Void) {
+    operations.async {
+      do {
+        let status = try self.waitForNode(self.startNode(), promptForLogin: false)
+        guard status.state == "Running" else {
+          throw TailnetError.failure("Sign in to the in-app Tailscale connection before waking the computer.")
+        }
+        let reply = try peer.withCString { address in
+          try name.withCString { domain in
+            try target.withCString { id in
+              try self.readReply(RDTailnetWake(address, domain, id))
+            }
+          }
+        }
+        if let error = reply.error { throw TailnetError.failure(error) }
+        DispatchQueue.main.async { completion(.success(())) }
+      } catch {
+        DispatchQueue.main.async { completion(.failure(error)) }
+      }
+    }
+  }
+
   private func startNode() throws -> Reply {
     let home = try FileManager.default.url(
       for: .applicationSupportDirectory, in: .userDomainMask,

@@ -1342,6 +1342,10 @@ void showOptions(
   List<TToggleMenu> cursorToggles = await toolbarCursor(context, id, gFFI);
   List<TToggleMenu> displayToggles =
       await toolbarDisplayToggle(context, id, gFFI);
+  final lockIndex = displayToggles.indexWhere(
+      (item) => item.actionId == kShortcutActionToggleLockAfterSessionEnd);
+  final lockAfterSession =
+      lockIndex == -1 ? null : displayToggles.removeAt(lockIndex);
   if (isMobile) {
     displayToggles.insert(
         0,
@@ -1355,9 +1359,6 @@ void showOptions(
   if ((gFFI.ffiModel.pi.features.privacyMode && gFFI.ffiModel.keyboard) ||
       privacyModeState.isNotEmpty) {
     privacyModeList = toolbarPrivacyMode(privacyModeState, context, id, gFFI);
-    if (privacyModeList.length == 1) {
-      displayToggles.add(privacyModeList[0]);
-    }
   }
 
   dialogManager.show((setState, close, context) {
@@ -1448,16 +1449,46 @@ void showOptions(
       ...displayTogglesList,
     ];
 
-    Widget privacyModeWidget = Offstage();
-    if (privacyModeList.length > 1) {
-      privacyModeWidget = ListTile(
-        contentPadding: EdgeInsets.zero,
-        visualDensity: VisualDensity.compact,
-        title: Text(translate('Privacy mode')),
-        onTap: () => setPrivacyModeDialog(
-            dialogManager, privacyModeList, privacyModeState),
-      );
-    }
+    final lockAfterSessionValue = lockAfterSession?.value.obs;
+    final security = <Widget>[
+      if (privacyModeList.isNotEmpty || lockAfterSession != null)
+        Semantics(
+          header: true,
+          child: Text(translate('Security'),
+              style: Theme.of(context).textTheme.titleSmall),
+        ),
+      if (privacyModeList.length == 1)
+        Obx(() => CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              visualDensity: VisualDensity.compact,
+              title: privacyModeList.single.child,
+              value: privacyModeState.isNotEmpty,
+              onChanged: privacyModeList.single.onChanged,
+            ))
+      else if (privacyModeList.length > 1)
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          visualDensity: VisualDensity.compact,
+          title: Text(translate('Privacy mode')),
+          onTap: () => setPrivacyModeDialog(
+              dialogManager, privacyModeList, privacyModeState),
+        ),
+      if (lockAfterSession != null && lockAfterSessionValue != null)
+        Obx(() => CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              visualDensity: VisualDensity.compact,
+              title: lockAfterSession.child,
+              value: lockAfterSessionValue.value,
+              onChanged: lockAfterSession.onChanged == null
+                  ? null
+                  : (value) {
+                      lockAfterSession.onChanged?.call(value);
+                      if (value != null) lockAfterSessionValue.value = value;
+                    },
+            )),
+      if (privacyModeList.isNotEmpty || lockAfterSession != null)
+        const Divider(color: MyTheme.border),
+    ];
 
     var popupDialogMenus = List<Widget>.empty(growable: true);
     final resolution = getResolutionMenu(gFFI, id);
@@ -1491,11 +1522,7 @@ void showOptions(
     return CustomAlertDialog(
       content: Column(
           mainAxisSize: MainAxisSize.min,
-          children: displays +
-              radios +
-              popupDialogMenus +
-              toggles +
-              [privacyModeWidget]),
+          children: displays + security + radios + popupDialogMenus + toggles),
     );
   }, clickMaskDismiss: true, backDismiss: true).then((value) {
     _disableAndroidSoftKeyboard();

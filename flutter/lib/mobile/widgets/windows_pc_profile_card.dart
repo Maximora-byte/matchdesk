@@ -69,12 +69,18 @@ class WindowsPcProfileCard extends StatefulWidget {
     required this.initialProfile,
     required this.saveProfile,
     required this.connectDesktop,
+    this.connectFiles,
+    this.connectTerminal,
+    this.buildWakeAction,
     required this.translate,
   });
 
   final String initialProfile;
   final Future<void> Function(String) saveProfile;
   final ValueChanged<String> connectDesktop;
+  final ValueChanged<String>? connectFiles;
+  final ValueChanged<String>? connectTerminal;
+  final Widget Function(String peerId, bool useEmbeddedTailnet)? buildWakeAction;
   final String Function(String) translate;
 
   static const profileOptionKey = 'ipad-windows-pc-profile';
@@ -280,6 +286,29 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
                   children: [desktop, const SizedBox(height: 8), gaming],
                 );
               }),
+              if (widget.connectFiles != null ||
+                  widget.connectTerminal != null)
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    if (widget.connectFiles case final connectFiles?)
+                      TextButton.icon(
+                        onPressed: _busy
+                            ? null
+                            : () => connectFiles(profile.peerId),
+                        icon: const Icon(Icons.folder_copy_outlined),
+                        label: Text(tr('Transfer file')),
+                      ),
+                    if (widget.connectTerminal case final connectTerminal?)
+                      TextButton.icon(
+                        onPressed: _busy
+                            ? null
+                            : () => connectTerminal(profile.peerId),
+                        icon: const Icon(Icons.terminal),
+                        label: Text("${tr('Terminal')} (beta)"),
+                      ),
+                  ],
+                ),
               if (MatchDeskStreaming.canPairHost)
                 TextButton.icon(
                   onPressed: _busy ? null : () => _pairGame(profile),
@@ -294,6 +323,8 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
                     style: theme.textTheme.bodySmall,
                   ),
                 ),
+              if (widget.buildWakeAction case final buildWakeAction?)
+                buildWakeAction(profile.peerId, useEmbeddedTailnet),
             ],
             if (_actionError != null)
               Padding(

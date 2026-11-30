@@ -1,0 +1,19 @@
+[Unit]
+Description=MatchDesk private Wake-on-LAN relay
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+LoadCredential=config.json:/etc/matchdesk-wake.json
+ExecStart=/usr/bin/python3 -I /opt/matchdesk-wake/wake_relay.py %d/config.json
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

@@ -20,6 +20,7 @@ import '../../common/matchdesk_streaming.dart';
 import '../../common/widgets/matchdesk_mark.dart';
 import '../../common/widgets/peer_tab_page.dart';
 import '../../common/widgets/autocomplete.dart';
+import '../../mobile/widgets/matchdesk_wake_action.dart';
 import '../../mobile/widgets/windows_pc_profile_card.dart';
 import '../../models/platform_model.dart';
 import '../../desktop/widgets/material_mod_popup_menu.dart' as mod_menu;
@@ -393,6 +394,18 @@ class _ConnectionPageState extends State<ConnectionPage>
               Navigator.of(dialogContext).pop();
               connect(context, id);
             },
+            connectFiles: (id) {
+              Navigator.of(dialogContext).pop();
+              connect(context, id, isFileTransfer: true);
+            },
+            connectTerminal: (id) {
+              Navigator.of(dialogContext).pop();
+              connect(context, id, isTerminal: true);
+            },
+            buildWakeAction: (peerId, useTailnet) => MatchDeskWakeAction(
+              peerId: peerId,
+              useEmbeddedTailnet: useTailnet,
+            ),
             translate: translate,
           ),
         ),

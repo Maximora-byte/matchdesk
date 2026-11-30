@@ -12,6 +12,27 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final ios = TargetPlatformVariant.only(TargetPlatform.iOS);
 
+  testWidgets('device shortcuts open file and terminal sessions for the saved ID',
+      (tester) async {
+    final launched = <String>[];
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: WindowsPcProfileCard(
+          initialProfile: '{"peerId":"123456789/r","host":"gaming-pc.local"}',
+          saveProfile: (_) async {},
+          connectDesktop: (id) => launched.add('desktop:$id'),
+          connectFiles: (id) => launched.add('files:$id'),
+          connectTerminal: (id) => launched.add('terminal:$id'),
+          translate: (name) => name,
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Transfer file'));
+    await tester.tap(find.text('Terminal (beta)'));
+    expect(launched, ['files:123456789/r', 'terminal:123456789/r']);
+  }, variant: ios);
+
   testWidgets('paired host actions stack on a narrow screen with larger text',
       (tester) async {
     await tester.pumpWidget(MaterialApp(
@@ -247,11 +268,14 @@ void main() {
               '"tailnetHost":"100.127.255.254","useTailnet":true}',
           saveProfile: (_) async {},
           connectDesktop: (id) => connectedId = id,
+          buildWakeAction: (peerId, useTailnet) =>
+              Text('Wake route: $peerId / $useTailnet'),
           translate: (name) => name,
         ),
       ),
     ));
     await tester.pumpAndSettle();
+    expect(find.text('Wake route: pc-rustdesk / true'), findsOneWidget);
     expect(loginCount, 0);
     await tester.tap(find.text('Game streaming'), warnIfMissed: false);
     expect(streamCall, isNull);

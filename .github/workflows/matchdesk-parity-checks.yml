@@ -1,0 +1,46 @@
+name: MatchDesk privacy and wake relay
+
+on:
+  push:
+    branches:
+      - prototype/matchdesk-feature-parity
+    paths:
+      - '.github/patches/matchdesk-privacy-image.patch'
+      - '.github/workflows/third-party-RustDeskTempTopMostWindow.yml'
+      - '.github/workflows/matchdesk-parity-checks.yml'
+      - 'packaging/wake-relay/**'
+
+permissions:
+  contents: read
+
+jobs:
+  privacy-renderer:
+    uses: ./.github/workflows/third-party-RustDeskTempTopMostWindow.yml
+    with:
+      upload-artifact: true
+      matchdesk-privacy-image: true
+      target: windows-2022
+      configuration: Release
+      platform: x64
+      target_version: Windows10
+
+  wake-relay:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - name: Test private relay requests without sending network broadcasts
+        run: python3 -B -m unittest discover -s packaging/wake-relay -v
+      - name: Package wake relay
+        run: |
+          mkdir -p dist/wake-relay
+          tar -C packaging/wake-relay -czf dist/wake-relay/MatchDesk-Wake-Relay.tar.gz \
+            README.md matchdesk-wake.service wake_relay.py
+          cd dist/wake-relay
+          sha256sum MatchDesk-Wake-Relay.tar.gz > SHA256SUMS
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: matchdesk-wake-relay
+          path: dist/wake-relay/
+          if-no-files-found: error

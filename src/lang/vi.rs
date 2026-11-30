@@ -830,5 +830,10 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Paste the copied host address in Moonlight.", ""),
         ("Install Moonlight before connecting.", ""),
         ("Could not save the remote computer. Try again.", ""),
+        ("Wake relay", ""),
+        ("Wake packet sent", ""),
+        ("Wake request failed", ""),
+        ("Invalid input", ""),
+        ("Wake on LAN", ""),
     ].iter().cloned().collect();
 }

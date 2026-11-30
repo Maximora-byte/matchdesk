@@ -68,6 +68,22 @@ import CoreData
         return
       }
 #if MOONLIGHT_TAILNET
+      if call.method == "tailnetWake" {
+        guard let self, supportedDevice,
+              let args = call.arguments as? [String: String],
+              let peer = args["peer"], let name = args["name"], let target = args["target"] else {
+          result(FlutterError(code: "invalid_wake_relay", message: "Enter a Tailnet wake relay and target.", details: nil))
+          return
+        }
+        self.moonlightTailnet.wake(peer: peer, name: name, target: target) {
+          switch $0 {
+          case .success: result(nil)
+          case .failure(let error):
+            result(FlutterError(code: "wake_failed", message: error.localizedDescription, details: nil))
+          }
+        }
+        return
+      }
       if call.method == "tailnetStatus" {
         guard let self, supportedDevice else {
           result(["state": "Unavailable"])
