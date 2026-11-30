@@ -86,7 +86,11 @@ protobuf {
 
 android {
     namespace "com.carriez.flutter_hbb"
-    compileSdkVersion 36
+    if (embeddedMoonlight) {
+        compileSdkVersion 'android-37.0'
+    } else {
+        compileSdkVersion 36
+    }
     sourceSets {
         main.java.srcDirs += 'src/main/kotlin'
 
@@ -129,6 +133,7 @@ android {
 
     if (embeddedMoonlight) {
         packaging.resources.merges += '/META-INF/*.md'
+        packaging.resources.excludes += '/META-INF/versions/9/OSGI-INF/MANIFEST.MF'
     }
 }
 

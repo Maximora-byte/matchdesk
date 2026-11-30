@@ -38,6 +38,7 @@ void main() {
         resolution: '1920x1080',
         fps: 90,
         bitrate: 40000,
+        codec: 'H.264',
       ),
     );
     expect(launch?.method, 'openStream');
@@ -47,6 +48,7 @@ void main() {
       'height': 1080,
       'fps': 90,
       'bitrateMbps': 40,
+      'codec': 'h264',
     });
   });
 

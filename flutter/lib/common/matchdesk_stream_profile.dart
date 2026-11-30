@@ -72,7 +72,8 @@ class MatchDeskStreamProfile {
       if (_valid(fps, frameRates) case final value?) 'fps': value,
       if (_valid(bitrate, bitrates) case final value?)
         'bitrateMbps': value ~/ 1000,
-      if (_valid(codec, codecs) case final value?) 'codec': value.toLowerCase(),
+      if (_valid(codec, codecs) case final value?)
+        'codec': value == 'H.264' ? 'h264' : value.toLowerCase(),
       if (trackpad case final value?) 'trackpad': value,
       if (swapButtons case final value?) 'swapButtons': value,
     };
