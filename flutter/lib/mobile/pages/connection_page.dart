@@ -16,7 +16,10 @@ import '../../common/widgets/autocomplete.dart';
 import '../../consts.dart';
 import '../../models/model.dart';
 import '../../models/platform_model.dart';
+import '../widgets/windows_pc_profile_card.dart';
 import 'home_page.dart';
+
+const _windowsPcProfileKey = 'ipad-windows-pc-profile';
 
 /// Connection page for connecting to a remote peer.
 class ConnectionPage extends StatefulWidget implements PageShape {
@@ -45,6 +48,9 @@ class _ConnectionPageState extends State<ConnectionPage> {
   final TextEditingController _idEditingController = TextEditingController();
 
   final AllPeersLoader _allPeersLoader = AllPeersLoader();
+
+  late final Future<bool> _windowsPcProfileAvailable =
+      WindowsPcProfileCard.isAvailable();
 
   StreamSubscription? _uniLinksSubscription;
 
@@ -87,6 +93,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
           if (!bind.isCustomClient() && !isIOS)
             Obx(() => _buildUpdateUI(stateGlobal.updateUrl.value)),
           _buildRemoteIDTextField(),
+          if (isIOS) _buildWindowsPcProfile(),
         ])),
         SliverFillRemaining(
           hasScrollBody: true,
@@ -95,6 +102,27 @@ class _ConnectionPageState extends State<ConnectionPage> {
       ],
     ).marginOnly(top: 2, left: 10, right: 10);
   }
+
+  Widget _buildWindowsPcProfile() => FutureBuilder<bool>(
+        future: _windowsPcProfileAvailable,
+        builder: (_, snapshot) {
+          if (snapshot.data != true) return const SizedBox.shrink();
+          return Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: kMobilePageConstraints,
+              child: WindowsPcProfileCard(
+                initialProfile:
+                    bind.getLocalFlutterOption(k: _windowsPcProfileKey),
+                saveProfile: (profile) => bind.setLocalFlutterOption(
+                    k: _windowsPcProfileKey, v: profile),
+                connectDesktop: (id) => connect(context, id),
+                translate: translate,
+              ),
+            ),
+          );
+        },
+      );
 
   /// Callback for the connect button.
   /// Connects to the selected peer.

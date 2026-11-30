@@ -1,9 +1,88 @@
 import UIKit
 import Flutter
 import AVFoundation
+#if MOONLIGHT_PROTOTYPE
+import CoreData
+#endif
 
 @main
 @objc class AppDelegate: FlutterAppDelegate {
+#if MOONLIGHT_PROTOTYPE
+  private var moonlightChannel: FlutterMethodChannel?
+  @objc private(set) var managedObjectContext: NSManagedObjectContext?
+
+  @objc func saveContext() {
+    guard let context = managedObjectContext else { return }
+    context.perform {
+      guard context.hasChanges else { return }
+      do {
+        try context.save()
+      } catch {
+        NSLog("Moonlight could not save its settings: %@", error.localizedDescription)
+      }
+    }
+  }
+
+  private func prepareMoonlightStore() throws {
+    guard managedObjectContext == nil else { return }
+    guard let modelURL = Bundle.main.url(forResource: "Limelight", withExtension: "momd"),
+          let model = NSManagedObjectModel(contentsOf: modelURL) else {
+      throw NSError(domain: "RustDesk.Moonlight", code: 1, userInfo: [
+        NSLocalizedDescriptionKey: "The embedded Moonlight data model is missing."
+      ])
+    }
+    let folder = try FileManager.default.url(
+      for: .applicationSupportDirectory, in: .userDomainMask,
+      appropriateFor: nil, create: true)
+    let coordinator = NSPersistentStoreCoordinator(managedObjectModel: model)
+    try coordinator.addPersistentStore(
+      ofType: NSSQLiteStoreType, configurationName: nil,
+      at: folder.appendingPathComponent("RustDeskMoonlight.sqlite"), options: [
+        NSMigratePersistentStoresAutomaticallyOption: true,
+        NSInferMappingModelAutomaticallyOption: true,
+      ])
+    let context = NSManagedObjectContext(concurrencyType: .privateQueueConcurrencyType)
+    context.persistentStoreCoordinator = coordinator
+    managedObjectContext = context
+  }
+
+  private func registerMoonlightChannel(with controller: FlutterViewController) {
+    let channel = FlutterMethodChannel(name: "rustdesk/moonlight", binaryMessenger: controller.binaryMessenger)
+    channel.setMethodCallHandler { [weak self, weak controller] call, result in
+      if call.method == "available" {
+        result(UIDevice.current.userInterfaceIdiom == .pad)
+        return
+      }
+      guard call.method == "open" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      guard let arguments = call.arguments as? [String: Any], let host = arguments["host"] as? String,
+            let address = MoonlightBridge.normalizedAddress(host) else {
+        result(FlutterError(code: "invalid_host", message: "Enter the Sunshine private IP address or a local hostname, optionally with a port.", details: nil))
+        return
+      }
+      guard UIDevice.current.userInterfaceIdiom == .pad else {
+        result(FlutterError(code: "unsupported_device", message: "Embedded Moonlight is available on iPad.", details: nil))
+        return
+      }
+      guard let self, let controller else {
+        result(FlutterError(code: "unavailable", message: "The RustDesk window is not ready.", details: nil))
+        return
+      }
+      do {
+        try self.prepareMoonlightStore()
+      } catch {
+        result(FlutterError(code: "storage_unavailable", message: error.localizedDescription, details: nil))
+        return
+      }
+      if let error = MoonlightBridge.present(from: controller, address: address, completion: { result(nil) }) {
+        result(FlutterError(code: "presentation_unavailable", message: error.localizedDescription, details: nil))
+      }
+    }
+    moonlightChannel = channel
+  }
+#endif
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -24,6 +103,11 @@ import AVFoundation
   func sceneWillConnect(window: UIWindow?, launchURL: URL?) {
     self.window = window
     GeneratedPluginRegistrant.register(with: self)
+#if MOONLIGHT_PROTOTYPE
+    if let controller = window?.rootViewController as? FlutterViewController {
+      registerMoonlightChannel(with: controller)
+    }
+#endif
     var launchOptions: [UIApplication.LaunchOptionsKey: Any] = [:]
     if let launchURL = launchURL {
       launchOptions[.url] = launchURL

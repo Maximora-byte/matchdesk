@@ -1,0 +1,821 @@
+diff --git a/Limelight/Database/DataManager.h b/Limelight/Database/DataManager.h
+index 5717a79..a94d384 100644
+--- a/Limelight/Database/DataManager.h
++++ b/Limelight/Database/DataManager.h
+@@ -6,7 +6,6 @@
+ //  Copyright (c) 2014 Moonlight Stream. All rights reserved.
+ //
+ 
+-#import "AppDelegate.h"
+ #import "TemporaryHost.h"
+ #import "TemporaryApp.h"
+ #import "TemporarySettings.h"
+diff --git a/Limelight/Database/DataManager.m b/Limelight/Database/DataManager.m
+index 0f5edeb..1730540 100644
+--- a/Limelight/Database/DataManager.m
++++ b/Limelight/Database/DataManager.m
+@@ -10,9 +10,14 @@
+ #import "TemporaryApp.h"
+ #import "TemporarySettings.h"
+ 
++@protocol MoonlightDataStore <NSObject>
++- (NSManagedObjectContext *)managedObjectContext;
++- (void)saveContext;
++@end
++
+ @implementation DataManager {
+     NSManagedObjectContext *_managedObjectContext;
+-    AppDelegate *_appDelegate;
++    id<MoonlightDataStore> _store;
+ }
+ 
+ - (id) init {
+@@ -21,16 +26,16 @@
+     // HACK: Avoid calling [UIApplication delegate] off the UI thread to keep
+     // Main Thread Checker happy.
+     if ([NSThread isMainThread]) {
+-        _appDelegate = (AppDelegate *)[[UIApplication sharedApplication] delegate];
++        _store = (id<MoonlightDataStore>)UIApplication.sharedApplication.delegate;
+     }
+     else {
+         dispatch_sync(dispatch_get_main_queue(), ^{
+-            self->_appDelegate = (AppDelegate *)[[UIApplication sharedApplication] delegate];
++            self->_store = (id<MoonlightDataStore>)UIApplication.sharedApplication.delegate;
+         });
+     }
+     
+     _managedObjectContext = [[NSManagedObjectContext alloc] initWithConcurrencyType:NSMainQueueConcurrencyType];
+-    [_managedObjectContext setParentContext:[_appDelegate managedObjectContext]];
++    [_managedObjectContext setParentContext:[_store managedObjectContext]];
+     
+     return self;
+ }
+@@ -187,7 +192,7 @@
+         Log(LOG_E, @"Unable to save hosts to database: %@", error);
+     }
+ 
+-    [_appDelegate saveContext];
++    [_store saveContext];
+ }
+ 
+ - (NSArray*) getHosts {
+diff --git a/Limelight/Network/AppAssetManager.m b/Limelight/Network/AppAssetManager.m
+index 4a6480d..bc20166 100644
+--- a/Limelight/Network/AppAssetManager.m
++++ b/Limelight/Network/AppAssetManager.m
+@@ -14,7 +14,7 @@
+ 
+ @implementation AppAssetManager {
+     NSOperationQueue* _opQueue;
+-    id<AppAssetCallback> _callback;
++    __weak id<AppAssetCallback> _callback;
+ }
+ 
+ static const int MAX_REQUEST_COUNT = 4;
+diff --git a/Limelight/Network/DiscoveryManager.h b/Limelight/Network/DiscoveryManager.h
+index ba26549..1be1166 100644
+--- a/Limelight/Network/DiscoveryManager.h
++++ b/Limelight/Network/DiscoveryManager.h
+@@ -27,5 +27,6 @@
+ - (void) pauseDiscoveryForHost:(TemporaryHost *)host;
+ - (void) resumeDiscoveryForHost:(TemporaryHost *)host;
+ - (void) discoverHost:(NSString*)hostAddress withCallback:(void (^)(TemporaryHost*, NSString*))callback;
++- (void) discoverHostForSelection:(NSString*)hostAddress withCallback:(void (^)(TemporaryHost*, NSString*))callback;
+ 
+ @end
+diff --git a/Limelight/Network/DiscoveryManager.m b/Limelight/Network/DiscoveryManager.m
+index a72df63..c262ec7 100644
+--- a/Limelight/Network/DiscoveryManager.m
++++ b/Limelight/Network/DiscoveryManager.m
+@@ -23,7 +23,7 @@
+ @implementation DiscoveryManager {
+     NSMutableArray* _hostQueue;
+     NSMutableSet* _pausedHosts;
+-    id<DiscoveryCallback> _callback;
++    __weak id<DiscoveryCallback> _callback;
+     MDNSManager* _mdnsMan;
+     NSOperationQueue* _opQueue;
+     NSString* _uniqueId;
+@@ -127,6 +127,14 @@
+ }
+ 
+ - (void) discoverHost:(NSString *)hostAddress withCallback:(void (^)(TemporaryHost *, NSString*))callback {
++    [self discoverHost:hostAddress includeExisting:NO withCallback:callback];
++}
++
++- (void) discoverHostForSelection:(NSString *)hostAddress withCallback:(void (^)(TemporaryHost *, NSString*))callback {
++    [self discoverHost:hostAddress includeExisting:YES withCallback:callback];
++}
++
++- (void) discoverHost:(NSString *)hostAddress includeExisting:(BOOL)includeExisting withCallback:(void (^)(TemporaryHost *, NSString*))callback {
+     BOOL prohibitedAddress = [DiscoveryManager isProhibitedAddress:hostAddress];
+     NSString* prohibitedAddressMessage = [NSString stringWithFormat: @"Moonlight only supports adding PCs on your local network on %s.",
+     #if TARGET_OS_TV
+@@ -197,7 +205,9 @@
+         }
+         
+         if (![self addHostToDiscovery:host]) {
+-            callback(nil, @"Host information updated");
++            // Use the stored host so an authenticated connection keeps its pinned certificate.
++            TemporaryHost *existingHost = includeExisting ? [self getHostInDiscovery:host.uuid] : nil;
++            callback(existingHost, existingHost != nil ? nil : @"Host information updated");
+         } else {
+             callback(host, nil);
+         }
+diff --git a/Limelight/Network/MDNSManager.h b/Limelight/Network/MDNSManager.h
+index 1c50994..bc9a18d 100644
+--- a/Limelight/Network/MDNSManager.h
++++ b/Limelight/Network/MDNSManager.h
+@@ -16,7 +16,7 @@
+ 
+ @interface MDNSManager : NSObject <NSNetServiceBrowserDelegate, NSNetServiceDelegate>
+ 
+-@property id<MDNSCallback> callback;
++@property (nonatomic, weak) id<MDNSCallback> callback;
+ 
+ - (id) initWithCallback:(id<MDNSCallback>) callback;
+ - (void) searchForHosts;
+diff --git a/Limelight/Stream/Connection.h b/Limelight/Stream/Connection.h
+index dc15541..7bd1d71 100644
+--- a/Limelight/Stream/Connection.h
++++ b/Limelight/Stream/Connection.h
+@@ -26,7 +26,7 @@ typedef struct {
+ @interface Connection : NSOperation <NSStreamDelegate>
+ 
+ -(id) initWithConfig:(StreamConfiguration*)config renderer:(VideoDecoderRenderer*)myRenderer connectionCallbacks:(id<ConnectionCallbacks>)callbacks;
+--(void) terminate;
++-(void) terminateWithCompletion:(void (^)(void))completion;
+ -(void) main;
+ -(BOOL) getVideoStats:(video_stats_t*)stats;
+ -(NSString*) getActiveCodecName;
+diff --git a/Limelight/Stream/Connection.m b/Limelight/Stream/Connection.m
+index 33361fc..8930907 100644
+--- a/Limelight/Stream/Connection.m
++++ b/Limelight/Stream/Connection.m
+@@ -371,8 +371,9 @@ void ClSetControllerLED(uint16_t controllerNumber, uint8_t r, uint8_t g, uint8_t
+     [_callbacks setControllerLed:controllerNumber r:r g:g b:b];
+ }
+ 
+--(void) terminate
++-(void) terminateWithCompletion:(void (^)(void))completion
+ {
++    [self cancel];
+     // Interrupt any action blocking LiStartConnection(). This is
+     // thread-safe and done outside initLock on purpose, since we
+     // won't be able to acquire it if LiStartConnection is in
+@@ -386,6 +387,11 @@ void ClSetControllerLED(uint16_t controllerNumber, uint8_t r, uint8_t g, uint8_t
+         [initLock lock];
+         LiStopConnection();
+         [initLock unlock];
++        dispatch_async(dispatch_get_main_queue(), ^{
++            _callbacks = nil;
++            renderer = nil;
++            completion();
++        });
+     });
+ }
+ 
+@@ -498,13 +504,15 @@ void ClSetControllerLED(uint16_t controllerNumber, uint8_t r, uint8_t g, uint8_t
+ -(void) main
+ {
+     [initLock lock];
+-    LiStartConnection(&_serverInfo,
+-                      &_streamConfig,
+-                      &_clCallbacks,
+-                      &_drCallbacks,
+-                      &_arCallbacks,
+-                      NULL, 0,
+-                      NULL, 0);
++    if (!self.cancelled) {
++        LiStartConnection(&_serverInfo,
++                          &_streamConfig,
++                          &_clCallbacks,
++                          &_drCallbacks,
++                          &_arCallbacks,
++                          NULL, 0,
++                          NULL, 0);
++    }
+     [initLock unlock];
+ }
+ 
+diff --git a/Limelight/Stream/StreamManager.h b/Limelight/Stream/StreamManager.h
+index 277d6fe..6c5dcab 100644
+--- a/Limelight/Stream/StreamManager.h
++++ b/Limelight/Stream/StreamManager.h
+@@ -14,6 +14,7 @@
+ - (id) initWithConfig:(StreamConfiguration*)config renderView:(UIView*)view connectionCallbacks:(id<ConnectionCallbacks>)callback;
+ 
+ - (void) stopStream;
++- (void) stopStreamWithCompletion:(void (^)(void))completion;
+ 
+ - (NSString*) getStatsOverlayText;
+ 
+diff --git a/Limelight/Stream/StreamManager.m b/Limelight/Stream/StreamManager.m
+index e776fee..563445e 100644
+--- a/Limelight/Stream/StreamManager.m
++++ b/Limelight/Stream/StreamManager.m
+@@ -23,8 +23,9 @@
+     StreamConfiguration* _config;
+ 
+     UIView* _renderView;
+-    id<ConnectionCallbacks> _callbacks;
++    __weak id<ConnectionCallbacks> _callbacks;
+     Connection* _connection;
++    dispatch_group_t _stopping;
+ }
+ 
+ - (id) initWithConfig:(StreamConfiguration*)config renderView:(UIView*)view connectionCallbacks:(id<ConnectionCallbacks>)callbacks {
+@@ -81,6 +82,9 @@
+     _config.gfeVersion = gfeVersion;
+     
+     // resumeApp and launchApp handle calling launchFailed
++    if (self.cancelled) {
++        return;
++    }
+     NSString* sessionUrl;
+     if ([serverState hasSuffix:@"_SERVER_BUSY"]) {
+         // App already running, resume it
+@@ -99,6 +103,9 @@
+     
+     // Initializing the renderer must be done on the main thread
+     dispatch_async(dispatch_get_main_queue(), ^{
++        if (self.cancelled) {
++            return;
++        }
+         VideoDecoderRenderer* renderer = [[VideoDecoderRenderer alloc] initWithView:self->_renderView callbacks:self->_callbacks streamAspectRatio:(float)self->_config.width / (float)self->_config.height useFramePacing:self->_config.useFramePacing];
+         self->_connection = [[Connection alloc] initWithConfig:self->_config renderer:renderer connectionCallbacks:self->_callbacks];
+         NSOperationQueue* opQueue = [[NSOperationQueue alloc] init];
+@@ -108,7 +115,39 @@
+ 
+ - (void) stopStream
+ {
+-    [_connection terminate];
++    [self stopStreamWithCompletion:nil];
++}
++
++- (void)stopStreamWithCompletion:(void (^)(void))completion {
++    if (!NSThread.isMainThread) {
++        dispatch_async(dispatch_get_main_queue(), ^{
++            [self stopStreamWithCompletion:completion];
++        });
++        return;
++    }
++
++    [self cancel];
++    if (_stopping == nil) {
++        dispatch_group_t stopping = dispatch_group_create();
++        _stopping = stopping;
++        dispatch_group_enter(stopping);
++        if (_connection != nil) {
++            [_connection terminateWithCompletion:^{
++                self->_connection = nil;
++                dispatch_group_leave(stopping);
++            }];
++        } else {
++            // A synchronous launch/resume request may still be in flight. Wait off the
++            // main queue so it cannot start the host app after we release the stream UI.
++            dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
++                [self waitUntilFinished];
++                dispatch_group_leave(stopping);
++            });
++        }
++    }
++    if (completion != nil) {
++        dispatch_group_notify(_stopping, dispatch_get_main_queue(), completion);
++    }
+ }
+ 
+ - (BOOL) launchApp:(HttpManager*)hMan receiveSessionUrl:(NSString**)sessionUrl {
+diff --git a/Limelight/ViewControllers/LoadingFrameViewController.h b/Limelight/ViewControllers/LoadingFrameViewController.h
+index eb48071..a9089e6 100644
+--- a/Limelight/ViewControllers/LoadingFrameViewController.h
++++ b/Limelight/ViewControllers/LoadingFrameViewController.h
+@@ -10,7 +10,7 @@
+ 
+ @interface LoadingFrameViewController : UIViewController
+ 
+-- (void)showLoadingFrame:(void (^)(void))completion;
++- (void)showFromViewController:(UIViewController *)presenter completion:(void (^)(void))completion;
+ 
+ - (void)dismissLoadingFrame:(void (^)(void))completion;
+ 
+diff --git a/Limelight/ViewControllers/LoadingFrameViewController.m b/Limelight/ViewControllers/LoadingFrameViewController.m
+index 550ea60..872c4bc 100644
+--- a/Limelight/ViewControllers/LoadingFrameViewController.m
++++ b/Limelight/ViewControllers/LoadingFrameViewController.m
+@@ -18,21 +18,11 @@
+     self.loadingSpinner.center = CGPointMake(self.view.frame.size.width / 2, self.view.frame.size.height / 2);
+ }
+ 
+-- (UIViewController*) activeViewController {
+-    UIViewController *topController = [UIApplication sharedApplication].keyWindow.rootViewController;
+-    
+-    while (topController.presentedViewController) {
+-        topController = topController.presentedViewController;
+-    }
+-    
+-    return topController;
+-}
+-
+-- (void)showLoadingFrame:(void (^)(void))completion {
++- (void)showFromViewController:(UIViewController *)presenter completion:(void (^)(void))completion {
+     if (!presented) {
+         Log(LOG_I, @"Loading frame presenting start");
+         presented = YES;
+-        [[self activeViewController] presentViewController:self animated:NO completion:^{
++        [presenter presentViewController:self animated:NO completion:^{
+             Log(LOG_I, @"Loading frame presenting complete");
+             if (completion) {
+                 completion();
+diff --git a/Limelight/ViewControllers/MainFrameViewController.h b/Limelight/ViewControllers/MainFrameViewController.h
+index 5461ec9..00b2f84 100644
+--- a/Limelight/ViewControllers/MainFrameViewController.h
++++ b/Limelight/ViewControllers/MainFrameViewController.h
+@@ -22,4 +22,8 @@
+ @property (weak, nonatomic) IBOutlet UIBarButtonItem *upButton;
+ #endif
+ 
++@property (nonatomic, copy) void (^embeddedExitHandler)(void);
++- (void)openEmbeddedHostWhenVisible:(NSString *)address;
++- (void)returnToRustDesk;
++
+ @end
+diff --git a/Limelight/ViewControllers/MainFrameViewController.m b/Limelight/ViewControllers/MainFrameViewController.m
+index 169bb13..75cb98d 100644
+--- a/Limelight/ViewControllers/MainFrameViewController.m
++++ b/Limelight/ViewControllers/MainFrameViewController.m
+@@ -53,16 +53,81 @@
+     NSArray* _sortedAppList;
+     NSCache* _boxArtCache;
+     bool _background;
++    NSString *_embeddedAddress;
++    BOOL _leavingEmbedded;
+ #if TARGET_OS_TV
+     UITapGestureRecognizer* _menuRecognizer;
+ #endif
+ }
+ static NSMutableSet* hostList;
+ 
++- (void)openEmbeddedHostWhenVisible:(NSString *)address {
++    _embeddedAddress = [address copy];
++    [self loadViewIfNeeded];
++    UIBarButtonItem *back = [[UIBarButtonItem alloc] initWithTitle:@"Back to RustDesk"
++        style:UIBarButtonItemStylePlain target:self action:@selector(returnToRustDesk)];
++    self.navigationItem.leftBarButtonItems = @[_settingsButton, back];
++}
++
++- (void)returnToRustDesk {
++    if (_leavingEmbedded) {
++        return;
++    }
++    _leavingEmbedded = YES;
++    [_discMan stopDiscovery];
++    [_appManager stopRetrieving];
++    [_opQueue cancelAllOperations];
++    self.embeddedExitHandler();
++}
++
++- (void)resolveEmbeddedHost {
++    NSString *address = _embeddedAddress;
++    _embeddedAddress = nil;
++    self.navigationItem.prompt = [NSString stringWithFormat:@"Looking for %@…", address];
++    [self disableNavigation];
++    hostScrollView.userInteractionEnabled = NO;
++    self.collectionView.userInteractionEnabled = NO;
++
++    __weak MainFrameViewController *weakSelf = self;
++    DiscoveryManager *discovery = _discMan;
++    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
++        [discovery discoverHostForSelection:address withCallback:^(TemporaryHost *host, NSString *error) {
++            dispatch_async(dispatch_get_main_queue(), ^{
++                MainFrameViewController *controller = weakSelf;
++                if (controller == nil || controller->_leavingEmbedded) {
++                    return;
++                }
++                controller.navigationItem.prompt = nil;
++                [controller enableNavigation];
++                controller->hostScrollView.userInteractionEnabled = YES;
++                controller.collectionView.userInteractionEnabled = YES;
++                if (host != nil && host.state == StateOnline) {
++                    @synchronized(hostList) {
++                        [hostList addObject:host];
++                    }
++                    [controller updateHosts];
++                    // Treat the RustDesk launch as explicit host selection so Moonlight can pair.
++                    [controller hostClicked:host view:controller.view];
++                    return;
++                }
++
++                UIAlertController *failure = [UIAlertController alertControllerWithTitle:@"Could Not Reach Sunshine"
++                    message:error ?: @"Check that Sunshine is running and this iPad can reach the entered address."
++                    preferredStyle:UIAlertControllerStyleAlert];
++                [failure addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
++                [[controller activeViewController] presentViewController:failure animated:YES completion:nil];
++            });
++        }];
++    });
++}
++
+ - (void)startPairing:(NSString *)PIN {
+     // Needs to be synchronous to ensure the alert is shown before any potential
+     // failure callback could be invoked.
+     dispatch_sync(dispatch_get_main_queue(), ^{
++        if (self->_leavingEmbedded) {
++            return;
++        }
+         self->_pairAlert = [UIAlertController alertControllerWithTitle:@"Pairing"
+                                                                message:[NSString stringWithFormat:@"Enter the following PIN on the host machine: %@\n\nIf your host PC is running Sunshine, navigate to the Sunshine web UI to enter the PIN.", PIN]
+                                                         preferredStyle:UIAlertControllerStyleAlert];
+@@ -94,7 +159,7 @@ static NSMutableSet* hostList;
+ 
+ - (void)pairFailed:(NSString *)message {
+     dispatch_async(dispatch_get_main_queue(), ^{
+-        if (self->_pairAlert != nil) {
++        if (!self->_leavingEmbedded && self->_pairAlert != nil) {
+             [self->_pairAlert dismissViewControllerAnimated:YES completion:^{
+                 [self displayPairingFailureDialog:message];
+             }];
+@@ -105,6 +170,9 @@ static NSMutableSet* hostList;
+ 
+ - (void)pairSuccessful:(NSData*)serverCert {
+     dispatch_async(dispatch_get_main_queue(), ^{
++        if (self->_leavingEmbedded || self->_selectedHost == nil) {
++            return;
++        }
+         // Store the cert from pairing with the host
+         self->_selectedHost.serverCert = serverCert;
+         
+@@ -436,7 +504,7 @@ static NSMutableSet* hostList;
+ }
+ 
+ - (UIViewController*) activeViewController {
+-    UIViewController *topController = [UIApplication sharedApplication].keyWindow.rootViewController;
++    UIViewController *topController = self.viewIfLoaded.window.rootViewController;
+ 
+     while (topController.presentedViewController) {
+         topController = topController.presentedViewController;
+@@ -895,7 +963,7 @@ static NSMutableSet* hostList;
+ }
+ 
+ - (void) showLoadingFrame:(void (^)(void))completion {
+-    [_loadingFrame showLoadingFrame:completion];
++    [_loadingFrame showFromViewController:[self activeViewController] completion:completion];
+ }
+ 
+ - (void) hideLoadingFrame:(void (^)(void))completion {
+@@ -927,7 +995,7 @@ static NSMutableSet* hostList;
+     // Set the side bar button action. When it's tapped, it'll show the sidebar.
+     [_settingsButton setTarget:self.revealViewController];
+     [_settingsButton setAction:@selector(revealToggle:)];
+-    
++
+     // Set the host name button action. When it's tapped, it'll show the host selection view.
+     [_upButton setTarget:self];
+     [_upButton setAction:@selector(showHostSelectionView)];
+@@ -997,13 +1065,8 @@ static NSMutableSet* hostList;
+     [self retrieveSavedHosts];
+     _discMan = [[DiscoveryManager alloc] initWithHosts:[hostList allObjects] andCallback:self];
+         
+-    if ([hostList count] == 1) {
+-        [self hostClicked:[hostList anyObject] view:nil];
+-    }
+-    else {
+-        [self updateTitle];
+-        [self.view addSubview:hostScrollView];
+-    }
++    [self updateTitle];
++    [self.view addSubview:hostScrollView];
+ }
+ 
+ #if TARGET_OS_TV
+@@ -1030,7 +1093,14 @@ static NSMutableSet* hostList;
+ 
+ -(void)beginForegroundRefresh
+ {
+-    if (!_background) {
++#if !TARGET_OS_TV
++    if (@available(iOS 13.0, *)) {
++        if (self.navigationController.view.window.windowScene.activationState == UISceneActivationStateBackground) {
++            return;
++        }
++    }
++#endif
++    if (!_background && !_leavingEmbedded) {
+         // This will kick off box art caching
+         [self updateHosts];
+         
+@@ -1045,44 +1115,11 @@ static NSMutableSet* hostList;
+     }
+ }
+ 
+--(void)handlePendingShortcutAction
+-{
+-    // Check if we have a pending shortcut action
+-    AppDelegate* delegate = (AppDelegate*)[UIApplication sharedApplication].delegate;
+-    if (delegate.pcUuidToLoad != nil) {
+-        // Find the host it corresponds to
+-        TemporaryHost* matchingHost = nil;
+-        for (TemporaryHost* host in hostList) {
+-            if ([host.uuid isEqualToString:delegate.pcUuidToLoad]) {
+-                matchingHost = host;
+-                break;
+-            }
+-        }
+-        
+-        // Clear the pending shortcut action
+-        delegate.pcUuidToLoad = nil;
+-        
+-        // Complete the request
+-        if (delegate.shortcutCompletionHandler != nil) {
+-            delegate.shortcutCompletionHandler(matchingHost != nil);
+-            delegate.shortcutCompletionHandler = nil;
+-        }
+-        
+-        if (matchingHost != nil && _selectedHost != matchingHost) {
+-            // Navigate to the host page
+-            [self hostClicked:matchingHost view:nil];
+-        }
+-    }
+-}
+-
+ -(void)handleReturnToForeground
+ {
+     _background = NO;
+     
+     [self beginForegroundRefresh];
+-    
+-    // Check for a pending shortcut action when returning to foreground
+-    [self handlePendingShortcutAction];
+ }
+ 
+ -(void)handleEnterBackground
+@@ -1107,18 +1144,32 @@ static NSMutableSet* hostList;
+     [self.navigationController.navigationBar setShadowImage:fakeImage];
+     [self.navigationController.navigationBar setBackgroundImage:fakeImage forBarPosition:UIBarPositionAny barMetrics:UIBarMetricsDefault];
+     
+-    // Check for a pending shortcut action when appearing
+-    [self handlePendingShortcutAction];
++    if (_embeddedAddress != nil) {
++        [self resolveEmbeddedHost];
++    }
++
++    NSNotificationName didBecomeActive = UIApplicationDidBecomeActiveNotification;
++    NSNotificationName willResignActive = UIApplicationWillResignActiveNotification;
++    id scene = nil;
++#if !TARGET_OS_TV
++    if (@available(iOS 13.0, *)) {
++        scene = self.view.window.windowScene;
++        if (scene != nil) {
++            didBecomeActive = UISceneDidActivateNotification;
++            willResignActive = UISceneWillDeactivateNotification;
++        }
++    }
++#endif
+     
+     [[NSNotificationCenter defaultCenter] addObserver: self
+                                              selector: @selector(handleReturnToForeground)
+-                                                 name: UIApplicationDidBecomeActiveNotification
+-                                               object: nil];
++                                                 name: didBecomeActive
++                                               object: scene];
+     
+     [[NSNotificationCenter defaultCenter] addObserver: self
+                                              selector: @selector(handleEnterBackground)
+-                                                 name: UIApplicationWillResignActiveNotification
+-                                               object: nil];
++                                                 name: willResignActive
++                                               object: scene];
+ }
+ 
+ - (void)viewWillAppear:(BOOL)animated
+@@ -1184,6 +1235,9 @@ static NSMutableSet* hostList;
+     // before our main thread dispatch happens.
+     NSArray* hostsCopy = [NSArray arrayWithArray:hosts];
+     dispatch_async(dispatch_get_main_queue(), ^{
++        if (self->_leavingEmbedded) {
++            return;
++        }
+         Log(LOG_D, @"New host list:");
+         for (TemporaryHost* host in hostsCopy) {
+             Log(LOG_D, @"Host: \n{\n\t name:%@ \n\t address:%@ \n\t localAddress:%@ \n\t externalAddress:%@ \n\t ipv6Address:%@ \n\t uuid:%@ \n\t mac:%@ \n\t pairState:%d \n\t online:%d \n\t activeAddress:%@ \n}", host.name, host.address, host.localAddress, host.externalAddress, host.ipv6Address, host.uuid, host.mac, host.pairState, host.state, host.activeAddress);
+@@ -1198,6 +1252,9 @@ static NSMutableSet* hostList;
+ 
+ - (void)updateHostShortcuts {
+ #if !TARGET_OS_TV
++    if (self.embeddedExitHandler != nil) {
++        return;
++    }
+     NSMutableArray* quickActions = [[NSMutableArray alloc] init];
+     
+     @synchronized (hostList) {
+diff --git a/Limelight/ViewControllers/SettingsViewController.h b/Limelight/ViewControllers/SettingsViewController.h
+index 1a79162..81586c2 100644
+--- a/Limelight/ViewControllers/SettingsViewController.h
++++ b/Limelight/ViewControllers/SettingsViewController.h
+@@ -7,7 +7,6 @@
+ //
+ 
+ #import <UIKit/UIKit.h>
+-#import "AppDelegate.h"
+ 
+ @interface SettingsViewController : UIViewController
+ @property (strong, nonatomic) IBOutlet UILabel *bitrateLabel;
+diff --git a/Limelight/ViewControllers/StreamFrameViewController.m b/Limelight/ViewControllers/StreamFrameViewController.m
+index a4c8f34..4c28cd0 100644
+--- a/Limelight/ViewControllers/StreamFrameViewController.m
++++ b/Limelight/ViewControllers/StreamFrameViewController.m
+@@ -46,6 +46,7 @@
+     StreamView *_streamView;
+     UIScrollView *_scrollView;
+     BOOL _userIsInteracting;
++    BOOL _returningToMain;
+     CGSize _keyboardSize;
+     
+ #if !TARGET_OS_TV
+@@ -156,21 +157,36 @@
+                                    connectionCallbacks:self];
+     NSOperationQueue* opQueue = [[NSOperationQueue alloc] init];
+     [opQueue addOperation:_streamMan];
++
++    NSNotificationName willResignActive = UIApplicationWillResignActiveNotification;
++    NSNotificationName didBecomeActive = UIApplicationDidBecomeActiveNotification;
++    NSNotificationName didEnterBackground = UIApplicationDidEnterBackgroundNotification;
++    id scene = nil;
++#if !TARGET_OS_TV
++    if (@available(iOS 13.0, *)) {
++        scene = self.navigationController.view.window.windowScene;
++        if (scene != nil) {
++            willResignActive = UISceneWillDeactivateNotification;
++            didBecomeActive = UISceneDidActivateNotification;
++            didEnterBackground = UISceneDidEnterBackgroundNotification;
++        }
++    }
++#endif
+     
+     [[NSNotificationCenter defaultCenter] addObserver:self
+                                              selector:@selector(applicationWillResignActive:)
+-                                                 name:UIApplicationWillResignActiveNotification
+-                                               object:nil];
++                                                 name:willResignActive
++                                               object:scene];
+     
+     [[NSNotificationCenter defaultCenter] addObserver: self
+                                              selector: @selector(applicationDidBecomeActive:)
+-                                                 name: UIApplicationDidBecomeActiveNotification
+-                                               object: nil];
++                                                 name: didBecomeActive
++                                               object: scene];
+     
+     [[NSNotificationCenter defaultCenter] addObserver: self
+                                              selector: @selector(applicationDidEnterBackground:)
+-                                                 name: UIApplicationDidEnterBackgroundNotification
+-                                               object: nil];
++                                                 name: didEnterBackground
++                                               object: scene];
+ 
+ #if 0
+     // FIXME: This doesn't work reliably on iPad for some reason. Showing and hiding the keyboard
+@@ -209,6 +225,29 @@
+     [self.view addSubview:_stageLabel];
+     [self.view addSubview:_spinner];
+     [self.view addSubview:_tipLabel];
++
++    if ([self embeddedHostPicker].embeddedExitHandler != nil) {
++        UIButton *back = [UIButton buttonWithType:UIButtonTypeSystem];
++        [back setTitle:@"Back to RustDesk" forState:UIControlStateNormal];
++        [back setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
++        back.titleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
++        back.contentEdgeInsets = UIEdgeInsetsMake(10, 12, 10, 12);
++        back.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.85];
++        back.layer.cornerRadius = 9;
++        back.translatesAutoresizingMaskIntoConstraints = NO;
++        [back addTarget:self action:@selector(returnToRustDesk) forControlEvents:UIControlEventTouchUpInside];
++        [self.view addSubview:back];
++        [NSLayoutConstraint activateConstraints:@[
++            [back.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:8],
++            [back.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-8],
++            [back.heightAnchor constraintGreaterThanOrEqualToConstant:44],
++        ]];
++    }
++}
++
++- (MainFrameViewController *)embeddedHostPicker {
++    UIViewController *root = self.navigationController.viewControllers.firstObject;
++    return [root isKindOfClass:MainFrameViewController.class] ? (MainFrameViewController *)root : nil;
+ }
+ 
+ - (UIView *)viewForZoomingInScrollView:(UIScrollView *)scrollView {
+@@ -216,8 +255,13 @@
+ }
+ 
+ - (void)willMoveToParentViewController:(UIViewController *)parent {
++    [super willMoveToParentViewController:parent];
+     // Only cleanup when we're being destroyed
+     if (parent == nil) {
++        _returningToMain = YES;
++        [_statsUpdateTimer invalidate];
++        _statsUpdateTimer = nil;
++        [self updatePreferredDisplayMode:NO];
+         [_controllerSupport cleanup];
+         [UIApplication sharedApplication].idleTimerDisabled = NO;
+         [_streamMan stopStream];
+@@ -306,13 +350,38 @@
+ }
+ 
+ - (void) returnToMainFrame {
++    [self finishStreamReturningToRustDesk:NO];
++}
++
++- (void)returnToRustDesk {
++    [self finishStreamReturningToRustDesk:YES];
++}
++
++- (void)finishStreamReturningToRustDesk:(BOOL)returnToRustDesk {
++    if (!NSThread.isMainThread) {
++        dispatch_async(dispatch_get_main_queue(), ^{
++            [self finishStreamReturningToRustDesk:returnToRustDesk];
++        });
++        return;
++    }
++    if (_returningToMain) {
++        return;
++    }
++    _returningToMain = YES;
+     // Reset display mode back to default
+     [self updatePreferredDisplayMode:NO];
+     
+     [_statsUpdateTimer invalidate];
+     _statsUpdateTimer = nil;
+     
+-    [self.navigationController popToRootViewControllerAnimated:YES];
++    [_streamMan stopStreamWithCompletion:^{
++        UINavigationController *navigation = self.navigationController;
++        MainFrameViewController *hostPicker = [self embeddedHostPicker];
++        if (returnToRustDesk) {
++            [hostPicker returnToRustDesk];
++        }
++        [navigation popToRootViewControllerAnimated:!returnToRustDesk];
++    }];
+ }
+ 
+ // This will fire if the user opens control center or gets a low battery message
+@@ -350,7 +419,7 @@
+ }
+ 
+ // This fires when the home button is pressed
+-- (void)applicationDidEnterBackground:(UIApplication *)application {
++- (void)applicationDidEnterBackground:(NSNotification *)notification {
+     Log(LOG_I, @"Terminating stream immediately for backgrounding");
+ 
+     if (_inactivityTimer != nil) {
+@@ -370,6 +439,9 @@
+ - (void) connectionStarted {
+     Log(LOG_I, @"Connection started");
+     dispatch_async(dispatch_get_main_queue(), ^{
++        if (self->_returningToMain) {
++            return;
++        }
+         // Leave the spinner spinning until it's obscured by
+         // the first frame of video.
+         self->_stageLabel.hidden = YES;
+@@ -397,6 +469,9 @@
+     
+     dispatch_async(dispatch_get_main_queue(), ^{
+         // Allow the display to go to sleep now
++        if (self->_returningToMain) {
++            return;
++        }
+         [UIApplication sharedApplication].idleTimerDisabled = NO;
+         
+         NSString* title;
+@@ -491,6 +566,9 @@
+ 
+     dispatch_async(dispatch_get_main_queue(), ^{
+         // Allow the display to go to sleep now
++        if (self->_returningToMain) {
++            return;
++        }
+         [UIApplication sharedApplication].idleTimerDisabled = NO;
+         
+         NSString* message = [NSString stringWithFormat:@"%s failed with error %d", stageName, errorCode];
+@@ -521,6 +599,9 @@
+     
+     dispatch_async(dispatch_get_main_queue(), ^{
+         // Allow the display to go to sleep now
++        if (self->_returningToMain) {
++            return;
++        }
+         [UIApplication sharedApplication].idleTimerDisabled = NO;
+         
+         UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Connection Error"
+@@ -616,7 +697,9 @@
+ - (void) setHdrMode:(bool)enabled {
+     Log(LOG_I, @"HDR is now: %s", enabled ? "active" : "inactive");
+     dispatch_async(dispatch_get_main_queue(), ^{
+-        [self updatePreferredDisplayMode:YES];
++        if (!self->_returningToMain) {
++            [self updatePreferredDisplayMode:YES];
++        }
+     });
+ }
+ 

@@ -1,0 +1,122 @@
+name: iPad prototype IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bridge:
+    uses: ./.github/workflows/bridge.yml
+
+  ipa:
+    name: Build arm64 iPad IPA
+    runs-on: macos-15
+    needs: bridge
+    timeout-minutes: 90
+    env:
+      FLUTTER_VERSION: '3.24.5'
+      RUST_VERSION: '1.75'
+      VCPKG_COMMIT_ID: 9e593bb18ea69cc5095e012465dcd675a822ed0d
+      VCPKG_BINARY_SOURCES: 'clear;x-gha,readwrite'
+      IPAD_BUNDLE_ID: com.maximora.rustdeskmoonlight.ipad
+    steps:
+      - name: Export GitHub Actions cache environment variables
+        uses: actions/github-script@d7906e4ad0b1822421a7e6a35d5ca353c962f410
+        with:
+          script: |
+            core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
+            core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
+
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Select build inputs
+        run: |
+          xcodebuild -version
+          uname -m
+          brew install nasm yasm
+
+      - name: Restore the RustDesk Flutter bridge
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: bridge-artifact
+          path: .
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+
+      - name: Apply the RustDesk Flutter compatibility patch
+        run: |
+          flutter_root="$(dirname "$(dirname "$(command -v flutter)")")"
+          git -C "$flutter_root" apply "$GITHUB_WORKSPACE/.github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff"
+
+      - name: Prepare embedded Moonlight
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ipad-prototype-python"
+          "$RUNNER_TEMP/ipad-prototype-python/bin/python" -m pip install openstep-parser==2.0.3
+          "$RUNNER_TEMP/ipad-prototype-python/bin/python" scripts/prepare-ipad-moonlight.py --bundle-id "$IPAD_BUNDLE_ID"
+
+      - name: Set up vcpkg
+        uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2
+        with:
+          vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
+          doNotCache: false
+
+      - name: Install arm64 iOS dependencies
+        run: |
+          if ! "$VCPKG_ROOT/vcpkg" install --triplet arm64-ios --x-install-root="$VCPKG_ROOT/installed"; then
+            find "$VCPKG_ROOT/buildtrees" -name '*.log' -print
+            exit 1
+          fi
+
+      - name: Install Rust iOS target
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: aarch64-apple-ios
+
+      - name: Restore Rust build cache
+        uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32
+        with:
+          prefix-key: rustdesk-ipad-prototype-arm64
+
+      - name: Build the RustDesk native library
+        run: cargo build --locked --features flutter,hwcodec --release --target aarch64-apple-ios --lib
+
+      - name: Compile the iPad app without signing
+        working-directory: flutter
+        run: flutter build ios --release --no-codesign
+
+      - name: Verify the device app and assemble the IPA
+        run: |
+          app="$GITHUB_WORKSPACE/flutter/build/ios/iphoneos/Runner.app"
+          test -d "$app"
+          executable="$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Info.plist")"
+          bundle_id="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")"
+          test "$bundle_id" = "$IPAD_BUNDLE_ID"
+          xcrun lipo -verify_arch arm64 "$app/$executable"
+          test -d "$app/iPad.storyboardc"
+          test -d "$app/Limelight.momd"
+          stage="$RUNNER_TEMP/ipad-prototype-ipa"
+          mkdir -p "$stage/Payload" "$GITHUB_WORKSPACE/ipa-output"
+          ditto "$app" "$stage/Payload/Runner.app"
+          ipa_path="$GITHUB_WORKSPACE/ipa-output/RustDesk-Moonlight-iPad-unsigned.ipa"
+          (cd "$stage" && /usr/bin/zip -q -r -y "$ipa_path" Payload)
+          /usr/bin/unzip -tq "$ipa_path"
+          (cd "$GITHUB_WORKSPACE/ipa-output" && shasum -a 256 *.ipa > SHA256SUMS)
+
+      - name: Upload the unsigned IPA
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: rustdesk-moonlight-ipad-unsigned
+          path: ipa-output/
+          if-no-files-found: error
+          retention-days: 14
