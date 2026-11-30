@@ -1,1 +1,2 @@
 * text=auto
+.github/patches/matchdesk-privacy-image.patch -text whitespace=cr-at-eol,-blank-at-eol,-space-before-tab

@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - prototype/matchdesk
+      - prototype/matchdesk-feature-parity
     paths:
       - 'flutter/lib/**'
       - 'flutter/test/**'
