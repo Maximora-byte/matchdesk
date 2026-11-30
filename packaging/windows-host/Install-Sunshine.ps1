@@ -271,6 +271,7 @@ try {
             -DisplayName 'Sunshine Service' -Description 'Sunshine is a self-hosted game stream host for Moonlight.' | Out-Null
         $serviceCreated = $true
     }
+    Invoke-ServiceControl failure $serviceName 'reset=' 86400 'actions=' 'restart/5000/restart/15000/restart/60000'
     $controller = Get-Service -Name $serviceName
     if ($controller.Status -ne 'Running') {
         Start-Service -InputObject $controller

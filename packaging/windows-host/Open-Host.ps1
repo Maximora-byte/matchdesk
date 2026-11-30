@@ -59,13 +59,13 @@ function ConvertFrom-TailscaleStatus([string]$Json) {
     return $result
 }
 
-function Get-TailscaleStatus([string]$Executable) {
-    if (-not $Executable) { return ConvertFrom-TailscaleStatus '' }
+function Invoke-TailscaleCli([string]$Executable, [string]$Arguments) {
+    if (-not $Executable) { return $null }
 
     $process = [Diagnostics.Process]::new()
     $process.StartInfo.FileName = $Executable
     $process.StartInfo.WorkingDirectory = Split-Path -LiteralPath $Executable
-    $process.StartInfo.Arguments = 'status --json --peers=false'
+    $process.StartInfo.Arguments = $Arguments
     $process.StartInfo.UseShellExecute = $false
     $process.StartInfo.CreateNoWindow = $true
     $process.StartInfo.RedirectStandardOutput = $true
@@ -76,16 +76,80 @@ function Get-TailscaleStatus([string]$Executable) {
         [void]$process.StandardError.ReadToEndAsync()
         if (-not $process.WaitForExit(2000)) {
             $process.Kill()
-            return ConvertFrom-TailscaleStatus ''
+            return $null
         }
         if ($process.ExitCode -eq 0) {
-            return ConvertFrom-TailscaleStatus ($output.GetAwaiter().GetResult())
+            return $output.GetAwaiter().GetResult()
         }
-        return ConvertFrom-TailscaleStatus ''
+        return $null
     } catch {
-        return ConvertFrom-TailscaleStatus ''
+        return $null
     } finally {
         $process.Dispose()
+    }
+}
+
+function Get-TailscaleStatus([string]$Executable) {
+    ConvertFrom-TailscaleStatus (Invoke-TailscaleCli $Executable 'status --json --peers=false')
+}
+
+function ConvertFrom-TailscaleUnattendedPreference([string]$Json) {
+    try {
+        $preferences = ConvertFrom-Json -InputObject $Json -ErrorAction Stop
+        if ($preferences.ForceDaemon -is [bool]) { return $preferences.ForceDaemon }
+    } catch {
+        return $null
+    }
+}
+
+function Get-TailscaleUnattendedPreference([string]$Executable) {
+    # Keep the raw preferences inside this process. Show only the unattended flag.
+    ConvertFrom-TailscaleUnattendedPreference (Invoke-TailscaleCli $Executable 'debug prefs')
+}
+
+function Test-ElevatedHostLauncher {
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    try {
+        $principal = [Security.Principal.WindowsPrincipal]::new($identity)
+        return $identity.IsSystem -or $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    } finally {
+        $identity.Dispose()
+    }
+}
+
+function Enable-TailscaleUnattended([string]$Executable) {
+    if (Test-ElevatedHostLauncher) { return 'Elevated' }
+    if ((Get-TailscaleStatus $Executable).State -ne 'Running') { return 'NotConnected' }
+    if ($null -eq (Invoke-TailscaleCli $Executable 'set --unattended=true')) { return 'Failed' }
+    if ((Get-TailscaleUnattendedPreference $Executable) -eq $true) { return 'Enabled' }
+    return 'Unconfirmed'
+}
+
+function Test-SunshineGameStreamEndpoint {
+    try {
+        $request = [Net.WebRequest]::Create('http://127.0.0.1:47989/serverinfo')
+        $request.Proxy = $null
+        $request.AllowAutoRedirect = $false
+        $request.Timeout = 1500
+        $request.ReadWriteTimeout = 1500
+        $response = $request.GetResponse()
+        try {
+            if ($response.StatusCode -ne [Net.HttpStatusCode]::OK) { return $false }
+            $settings = [Xml.XmlReaderSettings]::new()
+            $settings.CloseInput = $true
+            $settings.MaxCharactersInDocument = 65536
+            $reader = [Xml.XmlReader]::Create($response.GetResponseStream(), $settings)
+            try {
+                [void]$reader.MoveToContent()
+                return $reader.Name -ceq 'root' -and $reader.GetAttribute('status_code') -ceq '200'
+            } finally {
+                $reader.Dispose()
+            }
+        } finally {
+            $response.Dispose()
+        }
+    } catch {
+        return $false
     }
 }
 
@@ -97,7 +161,7 @@ function Show-WindowsHost {
     $form = [Windows.Forms.Form]::new()
     $form.Text = 'MatchDesk Host'
     $form.StartPosition = 'CenterScreen'
-    $form.ClientSize = [Drawing.Size]::new(588, 387)
+    $form.ClientSize = [Drawing.Size]::new(588, 486)
     $form.FormBorderStyle = 'FixedDialog'
     $form.AutoScaleDimensions = [Drawing.SizeF]::new(96, 96)
     $form.AutoScaleMode = 'Dpi'
@@ -131,22 +195,26 @@ function Show-WindowsHost {
 
     $rustDeskLabel = Add-StatusLabel 'RustDesk' 91 350
     $rustDeskButton = Add-ActionButton '打开远程控制设置' 85
+    [void](Add-StatusLabel '无人值守远控需要启用 RustDesk 服务，并在安全设置中设置永久密码。' 117)
 
-    $tailscaleLabel = Add-StatusLabel 'Tailscale' 143 350
-    $tailscaleButton = Add-ActionButton '打开 Tailscale 托盘' 137
-    [void](Add-StatusLabel '首次使用时，在 Windows 通知区域右键单击 Tailscale 图标，选择 Log in。' 169)
-    [void](Add-StatusLabel '登录或重新连接后，点「刷新状态」。' 193)
-    [void](Add-StatusLabel '游戏串流主机地址' 225 130)
+    $tailscaleLabel = Add-StatusLabel 'Tailscale' 157 350
+    $tailscaleButton = Add-ActionButton '打开 Tailscale 托盘' 151
+    [void](Add-StatusLabel '首次使用时，在 Windows 通知区域右键单击 Tailscale 图标，选择 Log in。' 184)
+    $unattendedLabel = Add-StatusLabel '注销后联网' 218 350
+    $unattendedButton = Add-ActionButton '开启 Tailscale 无人值守' 212
+    [void](Add-StatusLabel '游戏串流主机地址' 257 130)
     $ip = [Windows.Forms.TextBox]::new()
     $ip.ReadOnly = $true
     $ip.AccessibleName = 'Moonlight 主机的 Tailnet IPv4'
-    $ip.SetBounds(158, 221, 180, 25)
+    $ip.SetBounds(158, 253, 180, 25)
     $form.Controls.Add($ip)
 
-    $sunshineLabel = Add-StatusLabel 'Sunshine' 277 350
-    $sunshineButton = Add-ActionButton '配置 Sunshine / 输入 PIN' 271
-    [void](Add-StatusLabel '首次串流时，在 Sunshine 本机管理页输入客户端显示的配对 PIN。' 303)
-    $refreshButton = Add-ActionButton '刷新状态' 336
+    $sunshineLabel = Add-StatusLabel 'Sunshine' 307 350
+    $sunshineButton = Add-ActionButton '配置 Sunshine / 输入 PIN' 301
+    $sunshineEndpoint = Add-StatusLabel '本机串流接口' 335
+    [void](Add-StatusLabel '首次串流时，在 Sunshine 本机管理页输入客户端显示的配对 PIN。' 362)
+    [void](Add-StatusLabel '请在另一台设备实测锁屏、注销和重启后能否出画面。' 388)
+    $refreshButton = Add-ActionButton '刷新状态' 429
 
     $tailscaleLabels = @{
         Running = '已连接'
@@ -158,7 +226,10 @@ function Show-WindowsHost {
     }
     function Get-ServiceLabel($Service) {
         switch ([string]$Service.Status) {
-            Running { '后台服务正在运行' }
+            Running {
+                if ($Service.StartType -eq 'Automatic') { '后台服务正在运行（开机启动）' }
+                else { '后台服务正在运行（未设为开机启动）' }
+            }
             StartPending { '后台服务正在启动' }
             StopPending { '后台服务正在停止' }
             default { '后台服务未运行' }
@@ -189,12 +260,30 @@ function Show-WindowsHost {
         } else { '未检测到安装' })
         $ip.Text = $tailscaleState.IPv4
         $tailscaleButton.Enabled = [bool]$trayPath
+        $unattended = if ($tailscaleState.State -eq 'Running') {
+            Get-TailscaleUnattendedPreference $tailscalePath
+        }
+        $unattendedLabel.Text = '注销后联网  ·  ' + $(if ($unattended -eq $true) {
+            '无人值守已开启'
+        } elseif ($unattended -eq $false) {
+            '无人值守未开启'
+        } elseif ($tailscaleState.State -eq 'Running') {
+            '无法读取，请在托盘检查'
+        } else {
+            '等待 Tailscale 连接'
+        })
+        $unattendedButton.Enabled = $tailscaleState.State -eq 'Running' -and $unattended -ne $true
 
         $sunshineLabel.Text = 'Sunshine  ·  ' + $(if ($sunshineService) {
             Get-ServiceLabel $sunshineService
         } elseif (Get-Process -Name 'sunshine' -ErrorAction SilentlyContinue) {
             '应用正在运行'
         } else { '未检测到后台服务' })
+        $sunshineEndpoint.Text = if (Test-SunshineGameStreamEndpoint) {
+            '本机串流接口有响应，画面、音频和输入待客户端验证。'
+        } else {
+            '默认本机串流接口暂无响应，可在 Sunshine 检查端口和显示器。'
+        }
     }
 
     $rustDeskButton.Add_Click({
@@ -212,6 +301,27 @@ function Show-WindowsHost {
         } catch {
             [void][Windows.Forms.MessageBox]::Show($form, '无法打开 Tailscale 托盘。', $form.Text)
         }
+    })
+    $unattendedButton.Add_Click({
+        $confirm = [Windows.Forms.MessageBox]::Show(
+            $form,
+            '开启后，这台电脑在注销或重启后仍会连接当前 Tailnet。当前 Windows 用户将成为此设备 Tailscale 配置的管理者。确认开启？',
+            $form.Text,
+            [Windows.Forms.MessageBoxButtons]::YesNo,
+            [Windows.Forms.MessageBoxIcon]::Question,
+            [Windows.Forms.MessageBoxDefaultButton]::Button2)
+        if ($confirm -ne [Windows.Forms.DialogResult]::Yes) { return }
+        $path = Get-InstalledExecutable 'Tailscale' 'tailscale.exe' 'Tailscale'
+        $result = Enable-TailscaleUnattended $path
+        $message = switch ($result) {
+            Enabled { '无人值守已开启。可从另一台 Tailnet 设备验证重启后连通性。' }
+            Elevated { '请退出这里，从开始菜单正常打开 MatchDesk Host，再用登录 Tailscale 的 Windows 用户开启。' }
+            NotConnected { '请先在 Tailscale 托盘中登录并连接。' }
+            Unconfirmed { '命令已提交，暂时无法确认状态。请在 Tailscale 托盘的设置中核对无人值守选项。' }
+            default { '当前用户无法开启。请在 Tailscale 托盘确认当前账号和管理策略。' }
+        }
+        [void][Windows.Forms.MessageBox]::Show($form, $message, $form.Text)
+        & $refresh
     })
     $sunshineButton.Add_Click({
         try {

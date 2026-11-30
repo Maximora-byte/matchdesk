@@ -6,6 +6,7 @@ on:
     branches:
       - prototype/windows-host
       - prototype/matchdesk
+      - prototype/matchdesk-unattended
     paths:
       - 'packaging/windows-host/**'
       - '.github/workflows/windows-host-bundle.yml'
@@ -25,6 +26,13 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           persist-credentials: false
+
+      - name: Test the unattended host helpers with Windows PowerShell
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./packaging/windows-host/Test-Install-Sunshine.ps1
+          ./packaging/windows-host/Test-Open-Host.ps1
 
       - name: Build the setup bootstrapper
         run: |
@@ -58,10 +66,21 @@ jobs:
             foreach ($name in $serviceNames) {
               $service = Get-Service -Name $name
               $service.WaitForStatus('Running', [TimeSpan]::FromSeconds(30))
-              if ($name -in 'Tailscale', 'SunshineService' -and $service.StartType -ne 'Automatic') {
+              if ($service.StartType -ne 'Automatic') {
                 throw "$name is not set to start automatically."
               }
               Write-Host "$name service is running."
+            }
+          }
+
+          function Assert-UnattendedPolicy {
+            $mode = Get-ItemPropertyValue 'HKLM:\SOFTWARE\Policies\Tailscale' -Name UnattendedMode
+            if ($mode -ine 'always') { throw 'Fresh Tailscale install did not set its unattended policy.' }
+            $recovery = sc.exe qfailure SunshineService | Out-String
+            if ($LASTEXITCODE -ne 0 -or $recovery -notmatch '(?im)\bRESTART\b[^\r\n]*\b5000\b' -or
+                $recovery -notmatch '(?im)\bRESTART\b[^\r\n]*\b15000\b' -or
+                $recovery -notmatch '(?im)\bRESTART\b[^\r\n]*\b60000\b') {
+              throw 'Managed Sunshine crash recovery is missing.'
             }
           }
 
@@ -91,6 +110,7 @@ jobs:
             }
             Write-Host "Setup run $run exited with code $($setup.ExitCode)."
             Assert-HostServices
+            Assert-UnattendedPolicy
             if (-not (Test-Path -LiteralPath $shortcut -PathType Leaf)) {
               throw 'The common Start menu shortcut is missing.'
             }
@@ -103,13 +123,15 @@ jobs:
           }
           Write-Host 'Reinstall retained service registration and the original Tailscale profile list. No account was authenticated.'
 
+          Restart-Service -Name SunshineService
+          Assert-HostServices
           for ($attempt = 0; $attempt -lt 30; $attempt++) {
             $serverInfo = curl.exe --silent --fail --max-time 2 --noproxy '*' http://127.0.0.1:47989/serverinfo
             if ($LASTEXITCODE -eq 0 -and ([xml]($serverInfo -join "`n")).root.status_code -eq '200') { break }
             Start-Sleep -Seconds 2
           }
           if ($attempt -eq 30) { throw 'Sunshine did not return a successful local GameStream /serverinfo response.' }
-          Write-Host 'Sunshine returned GameStream /serverinfo status 200 on localhost.'
+          Write-Host 'Sunshine returned GameStream /serverinfo status 200 on localhost after restarting the service.'
 
           $uninstallLog = Join-Path $artifactDir 'windows-host-uninstall.log'
           $uninstaller = Get-ChildItem -LiteralPath $appDir -Filter 'unins*.exe' -File | Select-Object -First 1
