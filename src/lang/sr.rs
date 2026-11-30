@@ -826,5 +826,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("install-directory-not-empty-tip", "Izabrani direktorijum nije prazan. Instalacija može da obriše postojeće podatke. Razmislite o izboru drugog direktorijuma."),
         ("Request approval", "Zatraži odobrenje"),
         ("Forever", "Zauvek"),
+        ("Pair in Moonlight", ""),
+        ("Paste the copied host address in Moonlight.", ""),
+        ("Install Moonlight before connecting.", ""),
+        ("Could not save the remote computer. Try again.", ""),
     ].iter().cloned().collect();
 }

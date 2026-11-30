@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/mobile/widgets/windows_pc_profile_card.dart';
@@ -9,8 +10,51 @@ const _channel = MethodChannel('rustdesk/moonlight');
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  final ios = TargetPlatformVariant.only(TargetPlatform.iOS);
+
+  testWidgets('paired host actions stack on a narrow screen with larger text',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(
+          textScaler: const TextScaler.linear(1.5),
+        ),
+        child: child!,
+      ),
+      home: Scaffold(
+        body: Center(
+          child: SizedBox(
+            width: 420,
+            child: WindowsPcProfileCard(
+              initialProfile: '{"peerId":"pc","host":"gaming-pc.local"}',
+              saveProfile: (_) async {},
+              connectDesktop: (_) {},
+              translate: (name) => name,
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    final desktop = find.ancestor(
+      of: find.text('Open desktop'),
+      matching: find.byWidgetPredicate((widget) => widget is OutlinedButton),
+    );
+    final games = find.ancestor(
+      of: find.text('Game streaming'),
+      matching: find.byWidgetPredicate((widget) => widget is FilledButton),
+    );
+    expect(tester.getSize(desktop).width, greaterThan(360));
+    expect(tester.getSize(desktop).width, tester.getSize(games).width);
+    expect(tester.getTopLeft(games).dy,
+        greaterThan(tester.getBottomLeft(desktop).dy));
+    expect(tester.takeException(), isNull);
+  }, variant: ios);
 
   test('the profile requires an available native Moonlight bridge', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     addTearDown(() => messenger.setMockMethodCallHandler(_channel, null));
@@ -59,7 +103,7 @@ void main() {
         ));
 
     await mountProfile();
-    await tester.tap(find.text('Add Windows PC'));
+    await tester.tap(find.text('Add'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).first, '123 456 789');
     await tester.enterText(
@@ -86,7 +130,7 @@ void main() {
     expect(streamCall?.method, 'open');
     expect(streamCall?.arguments, {'host': 'gaming-pc.local'});
     expect(connectedId, '123456789');
-  });
+  }, variant: ios);
 
   testWidgets('stream launch failure displays the native recovery message',
       (tester) async {
@@ -110,7 +154,7 @@ void main() {
     await tester.tap(find.text('Game streaming'));
     await tester.pumpAndSettle();
     expect(find.text('Close the current stream and retry.'), findsOneWidget);
-  });
+  }, variant: ios);
 
   testWidgets('Tailnet selection preserves the LAN address and validates IPv4',
       (tester) async {
@@ -164,12 +208,13 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Use Tailscale for game streaming'));
     await tester.pumpAndSettle();
-    expect(find.text('gaming-pc.local'), findsOneWidget);
+    expect(
+        find.widgetWithText(TextFormField, 'gaming-pc.local'), findsOneWidget);
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(jsonDecode(savedProfile)['useTailnet'], isNot(true));
     expect(jsonDecode(savedProfile)['tailnetHost'], '100.64.0.1');
-  });
+  }, variant: ios);
 
   testWidgets('Tailnet login is explicit and streaming uses its saved peer',
       (tester) async {
@@ -225,7 +270,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
         streamCall?.arguments, {'host': '100.127.255.254', 'useTailnet': true});
-  });
+  }, variant: ios);
 
   testWidgets('a missing Tailnet bridge requires an explicit switch to LAN',
       (tester) async {
@@ -266,5 +311,5 @@ void main() {
     await tester.tap(find.text('Game streaming'));
     await tester.pumpAndSettle();
     expect(streamCall?.arguments, {'host': 'gaming-pc.local'});
-  });
+  }, variant: ios);
 }

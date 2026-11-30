@@ -826,5 +826,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("install-directory-not-empty-tip", "所選資料夾不是空的。安裝可能刪除現有資料。建議選擇其他資料夾。"),
         ("Request approval", "請求批准"),
         ("Forever", "永久"),
+        ("Pair in Moonlight", "在 Moonlight 中配對"),
+        ("Paste the copied host address in Moonlight.", "在 Moonlight 中貼上已複製的主機位址。"),
+        ("Install Moonlight before connecting.", "連線前請先安裝 Moonlight。"),
+        ("Could not save the remote computer. Try again.", "無法儲存遠端電腦，請重試。"),
     ].iter().cloned().collect();
 }

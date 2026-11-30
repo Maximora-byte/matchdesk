@@ -826,5 +826,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("install-directory-not-empty-tip", "La carpeta seleccionada no és buida. La instal·lació pot suprimir les dades existents. Considereu triar una altra carpeta."),
         ("Request approval", "Sol·licita aprovació"),
         ("Forever", "Per sempre"),
+        ("Pair in Moonlight", ""),
+        ("Paste the copied host address in Moonlight.", ""),
+        ("Install Moonlight before connecting.", ""),
+        ("Could not save the remote computer. Try again.", ""),
     ].iter().cloned().collect();
 }

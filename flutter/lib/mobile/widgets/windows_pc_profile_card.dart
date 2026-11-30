@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../common/formatter/id_formatter.dart';
+import '../../common/matchdesk_streaming.dart';
 
 const _moonlightChannel = MethodChannel('rustdesk/moonlight');
 final _peerIdPattern = RegExp(r'^[A-Za-z0-9_-]+(?:[/\\]r)?$');
@@ -76,15 +77,9 @@ class WindowsPcProfileCard extends StatefulWidget {
   final ValueChanged<String> connectDesktop;
   final String Function(String) translate;
 
-  static Future<bool> isAvailable() async {
-    try {
-      return await _moonlightChannel.invokeMethod<bool>('available') == true;
-    } on MissingPluginException {
-      return false;
-    } on PlatformException {
-      return false;
-    }
-  }
+  static const profileOptionKey = 'ipad-windows-pc-profile';
+
+  static Future<bool> isAvailable() => MatchDeskStreaming.isAvailable();
 
   @override
   State<WindowsPcProfileCard> createState() => _WindowsPcProfileCardState();
@@ -94,6 +89,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
   late _WindowsPcProfile? _profile =
       _WindowsPcProfile.fromJson(widget.initialProfile);
   bool _busy = false;
+  String? _actionError;
   bool? _tailnetAvailable;
   bool _tailnetBusy = false;
   String? _tailnetState;
@@ -102,7 +98,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
   @override
   void initState() {
     super.initState();
-    _checkTailnetAvailability();
+    if (!MatchDeskStreaming.usesExternalClient) _checkTailnetAvailability();
   }
 
   Future<void> _checkTailnetAvailability() async {
@@ -150,24 +146,62 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
   Widget build(BuildContext context) {
     final profile = _profile;
     final tr = widget.translate;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final primaryButtonStyle = FilledButton.styleFrom(
+      backgroundColor: const Color(0xFF246BFE),
+      foregroundColor: Colors.white,
+      minimumSize: const Size(0, 48),
+    );
     final useTailnet = profile?.useTailnet == true;
+    final useEmbeddedTailnet =
+        useTailnet && !MatchDeskStreaming.usesExternalClient;
     final tailnetCanOpen = _tailnetAvailable == true &&
         !_tailnetBusy &&
         _tailnetState != 'NeedsLogin' &&
         _tailnetState != 'NeedsMachineAuth' &&
         _isTailnetAddress(profile?.tailnetHost ?? '');
     return Card(
-      margin: const EdgeInsets.fromLTRB(2, 0, 2, 8),
+      margin: const EdgeInsets.fromLTRB(2, 0, 2, 12),
+      elevation: 0,
+      color: colors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(18),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
           children: [
             Row(
               children: [
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: colors.primaryContainer,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: SizedBox.square(
+                    dimension: 42,
+                    child: Icon(
+                      Icons.desktop_windows_outlined,
+                      color: colors.onPrimaryContainer,
+                      size: 22,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
                 Expanded(
-                  child: Text(tr('Windows PC'),
-                      style: Theme.of(context).textTheme.titleMedium),
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      tr('Remote Computer'),
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
                 ),
                 if (profile != null)
                   IconButton(
@@ -178,44 +212,116 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
               ],
             ),
             if (profile == null) ...[
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                style: primaryButtonStyle,
                 onPressed: _busy ? null : _editProfile,
                 icon: const Icon(Icons.add),
-                label: Text(tr('Add Windows PC')),
+                label: Text(tr('Add')),
               ),
             ] else ...[
-              Text('${tr('Remote ID')}  ${formatID(profile.peerId)}'),
-              if (useTailnet) ...[
-                Text('${tr('Tailscale IPv4 address')}  ${profile.tailnetHost}'),
-                ..._tailnetControls(),
-              ] else
-                Text('${tr('Sunshine address')}  ${profile.host}'),
               const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: _busy
-                        ? null
-                        : () => widget.connectDesktop(profile.peerId),
-                    icon: const Icon(Icons.desktop_windows_outlined),
-                    label: Text(tr('Open desktop')),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: colors.surfaceContainerHighest.withOpacity(.4),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _endpoint(tr('Remote ID'), formatID(profile.peerId)),
+                      const SizedBox(height: 8),
+                      if (useTailnet)
+                        _endpoint(
+                            tr('Tailscale IPv4 address'), profile.tailnetHost)
+                      else
+                        _endpoint(tr('Sunshine address'), profile.host),
+                    ],
                   ),
-                  FilledButton.icon(
-                    onPressed: _busy || (useTailnet && !tailnetCanOpen)
-                        ? null
-                        : () => _openGame(profile),
-                    icon: const Icon(Icons.sports_esports_outlined),
-                    label: Text(tr('Game streaming')),
-                  ),
-                ],
+                ),
               ),
+              if (useEmbeddedTailnet) ...[
+                const SizedBox(height: 10),
+                ..._tailnetControls(),
+              ],
+              const SizedBox(height: 16),
+              LayoutBuilder(builder: (context, constraints) {
+                final desktop = OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 48),
+                  ),
+                  onPressed: _busy
+                      ? null
+                      : () => widget.connectDesktop(profile.peerId),
+                  icon: const Icon(Icons.desktop_windows_outlined),
+                  label: Text(tr('Open desktop'), textAlign: TextAlign.center),
+                );
+                final gaming = FilledButton.icon(
+                  style: primaryButtonStyle,
+                  onPressed: _busy || (useEmbeddedTailnet && !tailnetCanOpen)
+                      ? null
+                      : () => _openGame(profile),
+                  icon: const Icon(Icons.sports_esports_outlined),
+                  label:
+                      Text(tr('Game streaming'), textAlign: TextAlign.center),
+                );
+                if (constraints.maxWidth >=
+                    30 * MediaQuery.textScalerOf(context).scale(16)) {
+                  return Row(children: [
+                    Expanded(child: desktop),
+                    const SizedBox(width: 12),
+                    Expanded(child: gaming),
+                  ]);
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [desktop, const SizedBox(height: 8), gaming],
+                );
+              }),
+              if (MatchDeskStreaming.canPairHost)
+                TextButton.icon(
+                  onPressed: _busy ? null : () => _pairGame(profile),
+                  icon: const Icon(Icons.link),
+                  label: Text(tr('Pair in Moonlight')),
+                ),
+              if (MatchDeskStreaming.copiesHostToClipboard)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Text(
+                    tr('Paste the copied host address in Moonlight.'),
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
             ],
+            if (_actionError != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    _actionError!,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.error,
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _endpoint(String label, String value) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: theme.textTheme.labelMedium),
+        Text(value, style: theme.textTheme.bodyMedium),
+      ],
     );
   }
 
@@ -236,9 +342,12 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
       _ => tr('Tailscale is disconnected.'),
     };
     return [
-      Text(_tailnetBusy || _tailnetAvailable == null
-          ? tr('Checking Tailscale…')
-          : _tailnetError ?? message),
+      Semantics(
+        liveRegion: true,
+        child: Text(_tailnetBusy || _tailnetAvailable == null
+            ? tr('Checking Tailscale…')
+            : _tailnetError ?? message),
+      ),
       if (_tailnetAvailable == true)
         Wrap(
           spacing: 8,
@@ -261,6 +370,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
   }
 
   Future<void> _editProfile() async {
+    if (_actionError != null) setState(() => _actionError = null);
     final tr = widget.translate;
     final formKey = GlobalKey<FormState>();
     var peerId = _profile?.peerId ?? '';
@@ -285,7 +395,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
         }
 
         return AlertDialog(
-          title: Text(tr('Windows PC')),
+          title: Text(tr('Remote Computer')),
           scrollable: true,
           content: StatefulBuilder(
             builder: (context, setDialogState) => Form(
@@ -294,10 +404,6 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(tr(useTailnet
-                      ? 'Enter the RustDesk ID and Tailscale IPv4 address for the same Windows PC.'
-                      : 'Enter both addresses for the same Windows PC.')),
-                  const SizedBox(height: 12),
                   TextFormField(
                     initialValue: formatID(peerId),
                     decoration: InputDecoration(labelText: tr('Remote ID')),
@@ -383,7 +489,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
       await widget.saveProfile(profile.encode());
       if (mounted) setState(() => _profile = profile);
     } catch (_) {
-      _showError(tr('Could not save the Windows PC. Try again.'));
+      _showError(tr('Could not save the remote computer. Try again.'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -393,30 +499,62 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
   }
 
   Future<void> _openGame(_WindowsPcProfile profile) async {
-    setState(() => _busy = true);
+    setState(() {
+      _actionError = null;
+      _busy = true;
+    });
     try {
-      await _moonlightChannel.invokeMethod<void>('open', {
-        'host': profile.useTailnet ? profile.tailnetHost : profile.host,
-        if (profile.useTailnet) 'useTailnet': true,
-      });
+      await MatchDeskStreaming.open(
+        host: profile.useTailnet ? profile.tailnetHost : profile.host,
+        useTailnet: profile.useTailnet,
+      );
     } on MissingPluginException {
       _showError(widget.translate(
           'Install the iPad build with Moonlight to use game streaming.'));
     } on PlatformException catch (error) {
-      final message = error.message;
-      _showError(message == null || message.isEmpty
-          ? widget.translate(
-              'Could not open Moonlight. Close any open session and try again.')
-          : message);
+      _showStreamingError(error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-    if (mounted && profile.useTailnet) await _updateTailnet();
+    if (mounted &&
+        profile.useTailnet &&
+        !MatchDeskStreaming.usesExternalClient) {
+      await _updateTailnet();
+    }
+  }
+
+  Future<void> _pairGame(_WindowsPcProfile profile) async {
+    setState(() {
+      _actionError = null;
+      _busy = true;
+    });
+    try {
+      await MatchDeskStreaming.pairHost(
+        host: profile.useTailnet ? profile.tailnetHost : profile.host,
+      );
+    } on PlatformException catch (error) {
+      _showStreamingError(error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _showStreamingError(PlatformException error) {
+    final message = error.message;
+    if (message != null && message.isNotEmpty) {
+      _showError(message);
+      return;
+    }
+    final label = switch (error.code) {
+      'moonlight_not_installed' => 'Install Moonlight before connecting.',
+      'invalid_host' => 'Enter a Sunshine IP address or hostname.',
+      _ => 'Could not open Moonlight. Close any open session and try again.',
+    };
+    _showError(widget.translate(label));
   }
 
   void _showError(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    setState(() => _actionError = message);
   }
 }

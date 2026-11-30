@@ -826,5 +826,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("install-directory-not-empty-tip", "Выбраная папка не пустая. Усталёўванне можа выдаліць наяўныя даныя. Лепш выберыце іншую папку."),
         ("Request approval", "Запытаць дазвол"),
         ("Forever", "Назаўсёды"),
+        ("Pair in Moonlight", ""),
+        ("Paste the copied host address in Moonlight.", ""),
+        ("Install Moonlight before connecting.", ""),
+        ("Could not save the remote computer. Try again.", ""),
     ].iter().cloned().collect();
 }

@@ -151,7 +151,7 @@ def merge_runner(project, upstream, openssl_version):
             include(file)
             if kind == "PBXFrameworksBuildPhase" and file_ref.get("path") == "libopus.a":
                 # The upstream app uses an SDK search path for this reference.
-                # Runner links RustDesk's arm64 device archive and targets physical iPads.
+                # Runner links the arm64 archive for physical iOS devices.
                 dest[obj["fileRef"]].update(
                     sourceTree="SOURCE_ROOT", path=f"{VENDOR_PATH}/libs/opus/lib/iOS/libopus.a"
                 )
@@ -279,7 +279,7 @@ def prepare_runner(ios, vendor, bundle_id, with_tailnet=False):
     values = plistlib.loads(plist.read_bytes())
     add_unique(values.setdefault("NSBonjourServices", []), ["_nvstream._tcp"])
     values["NSLocalNetworkUsageDescription"] = (
-        "Connect to your selected Windows PC for Moonlight game streaming."
+        "Connect to your selected computer for game streaming."
     )
     transport_security = values.setdefault("NSAppTransportSecurity", {})
     transport_security["NSAllowsLocalNetworking"] = True

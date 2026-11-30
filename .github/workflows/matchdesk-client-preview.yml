@@ -1,0 +1,44 @@
+name: MatchDesk native client previews
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - prototype/matchdesk
+    paths:
+      - 'flutter/lib/**'
+      - 'flutter/test/**'
+      - 'flutter/android/**'
+      - 'flutter/linux/**'
+      - 'flutter/macos/**'
+      - 'flutter/windows/**'
+      - 'packaging/unix-host/**'
+      - '.github/workflows/flutter-build.yml'
+      - '.github/workflows/matchdesk-client-preview.yml'
+
+concurrency:
+  group: matchdesk-client-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unix-host-checks:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - run: |
+          bash packaging/unix-host/test-matchdesk-host.sh
+          bash packaging/unix-host/test-install-ubuntu.sh
+
+  build-previews:
+    # The reusable workflow declares write permission for its release-only jobs.
+    # Preview mode skips them and uploads workflow artifacts only.
+    permissions:
+      contents: write
+    uses: ./.github/workflows/flutter-build.yml
+    with:
+      upload-artifact: false
+      matchdesk-preview: true

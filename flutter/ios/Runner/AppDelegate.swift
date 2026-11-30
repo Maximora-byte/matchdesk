@@ -53,13 +53,15 @@ import CoreData
   private func registerMoonlightChannel(with controller: FlutterViewController) {
     let channel = FlutterMethodChannel(name: "rustdesk/moonlight", binaryMessenger: controller.binaryMessenger)
     channel.setMethodCallHandler { [weak self, weak controller] call, result in
+      let idiom = UIDevice.current.userInterfaceIdiom
+      let supportedDevice = idiom == .phone || idiom == .pad
       if call.method == "available" {
-        result(UIDevice.current.userInterfaceIdiom == .pad)
+        result(supportedDevice)
         return
       }
       if call.method == "tailnetAvailable" {
 #if MOONLIGHT_TAILNET
-        result(UIDevice.current.userInterfaceIdiom == .pad)
+        result(supportedDevice)
 #else
         result(false)
 #endif
@@ -67,7 +69,7 @@ import CoreData
       }
 #if MOONLIGHT_TAILNET
       if call.method == "tailnetStatus" {
-        guard let self, UIDevice.current.userInterfaceIdiom == .pad else {
+        guard let self, supportedDevice else {
           result(["state": "Unavailable"])
           return
         }
@@ -75,8 +77,8 @@ import CoreData
         return
       }
       if call.method == "tailnetLogin" {
-        guard let self, UIDevice.current.userInterfaceIdiom == .pad else {
-          result(FlutterError(code: "unsupported_device", message: "Embedded Tailscale is available on iPad.", details: nil))
+        guard let self, supportedDevice else {
+          result(FlutterError(code: "unsupported_device", message: "Embedded Tailscale is available on iPhone and iPad.", details: nil))
           return
         }
         self.moonlightTailnet.login {
@@ -98,8 +100,8 @@ import CoreData
         result(FlutterError(code: "invalid_host", message: "Enter the Sunshine private IP address or a local hostname, optionally with a port.", details: nil))
         return
       }
-      guard UIDevice.current.userInterfaceIdiom == .pad else {
-        result(FlutterError(code: "unsupported_device", message: "Embedded Moonlight is available on iPad.", details: nil))
+      guard supportedDevice else {
+        result(FlutterError(code: "unsupported_device", message: "Embedded Moonlight is available on iPhone and iPad.", details: nil))
         return
       }
       guard let self, let controller else {

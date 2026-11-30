@@ -90,11 +90,12 @@
     if (presenter.viewIfLoaded.window == nil || presenter.presentedViewController != nil || presenter.isBeingDismissed) {
         return [self errorWithMessage:@"Close the current window or dialog and try opening Moonlight again."];
     }
-    if ([NSBundle.mainBundle URLForResource:@"iPad" withExtension:@"storyboardc"] == nil) {
+    NSString *storyboardName = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad ? @"iPad" : @"iPhone";
+    if ([NSBundle.mainBundle URLForResource:storyboardName withExtension:@"storyboardc"] == nil) {
         return [self errorWithMessage:@"The embedded Moonlight storyboard is missing."];
     }
 
-    UIStoryboard *storyboard = [UIStoryboard storyboardWithName:@"iPad" bundle:NSBundle.mainBundle];
+    UIStoryboard *storyboard = [UIStoryboard storyboardWithName:storyboardName bundle:NSBundle.mainBundle];
     UIViewController *root = [storyboard instantiateInitialViewController];
     if (![root isKindOfClass:SWRevealViewController.class]) {
         return [self errorWithMessage:@"The embedded Moonlight interface could not be loaded."];

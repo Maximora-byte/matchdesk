@@ -5,6 +5,7 @@ import 'package:flutter_hbb/web/settings_page.dart';
 import 'package:get/get.dart';
 import '../../common.dart';
 import '../../common/widgets/chat_page.dart';
+import '../../common/widgets/matchdesk_mark.dart';
 import '../../models/platform_model.dart';
 import '../../models/state_model.dart';
 import 'connection_page.dart';
@@ -150,7 +151,9 @@ class HomePageState extends State<HomePage> {
         ],
       );
     }
-    return Text(bind.mainGetAppNameSync());
+    return bind.isCustomClient()
+        ? Text(bind.mainGetAppNameSync())
+        : const MatchDeskMark();
   }
 }
 
@@ -166,7 +169,9 @@ class WebHomePage extends StatelessWidget {
       // backgroundColor: MyTheme.grayBg,
       appBar: AppBar(
         centerTitle: true,
-        title: Text("${bind.mainGetAppNameSync()} (Preview)"),
+        title: bind.isCustomClient()
+            ? Text("${bind.mainGetAppNameSync()} (Preview)")
+            : const MatchDeskMark(label: 'MatchDesk (Preview)'),
         actions: connectionPage.appBarActions,
       ),
       body: connectionPage,
@@ -251,7 +256,7 @@ class WebHomePage extends StatelessWidget {
     if (id != null) {
       connect(context, id, 
         isFileTransfer: isFileTransfer, 
-        isViewCamera: isViewCamera, 
+        isViewCamera: isViewCamera,
         isTerminal: isTerminal,
         loginMethod: loginMethod,
         password: password);

@@ -19,8 +19,6 @@ import '../../models/platform_model.dart';
 import '../widgets/windows_pc_profile_card.dart';
 import 'home_page.dart';
 
-const _windowsPcProfileKey = 'ipad-windows-pc-profile';
-
 /// Connection page for connecting to a remote peer.
 class ConnectionPage extends StatefulWidget implements PageShape {
   ConnectionPage({Key? key, required this.appBarActions}) : super(key: key);
@@ -92,8 +90,8 @@ class _ConnectionPageState extends State<ConnectionPage> {
             delegate: SliverChildListDelegate([
           if (!bind.isCustomClient() && !isIOS)
             Obx(() => _buildUpdateUI(stateGlobal.updateUrl.value)),
+          if (!isWeb && (isIOS || isAndroid)) _buildWindowsPcProfile(),
           _buildRemoteIDTextField(),
-          if (isIOS) _buildWindowsPcProfile(),
         ])),
         SliverFillRemaining(
           hasScrollBody: true,
@@ -112,10 +110,10 @@ class _ConnectionPageState extends State<ConnectionPage> {
             child: ConstrainedBox(
               constraints: kMobilePageConstraints,
               child: WindowsPcProfileCard(
-                initialProfile:
-                    bind.getLocalFlutterOption(k: _windowsPcProfileKey),
+                initialProfile: bind.getLocalFlutterOption(
+                    k: WindowsPcProfileCard.profileOptionKey),
                 saveProfile: (profile) => bind.setLocalFlutterOption(
-                    k: _windowsPcProfileKey, v: profile),
+                    k: WindowsPcProfileCard.profileOptionKey, v: profile),
                 connectDesktop: (id) => connect(context, id),
                 translate: translate,
               ),
@@ -355,19 +353,19 @@ class _ConnectionPageState extends State<ConnectionPage> {
               Obx(() => Offstage(
                     offstage: _idEmpty.value,
                     child: IconButton(
+                        tooltip: translate('Clear'),
                         onPressed: () {
                           setState(() {
                             _idController.clear();
                           });
                         },
-                        icon: Icon(Icons.clear, color: MyTheme.darkGray)),
+                        icon: const Icon(Icons.clear)),
                   )),
-              SizedBox(
-                width: 60,
-                height: 60,
-                child: IconButton(
-                  icon: const Icon(Icons.arrow_forward,
-                      color: MyTheme.darkGray, size: 45),
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 6),
+                child: IconButton.filled(
+                  tooltip: translate('Connect'),
+                  icon: const Icon(Icons.arrow_forward),
                   onPressed: onConnect,
                 ),
               ),
