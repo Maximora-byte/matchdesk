@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_hbb/common/matchdesk_stream_profile.dart';
 import 'package:flutter_hbb/common/matchdesk_streaming.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -39,6 +40,50 @@ void main() {
       throwsA(isA<PlatformException>()
           .having((error) => error.code, 'code', 'invalid_host')),
     );
+  });
+
+  test('desktop profile translates overrides without changing global settings',
+      () {
+    final profile = MatchDeskStreamProfile.fromJson({
+      'resolution': '2560x1440',
+      'fps': 90,
+      'bitrate': 40000,
+      'codec': 'HEVC',
+      'displayMode': 'windowed',
+      'trackpad': false,
+      'swapButtons': true,
+    });
+    expect(profile.desktopArguments(), [
+      '--resolution',
+      '2560x1440',
+      '--fps',
+      '90',
+      '--bitrate',
+      '40000',
+      '--video-codec',
+      'HEVC',
+      '--display-mode',
+      'windowed',
+      '--no-touchscreen-trackpad',
+      '--swap-gamepad-buttons',
+    ]);
+    expect(MatchDeskStreamProfile.fromJson(profile.toJson()).toJson(),
+        profile.toJson());
+    expect(const MatchDeskStreamProfile().desktopArguments(), isEmpty);
+  });
+
+  test('malformed persisted stream preferences do not become CLI arguments',
+      () {
+    final profile = MatchDeskStreamProfile.fromJson({
+      'resolution': '--help',
+      'fps': '60',
+      'codec': 'AV1',
+      'displayMode': false,
+      'swapButtons': 1,
+      'trackpad': true,
+    });
+    expect(profile.toJson(), {'trackpad': true});
+    expect(profile.desktopArguments(), ['--touchscreen-trackpad']);
   });
 
   test('iOS keeps using the built-in Tailnet route when selected', () async {

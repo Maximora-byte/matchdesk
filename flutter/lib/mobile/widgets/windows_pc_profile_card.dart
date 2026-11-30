@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../common/formatter/id_formatter.dart';
+import '../../common/matchdesk_stream_profile.dart';
 import '../../common/matchdesk_streaming.dart';
+import 'matchdesk_stream_profile_dialog.dart';
 
 const _moonlightChannel = MethodChannel('rustdesk/moonlight');
 final _peerIdPattern = RegExp(r'^[A-Za-z0-9_-]+(?:[/\\]r)?$');
@@ -28,12 +30,14 @@ class _WindowsPcProfile {
     this.host, {
     this.tailnetHost = '',
     this.useTailnet = false,
+    this.streamProfile = const MatchDeskStreamProfile(),
   });
 
   final String peerId;
   final String host;
   final String tailnetHost;
   final bool useTailnet;
+  final MatchDeskStreamProfile streamProfile;
 
   static _WindowsPcProfile? fromJson(String value) {
     if (value.isEmpty) return null;
@@ -47,6 +51,7 @@ class _WindowsPcProfile {
           json['host'],
           tailnetHost: json['tailnetHost'] is String ? json['tailnetHost'] : '',
           useTailnet: json['useTailnet'] == true,
+          streamProfile: MatchDeskStreamProfile.fromJson(json['streamProfile']),
         );
       }
     } on FormatException {
@@ -60,6 +65,7 @@ class _WindowsPcProfile {
         'host': host,
         if (tailnetHost.isNotEmpty) 'tailnetHost': tailnetHost,
         if (useTailnet) 'useTailnet': true,
+        if (streamProfile.hasOverrides) 'streamProfile': streamProfile.toJson(),
       });
 }
 
@@ -80,7 +86,8 @@ class WindowsPcProfileCard extends StatefulWidget {
   final ValueChanged<String> connectDesktop;
   final ValueChanged<String>? connectFiles;
   final ValueChanged<String>? connectTerminal;
-  final Widget Function(String peerId, bool useEmbeddedTailnet)? buildWakeAction;
+  final Widget Function(String peerId, bool useEmbeddedTailnet)?
+      buildWakeAction;
   final String Function(String) translate;
 
   static const profileOptionKey = 'ipad-windows-pc-profile';
@@ -286,16 +293,14 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
                   children: [desktop, const SizedBox(height: 8), gaming],
                 );
               }),
-              if (widget.connectFiles != null ||
-                  widget.connectTerminal != null)
+              if (widget.connectFiles != null || widget.connectTerminal != null)
                 Wrap(
                   spacing: 8,
                   children: [
                     if (widget.connectFiles case final connectFiles?)
                       TextButton.icon(
-                        onPressed: _busy
-                            ? null
-                            : () => connectFiles(profile.peerId),
+                        onPressed:
+                            _busy ? null : () => connectFiles(profile.peerId),
                         icon: const Icon(Icons.folder_copy_outlined),
                         label: Text(tr('Transfer file')),
                       ),
@@ -309,11 +314,22 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
                       ),
                   ],
                 ),
-              if (MatchDeskStreaming.canPairHost)
-                TextButton.icon(
-                  onPressed: _busy ? null : () => _pairGame(profile),
-                  icon: const Icon(Icons.link),
-                  label: Text(tr('Pair in Moonlight')),
+              if (MatchDeskStreaming.usesExternalClient)
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    TextButton.icon(
+                      onPressed: _busy ? null : () => _editStreaming(profile),
+                      icon: const Icon(Icons.tune_outlined),
+                      label: Text(tr('Streaming settings')),
+                    ),
+                    if (MatchDeskStreaming.canPairHost)
+                      TextButton.icon(
+                        onPressed: _busy ? null : () => _pairGame(profile),
+                        icon: const Icon(Icons.link),
+                        label: Text(tr('Pair in Moonlight')),
+                      ),
+                  ],
                 ),
               if (MatchDeskStreaming.copiesHostToClipboard)
                 Padding(
@@ -422,6 +438,9 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
             host,
             tailnetHost: tailnetHost,
             useTailnet: useTailnet,
+            streamProfile: peerId == _profile?.peerId
+                ? _profile?.streamProfile ?? const MatchDeskStreamProfile()
+                : const MatchDeskStreamProfile(),
           ));
         }
 
@@ -529,6 +548,35 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
     }
   }
 
+  Future<void> _editStreaming(_WindowsPcProfile profile) async {
+    final settings = await showDialog<MatchDeskStreamProfile>(
+      context: context,
+      builder: (context) => MatchDeskStreamProfileDialog(
+        profile: profile.streamProfile,
+        androidHandoff: MatchDeskStreaming.copiesHostToClipboard,
+        translate: widget.translate,
+      ),
+    );
+    if (!mounted || settings == null) return;
+    final updated = _WindowsPcProfile(profile.peerId, profile.host,
+        tailnetHost: profile.tailnetHost,
+        useTailnet: profile.useTailnet,
+        streamProfile: settings);
+    setState(() {
+      _actionError = null;
+      _busy = true;
+    });
+    try {
+      await widget.saveProfile(updated.encode());
+      if (mounted) setState(() => _profile = updated);
+    } catch (_) {
+      _showError(
+          widget.translate('Could not save the remote computer. Try again.'));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _openGame(_WindowsPcProfile profile) async {
     setState(() {
       _actionError = null;
@@ -538,6 +586,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
       await MatchDeskStreaming.open(
         host: profile.useTailnet ? profile.tailnetHost : profile.host,
         useTailnet: profile.useTailnet,
+        profile: profile.streamProfile,
       );
     } on MissingPluginException {
       _showError(widget.translate(

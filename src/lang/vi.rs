@@ -835,5 +835,13 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Wake request failed", ""),
         ("Invalid input", ""),
         ("Wake on LAN", ""),
+        ("Streaming settings", ""),
+        ("Apply these settings in Moonlight on Android.", ""),
+        ("These settings apply when MatchDesk starts Moonlight.", ""),
+        ("Display mode", ""),
+        ("Windowed", ""),
+        ("Borderless", ""),
+        ("Trackpad mode", ""),
+        ("Swap gamepad buttons", ""),
     ].iter().cloned().collect();
 }

@@ -1,0 +1,159 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../common/matchdesk_stream_profile.dart';
+
+class MatchDeskStreamProfileDialog extends StatefulWidget {
+  const MatchDeskStreamProfileDialog({
+    super.key,
+    required this.profile,
+    required this.androidHandoff,
+    required this.translate,
+  });
+
+  final MatchDeskStreamProfile profile;
+  final bool androidHandoff;
+  final String Function(String) translate;
+
+  @override
+  State<MatchDeskStreamProfileDialog> createState() =>
+      _MatchDeskStreamProfileDialogState();
+}
+
+class _MatchDeskStreamProfileDialogState
+    extends State<MatchDeskStreamProfileDialog> {
+  late String? _resolution = widget.profile.resolution;
+  late int? _fps = widget.profile.fps;
+  late int? _bitrate = widget.profile.bitrate;
+  late String? _codec = widget.profile.codec;
+  late String? _displayMode = widget.profile.displayMode;
+  late bool? _trackpad = widget.profile.trackpad;
+  late bool? _swapButtons = widget.profile.swapButtons;
+
+  MatchDeskStreamProfile get _profile => MatchDeskStreamProfile(
+        resolution: _resolution,
+        fps: _fps,
+        bitrate: _bitrate,
+        codec: _codec,
+        displayMode: _displayMode,
+        trackpad: _trackpad,
+        swapButtons: _swapButtons,
+      );
+
+  String _tr(String value) => widget.translate(value);
+
+  String _displayName(String mode) => _tr(switch (mode) {
+        'fullscreen' => 'Fullscreen',
+        'windowed' => 'Windowed',
+        _ => 'Borderless',
+      });
+
+  String _onOff(bool enabled) => _tr(enabled ? 'Enable' : 'Disable');
+
+  String _touchMode(bool trackpad) =>
+      _tr(trackpad ? 'Trackpad mode' : 'Touch mode');
+
+  String _codecName(String codec) => codec == 'auto' ? _tr('Auto') : codec;
+
+  Widget _field<T>(
+    String name,
+    T? value,
+    List<T> choices,
+    String Function(T) label,
+    ValueChanged<T?> changed,
+  ) {
+    final defaultLabel = Text(_tr('Default'));
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: InputDecorator(
+        decoration: InputDecoration(labelText: _tr(name)),
+        child: DropdownButtonHideUnderline(
+          child: DropdownButton<T>(
+            value: value,
+            hint: defaultLabel,
+            isExpanded: true,
+            items: [
+              DropdownMenuItem<T>(child: defaultLabel),
+              for (final choice in choices)
+                DropdownMenuItem(value: choice, child: Text(label(choice))),
+            ],
+            onChanged: changed,
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      scrollable: true,
+      title: Text(_tr('Streaming settings')),
+      content: SizedBox(
+        width: 360,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(_tr(widget.androidHandoff
+                ? 'Apply these settings in Moonlight on Android.'
+                : 'These settings apply when MatchDesk starts Moonlight.')),
+            _field(
+                'Resolution',
+                _resolution,
+                MatchDeskStreamProfile.resolutions,
+                (v) => v,
+                (v) => setState(() => _resolution = v)),
+            _field('FPS', _fps, MatchDeskStreamProfile.frameRates,
+                (v) => v.toString(), (v) => setState(() => _fps = v)),
+            _field(
+                'Bitrate',
+                _bitrate,
+                MatchDeskStreamProfile.bitrates,
+                (v) => '${v ~/ 1000} Mbps',
+                (v) => setState(() => _bitrate = v)),
+            _field('Codec', _codec, MatchDeskStreamProfile.codecs, _codecName,
+                (v) => setState(() => _codec = v)),
+            if (!widget.androidHandoff)
+              _field(
+                  'Display mode',
+                  _displayMode,
+                  MatchDeskStreamProfile.displayModes,
+                  _displayName,
+                  (v) => setState(() => _displayMode = v)),
+            _field('Touch mode', _trackpad, const [true, false], _touchMode,
+                (v) => setState(() => _trackpad = v)),
+            _field('Swap gamepad buttons', _swapButtons, const [true, false],
+                _onOff, (v) => setState(() => _swapButtons = v)),
+            if (widget.androidHandoff)
+              TextButton.icon(
+                icon: const Icon(Icons.copy_outlined),
+                label: Text(_tr('Copy to clipboard')),
+                onPressed: () => Clipboard.setData(
+                  ClipboardData(
+                      text: [
+                    '${_tr('Resolution')}: ${_resolution ?? _tr('Default')}',
+                    '${_tr('FPS')}: ${_fps ?? _tr('Default')}',
+                    '${_tr('Bitrate')}: ${_bitrate == null ? _tr('Default') : '${_bitrate! ~/ 1000} Mbps'}',
+                    '${_tr('Codec')}: ${_codec == null ? _tr('Default') : _codecName(_codec!)}',
+                    '${_tr('Touch mode')}: ${_trackpad == null ? _tr('Default') : _touchMode(_trackpad!)}',
+                    '${_tr('Swap gamepad buttons')}: ${_swapButtons == null ? _tr('Default') : _onOff(_swapButtons!)}',
+                  ].join('\n')),
+                ),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(_tr('Cancel')),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _profile),
+          child: Text(_tr('Save')),
+        ),
+      ],
+    );
+  }
+}

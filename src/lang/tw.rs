@@ -835,5 +835,13 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Wake request failed", "喚醒請求失敗"),
         ("Invalid input", "輸入格式不正確"),
         ("Wake on LAN", "網路喚醒"),
+        ("Streaming settings", "串流設定"),
+        ("Apply these settings in Moonlight on Android.", "請在 Android 上的 Moonlight 中手動套用這些設定。"),
+        ("These settings apply when MatchDesk starts Moonlight.", "MatchDesk 啟動 Moonlight 時會套用這些設定。"),
+        ("Display mode", "顯示模式"),
+        ("Windowed", "視窗"),
+        ("Borderless", "無邊框"),
+        ("Trackpad mode", "觸控板模式"),
+        ("Swap gamepad buttons", "交換手把 AB、XY 鍵"),
     ].iter().cloned().collect();
 }

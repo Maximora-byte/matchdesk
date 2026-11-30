@@ -1,0 +1,86 @@
+class MatchDeskStreamProfile {
+  const MatchDeskStreamProfile({
+    this.resolution,
+    this.fps,
+    this.bitrate,
+    this.codec,
+    this.displayMode,
+    this.trackpad,
+    this.swapButtons,
+  });
+
+  static const resolutions = [
+    '1280x720',
+    '1920x1080',
+    '2560x1440',
+    '3840x2160',
+  ];
+  static const frameRates = [30, 60, 90, 120];
+  static const bitrates = [5000, 10000, 20000, 40000, 80000];
+  static const codecs = ['auto', 'H.264', 'HEVC'];
+  static const displayModes = ['fullscreen', 'windowed', 'borderless'];
+
+  final String? resolution;
+  final int? fps;
+  final int? bitrate;
+  final String? codec;
+  final String? displayMode;
+  final bool? trackpad;
+  final bool? swapButtons;
+
+  factory MatchDeskStreamProfile.fromJson(Object? value) {
+    if (value is! Map<String, dynamic>) return const MatchDeskStreamProfile();
+    return MatchDeskStreamProfile(
+      resolution: _valid(value['resolution'], resolutions),
+      fps: _valid(value['fps'], frameRates),
+      bitrate: _valid(value['bitrate'], bitrates),
+      codec: _valid(value['codec'], codecs),
+      displayMode: _valid(value['displayMode'], displayModes),
+      trackpad: _valid(value['trackpad'], const [true, false]),
+      swapButtons: _valid(value['swapButtons'], const [true, false]),
+    );
+  }
+
+  static T? _valid<T>(Object? value, List<T> choices) =>
+      value is T && choices.contains(value) ? value : null;
+
+  Map<String, Object> toJson() => {
+        if (resolution case final value?) 'resolution': value,
+        if (fps case final value?) 'fps': value,
+        if (bitrate case final value?) 'bitrate': value,
+        if (codec case final value?) 'codec': value,
+        if (displayMode case final value?) 'displayMode': value,
+        if (trackpad case final value?) 'trackpad': value,
+        if (swapButtons case final value?) 'swapButtons': value,
+      };
+
+  bool get hasOverrides => toJson().isNotEmpty;
+
+  // Moonlight Qt 4.2.1 accepts these options on its stream subcommand.
+  List<String> desktopArguments() => [
+        if (_valid(resolution, resolutions) case final value?) ...[
+          '--resolution',
+          value,
+        ],
+        if (_valid(fps, frameRates) case final value?) ...[
+          '--fps',
+          value.toString(),
+        ],
+        if (_valid(bitrate, bitrates) case final value?) ...[
+          '--bitrate',
+          value.toString(),
+        ],
+        if (_valid(codec, codecs) case final value?) ...[
+          '--video-codec',
+          value
+        ],
+        if (_valid(displayMode, displayModes) case final value?) ...[
+          '--display-mode',
+          value,
+        ],
+        if (trackpad case final value?)
+          value ? '--touchscreen-trackpad' : '--no-touchscreen-trackpad',
+        if (swapButtons case final value?)
+          value ? '--swap-gamepad-buttons' : '--no-swap-gamepad-buttons',
+      ];
+}

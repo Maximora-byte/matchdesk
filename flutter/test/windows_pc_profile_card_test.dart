@@ -12,7 +12,41 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final ios = TargetPlatformVariant.only(TargetPlatform.iOS);
 
-  testWidgets('device shortcuts open file and terminal sessions for the saved ID',
+  testWidgets('Android saves a per-device profile and explains manual handoff',
+      (tester) async {
+    String? saved;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: WindowsPcProfileCard(
+          initialProfile: '{"peerId":"pc","host":"gaming-pc.local"}',
+          saveProfile: (profile) async {
+            saved = profile;
+          },
+          connectDesktop: (_) {},
+          translate: (name) => name,
+        ),
+      ),
+    ));
+    await tester.tap(find.text('Streaming settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Apply these settings in Moonlight on Android.'),
+        findsOneWidget);
+    expect(find.text('Display mode'), findsNothing);
+    await tester.tap(find.byType(DropdownButton<String>).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('1920x1080').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(saved!), {
+      'peerId': 'pc',
+      'host': 'gaming-pc.local',
+      'streamProfile': {'resolution': '1920x1080'},
+    });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets(
+      'device shortcuts open file and terminal sessions for the saved ID',
       (tester) async {
     final launched = <String>[];
     await tester.pumpWidget(MaterialApp(

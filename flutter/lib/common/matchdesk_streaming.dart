@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as path;
 
+import 'matchdesk_stream_profile.dart';
+
 class MatchDeskStreaming {
   static const _embeddedChannel = MethodChannel('rustdesk/moonlight');
   static const _androidChannel = MethodChannel('matchdesk/moonlight-launcher');
@@ -39,6 +41,7 @@ class MatchDeskStreaming {
   static Future<void> open({
     required String host,
     bool useTailnet = false,
+    MatchDeskStreamProfile profile = const MatchDeskStreamProfile(),
   }) async {
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
       return _embeddedChannel.invokeMethod<void>('open', {
@@ -53,7 +56,8 @@ class MatchDeskStreaming {
     if (copiesHostToClipboard) {
       return _androidChannel.invokeMethod<void>('open', {'host': address});
     }
-    return _launchDesktop(['stream', address, 'Desktop']);
+    return _launchDesktop(
+        ['stream', address, 'Desktop', ...profile.desktopArguments()]);
   }
 
   static Future<void> pairHost({required String host}) async {
