@@ -1,5 +1,5 @@
 #define BundleName "MatchDesk Host"
-#define BundleVersion "0.3.0"
+#define BundleVersion "0.4.0"
 #define InstallDirectory "RustDesk Windows Host"
 
 [Setup]
@@ -33,6 +33,7 @@ Source: "payloads.json"; DestDir: "{tmp}"; Flags: dontcopy noencryption
 Source: "Install-Host.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "Install-Sunshine.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "Open-Host.ps1"; DestDir: "{app}"; Flags: ignoreversion
+Source: "Set-StreamPrivacy.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "payloads.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\flutter\windows\runner\resources\app_icon.ico"; DestDir: "{app}"; DestName: "MatchDesk.ico"; Flags: ignoreversion
 

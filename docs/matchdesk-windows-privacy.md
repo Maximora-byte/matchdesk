@@ -1,0 +1,45 @@
+# MatchDesk Windows 防窥
+
+## 从 MatchDesk Host 打开显示设置
+
+进入开始菜单的 MatchDesk Host，选择「串流显示设置」。核对并填写 Sunshine 显示设备列表中的虚拟显示器 ID，再选择防窥或扩展屏。应用时会要求管理员授权并重启本安装包管理的 Sunshine，先结束正在进行的串流。可以在同一窗口撤销 MatchDesk 写入的配置。
+
+## RustDesk 远控隐私画面
+
+1. 在被控 Windows 的 RustDesk 安全设置允许隐私模式。用 iPad 连接后，在远控工具栏打开隐私模式。可用模式取决于被控端的系统版本、服务与显示驱动。
+2. 使用含 MatchDesk 隐私图片补丁的 Windows 预览构建时，可在本机的 `WindowInjection.dll` 同目录放置 `matchdesk-privacy.png`。图片仅用于被控 Windows 的隐私覆盖层，支持最长边不超过 4096 像素、文件不超过 4 MiB 的 PNG。缺失或无法解码时沿用 RustDesk 内置画面。需要纯黑时可以使用纯黑 PNG。
+3. 先结束远控会话，再退出并重开该主机程序，让隐私渲染程序重新加载图片。文件由被控端用户本地放置，控制端仍使用 RustDesk 既有权限和工具栏。
+
+Windows 主机联装包会保留当前 RustDesk 或安装官方发行版。自定义图片依赖 MatchDesk 预览构建的 Windows 隐私渲染组件。
+
+## Sunshine 只保留虚拟屏
+
+1. 在被控 Windows 确认可用的虚拟显示器已安装，或已接入可独立使用的 HDMI 虚拟显示器插头。在 Sunshine 中确认该输出可捕获，从 Sunshine 启动日志中找到对应的显示设备 `device_id`。请核对设备名和显示设置，确保所选 ID 对应你打算用于远程的输出。
+2. 结束正在运行的串流，从管理员 Windows PowerShell 启用配置。将示例 GUID 替换成真实虚拟显示器的 ID。
+
+```powershell
+$privacyTool = Join-Path $env:ProgramFiles 'RustDesk Windows Host\Set-StreamPrivacy.ps1'
+& $privacyTool -VirtualDisplayId '39b658f1-2a7e-43c8-bd5d-7d3afd24cc73'
+Restart-Service SunshineService
+```
+
+这会为 MatchDesk 安装器管理的 Sunshine 配置指定输出、串流期间仅启用该显示器，以及全部客户端断开后恢复显示设置。工具遇到其他主动配置的同名显示选项会要求先核对，配对和其余配置保留。 [Sunshine 的显示设备选项](https://docs.lizardbyte.dev/projects/sunshine/v2026.914.233613/md_docs_2configuration.html#dd_configuration_option)
+
+```powershell
+& $privacyTool -Status
+& $privacyTool -Disable
+Restart-Service SunshineService
+```
+
+状态查询只读取配置。停用会移除 MatchDesk 写入的配置块。正式使用前，应在现场观察实体屏幕的同时从 iPad 检查串流，并实测断网、驱动更新或显示器热插拔后能否恢复。建议在另一台设备保留独立的 RustDesk 连接用于恢复。
+
+## 在 iPad 显示独立扩展屏
+
+使用 `-Mode Extend` 可以让 Sunshine 激活并捕获指定虚拟屏，同时保留现有实体输出。把该虚拟屏在 Windows 显示设置里设为「扩展」并核对它可独立显示窗口。结束正在运行的串流后应用配置，再从 iPad 打开同一主机的游戏串流。
+
+```powershell
+& $privacyTool -VirtualDisplayId '39b658f1-2a7e-43c8-bd5d-7d3afd24cc73' -Mode Extend
+Restart-Service SunshineService
+```
+
+这是通过已配置的独立 Windows 显示输出和 Sunshine 串流实现的副屏路径。分辨率、刷新率、HDR 和触控映射取决于驱动、Moonlight 和主机的实际显示配置。首次用系统显示器标识以及窗口拖动、键鼠和触控各测一次。可改回 `-Mode Privacy` 让串流期间只启用指定屏，或用 `-Disable` 恢复由 Sunshine 原有配置决定显示输出。

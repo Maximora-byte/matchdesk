@@ -153,6 +153,83 @@ function Test-SunshineGameStreamEndpoint {
     }
 }
 
+function Show-StreamDisplaySettings($Owner) {
+    $dialog = [Windows.Forms.Form]::new()
+    $dialog.Text = 'MatchDesk 串流显示设置'
+    $dialog.StartPosition = 'CenterParent'
+    $dialog.FormBorderStyle = 'FixedDialog'
+    $dialog.ClientSize = [Drawing.Size]::new(520, 206)
+    $dialog.AutoScaleDimensions = [Drawing.SizeF]::new(96, 96)
+    $dialog.AutoScaleMode = 'Dpi'
+    $dialog.MinimizeBox = $false
+    $dialog.MaximizeBox = $false
+    $dialog.ShowInTaskbar = $false
+
+    $label = [Windows.Forms.Label]::new()
+    $label.Text = '从 Sunshine 显示设备列表复制已确认的虚拟显示器 ID。'
+    $label.SetBounds(16, 14, 488, 24)
+    $id = [Windows.Forms.TextBox]::new()
+    $id.AccessibleName = '虚拟显示器 ID'
+    $id.SetBounds(16, 42, 488, 26)
+    $modes = [Windows.Forms.ComboBox]::new()
+    $modes.AccessibleName = '串流显示模式'
+    $modes.DropDownStyle = 'DropDownList'
+    $modes.SetBounds(16, 80, 488, 26)
+    [void]$modes.Items.Add('防窥 · 只启用虚拟显示器')
+    [void]$modes.Items.Add('扩展屏 · 保留实体显示器')
+    $modes.SelectedIndex = 0
+
+    $note = [Windows.Forms.Label]::new()
+    $note.Text = '先结束串流。应用或撤销设置会重启 MatchDesk 管理的 Sunshine。'
+    $note.SetBounds(16, 118, 488, 28)
+    $apply = [Windows.Forms.Button]::new()
+    $apply.Text = '应用并重启 Sunshine'
+    $apply.SetBounds(330, 161, 174, 29)
+    $apply.Add_Click({
+        $parsed = [Guid]::Empty
+        if (-not [Guid]::TryParse($id.Text, [ref]$parsed) -or $parsed -eq [Guid]::Empty) {
+            [void][Windows.Forms.MessageBox]::Show($dialog, '请输入完整的虚拟显示器 ID。', $dialog.Text)
+            return
+        }
+        $dialog.DialogResult = 'OK'
+    })
+    $disable = [Windows.Forms.Button]::new()
+    $disable.Text = '撤销 MatchDesk 设置'
+    $disable.SetBounds(16, 161, 176, 29)
+    $disable.DialogResult = 'Retry'
+    $dialog.Controls.AddRange(@($label, $id, $modes, $note, $apply, $disable))
+    $dialog.AcceptButton = $apply
+
+    try {
+        $result = $dialog.ShowDialog($Owner)
+        if ($result -notin 'OK', 'Retry') { return }
+        $scriptPath = Join-Path $PSScriptRoot 'Set-StreamPrivacy.ps1'
+        $arguments = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned',
+            '-File', ('"{0}"' -f $scriptPath), '-RestartSunshine')
+        if ($result -eq 'OK') {
+            $mode = if ($modes.SelectedIndex -eq 1) { 'Extend' } else { 'Privacy' }
+            $arguments += @('-VirtualDisplayId', ([Guid]$id.Text).ToString('D'), '-Mode', $mode)
+        } else {
+            $arguments += '-Disable'
+        }
+        $start = @{
+            FilePath = Join-Path $PSHOME 'powershell.exe'
+            ArgumentList = $arguments
+            Verb = 'RunAs'
+            Wait = $true
+            PassThru = $true
+            WindowStyle = 'Hidden'
+        }
+        $process = Start-Process @start
+        if ($process.ExitCode -ne 0) { throw 'Sunshine display configuration failed.' }
+        [void][Windows.Forms.MessageBox]::Show($Owner, '设置已应用，请实际检查现场屏幕与客户端画面。', 'MatchDesk Host')
+    } catch {
+        [void][Windows.Forms.MessageBox]::Show($Owner, '未完成设置。请确认管理员授权、MatchDesk 托管的 Sunshine 及显示配置。', 'MatchDesk Host')
+    } finally {
+        $dialog.Dispose()
+    }
+}
+
 function Show-WindowsHost {
     Add-Type -AssemblyName System.Windows.Forms
     Add-Type -AssemblyName System.Drawing
@@ -215,6 +292,9 @@ function Show-WindowsHost {
     [void](Add-StatusLabel '首次串流时，在 Sunshine 本机管理页输入客户端显示的配对 PIN。' 362)
     [void](Add-StatusLabel '请在另一台设备实测锁屏、注销和重启后能否出画面。' 388)
     $refreshButton = Add-ActionButton '刷新状态' 429
+    $displaySettings = Add-ActionButton '串流显示设置' 429
+    $displaySettings.Left = 205
+    $displaySettings.Enabled = Test-Path -LiteralPath (Join-Path $PSScriptRoot 'Set-StreamPrivacy.ps1') -PathType Leaf
 
     $tailscaleLabels = @{
         Running = '已连接'
@@ -331,6 +411,7 @@ function Show-WindowsHost {
         }
     })
     $refreshButton.Add_Click($refresh)
+    $displaySettings.Add_Click({ Show-StreamDisplaySettings $form; & $refresh })
     $form.Add_Shown($refresh)
     try {
         [void]$form.ShowDialog()

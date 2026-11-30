@@ -7,6 +7,7 @@ on:
       - prototype/windows-host
       - prototype/matchdesk
       - prototype/matchdesk-unattended
+      - prototype/matchdesk-feature-parity
     paths:
       - 'packaging/windows-host/**'
       - '.github/workflows/windows-host-bundle.yml'
@@ -33,6 +34,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           ./packaging/windows-host/Test-Install-Sunshine.ps1
           ./packaging/windows-host/Test-Open-Host.ps1
+          ./packaging/windows-host/Test-StreamPrivacy.ps1
 
       - name: Build the setup bootstrapper
         run: |
@@ -122,6 +124,24 @@ jobs:
             }
           }
           Write-Host 'Reinstall retained service registration and the original Tailscale profile list. No account was authenticated.'
+
+          $displayProfile = Join-Path $appDir 'Set-StreamPrivacy.ps1'
+          $sunshineConfig = Join-Path $appDir 'Sunshine\config\sunshine.conf'
+          $originalHash = (Get-FileHash -LiteralPath $sunshineConfig).Hash
+          $fixtureDisplay = [guid]::NewGuid()
+          & $displayProfile -VirtualDisplayId $fixtureDisplay -Mode Privacy
+          if ((& $displayProfile -Status) -notmatch 'profile Privacy') {
+            throw 'Installed display profile did not record Privacy mode.'
+          }
+          & $displayProfile -VirtualDisplayId $fixtureDisplay -Mode Extend
+          if ((& $displayProfile -Status) -notmatch 'profile Extend') {
+            throw 'Installed display profile did not record Extend mode.'
+          }
+          & $displayProfile -Disable
+          if ((Get-FileHash -LiteralPath $sunshineConfig).Hash -cne $originalHash) {
+            throw 'Removing the display profile changed the original Sunshine configuration.'
+          }
+          Write-Host 'Installed display profile switched modes and restored the original configuration without activating a display.'
 
           Restart-Service -Name SunshineService
           Assert-HostServices
