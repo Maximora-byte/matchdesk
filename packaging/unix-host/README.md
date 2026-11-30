@@ -4,6 +4,8 @@ MatchDesk 用 RustDesk 连接桌面，用 Moonlight 连接 Sunshine 串流。已
 
 ## macOS
 
+用 `bash packaging/unix-host/matchdesk-host.sh --check-unattended` 查看登录会话、FileVault、RustDesk 助手和 Sunshine 的状态。 [macOS 无人值守设置](../../docs/matchdesk-macos-unattended.md)
+
 1. 按芯片型号安装官方 RustDesk。首次运行时按系统提示授权屏幕录制、辅助功能和输入监控。已有安装可以直接使用。 [RustDesk macOS 安装说明](https://rustdesk.com/docs/en/client/mac/)
 2. 安装 Tailscale 的独立版并在菜单栏登录，与 MatchDesk 串流端加入同一 Tailnet。按 macOS 提示批准网络扩展。 [Tailscale macOS 安装说明](https://tailscale.com/docs/install/mac)
 3. 安装与芯片匹配的 Sunshine DMG，将 Sunshine 拖到「应用程序」。启动时批准屏幕录制和音频访问。需要在每次登录 macOS 时启动，可将 Sunshine 加入「系统设置 → 通用 → 登录项」。 [Sunshine macOS 安装说明](https://docs.lizardbyte.dev/projects/sunshine/v2026.914.233613/md_docs_2getting__started.html#macos)
@@ -29,6 +31,22 @@ bash packaging/unix-host/matchdesk-host.sh --enable-sunshine
 ```
 
 Sunshine 需要可用的屏幕捕获、音频和编码路径。Wayland 主机可能需要批准桌面门户分享，Flatpak 无法使用 KMS 捕获。上面的服务设置用于正常的用户图形会话。 [Sunshine Linux 初始设置](https://docs.lizardbyte.dev/projects/sunshine/v2026.914.233613/md_docs_2getting__started.html#initial-setup)
+
+### Ubuntu 无人值守
+
+下列操作适用于使用 GDM 的原生 Ubuntu Desktop 24.04 x64。先在 RustDesk 的安全设置中配置永久访问密码，确认另一台设备能用现有上海服务器连接。Tailscale 需要完成一次节点授权。
+
+```bash
+bash packaging/unix-host/matchdesk-host.sh --enable-unattended
+bash packaging/unix-host/matchdesk-host.sh --configure-xorg-greeter
+bash packaging/unix-host/matchdesk-host.sh --check-unattended
+```
+
+`--enable-unattended` 启用并启动已安装的 RustDesk 和 Tailscale 系统服务。`--configure-xorg-greeter` 是单独的系统设置操作。它备份 `/etc/gdm3/custom.conf`，在 `[daemon]` 中配置 `WaylandEnable=false`。重启后 GDM 使用 Xorg，GNOME 可选的桌面会话也可能变化。备份路径会显示在终端。需要恢复时，把该备份还原到原路径后重启。两个操作都会保留现有设备授权和服务器配置，系统仍按原方式认证桌面用户。建议先确认有本地或 SSH 恢复入口，再安排重启测试。 [RustDesk 登录界面要求](https://rustdesk.com/docs/en/client/linux/#login-screen)
+
+重启后在现场无人登录时，先从 MatchDesk 连接 RustDesk，输入 Ubuntu 用户凭据登录图形桌面。提前从该桌面账号运行过 `--enable-sunshine` 时，Sunshine 会随图形会话启动，之后可从 MatchDesk 切换到游戏串流。锁屏后仍能否出画面取决于抓屏方式、桌面和驱动，需要用相同设备测试。 [Sunshine Linux 服务说明](https://docs.lizardbyte.dev/projects/sunshine/v2026.914.233613/md_docs_2getting__started.html#services)
+
+无显示器时，可以让 GPU 通过 HDMI 虚拟显示器转接头提供显示输出，也可以配置受支持的虚拟显示。硬件特定的 NVIDIA Xorg 无屏串流需要单独设置和验证。`--check-unattended` 会报告系统服务和 GDM 配置、当前图形会话及内核能看到的 DRM 连接状态。DRM 状态无法确认合成器的虚拟显示、硬件编码或真实串流。验收时分别测试重启未登录远控、图形登录后串流，以及断开实体显示器后的画面、音频和输入。 [Sunshine NVIDIA Xorg 无屏配置](https://app.lizardbyte.dev/2023-09-14-remote-ssh-headless-sunshine-setup/)
 
 ## 检查与配对
 

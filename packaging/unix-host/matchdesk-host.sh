@@ -3,11 +3,16 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: bash matchdesk-host.sh [--check | --install | --start-sunshine | --enable-sunshine]
+Usage: bash matchdesk-host.sh [--check | --install | --start-sunshine | --enable-sunshine |
+                             --enable-unattended | --configure-xorg-greeter | --check-unattended]
   --check             Check installed RustDesk, Tailnet IPv4 and local GameStream (default).
   --install           On Ubuntu 24.04 amd64, install missing vendor packages.
   --start-sunshine    Start Sunshine in the current desktop session.
   --enable-sunshine   On Linux with systemd, enable and start the installed user service.
+  --enable-unattended On Ubuntu Desktop 24.04 x64, enable installed RustDesk and Tailscale system services.
+  --configure-xorg-greeter
+                      On Ubuntu Desktop 24.04 x64, back up GDM configuration and configure Xorg sign-in.
+  --check-unattended  Report Ubuntu or macOS unattended prerequisites without writing settings.
 EOF
 }
 
@@ -19,7 +24,7 @@ fi
 action=${1:---check}
 case "$action" in
   --help|-h) usage; exit 0 ;;
-  --check|--install|--start-sunshine|--enable-sunshine) ;;
+  --check|--install|--start-sunshine|--enable-sunshine|--enable-unattended|--configure-xorg-greeter|--check-unattended) ;;
   *) usage >&2; exit 2 ;;
 esac
 
@@ -27,6 +32,16 @@ os=$(uname -s)
 case "$os" in
   Darwin|Linux) ;;
   *) printf 'MatchDesk host setup supports macOS and Linux.\n' >&2; exit 2 ;;
+esac
+
+case "$action" in
+  --enable-unattended|--configure-xorg-greeter|--check-unattended)
+    script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+    if [[ "$os" == Darwin && "$action" == --check-unattended ]]; then
+      exec /bin/bash "$script_dir/macos-unattended.sh" --check
+    fi
+    exec bash "$script_dir/unattended-ubuntu.sh" "$action"
+    ;;
 esac
 
 if [[ "$action" == --install ]]; then

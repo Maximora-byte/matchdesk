@@ -8,7 +8,9 @@
 2. 在开始菜单打开 **MatchDesk Host**。如果 Tailscale 显示需要登录，打开它的托盘客户端并完成官方浏览器登录。应用会显示可供串流客户端使用的 Windows Tailnet IPv4。
 3. 点 Sunshine 的本机管理页按钮。首次使用新管理实例时，创建自己的管理员账号。在 MatchDesk 的主机信息中保存 Windows Tailnet IPv4，用 Sunshine 管理页完成首次 PIN 配对。
 
-后续启用后台服务自动启动，并复用 Tailscale 的设备身份和 Sunshine 的配对状态。设备授权过期或手动退出账号后，需要再次授权。
+MatchDesk Host 会显示 RustDesk 服务和 Tailscale 无人值守状态。已有 Tailscale 安装可以在日常 Windows 用户下确认启用无人值守。RustDesk 的永久密码和服务在原应用中设置，已有身份和服务器配置由原应用保留。
+
+后台服务随后会自动启动，并复用 Tailscale 设备身份和 Sunshine 的配对记录。由安装包管理的 Sunshine 服务会在异常退出后尝试自动恢复。设备授权过期或手动退出账号后，需要再次授权。 [Tailscale 无人值守说明](https://tailscale.com/docs/how-to/run-unattended)
 
 新装的 Sunshine 服务使用官方服务程序。串流防火墙规则仅面向检测到的 Tailscale 接口，管理页保留在本机。检测不到组网接口时，安装流程保留本机管理访问，可在接口出现后再次运行安装包。已有 Sunshine 服务继续使用自己的配置和防火墙规则。
 
@@ -17,3 +19,5 @@
 ## 构建和验证
 
 在 Windows 上准备 Inno Setup 6.4.3 后运行 `packaging/windows-host/Build-WindowsHost.ps1 -IsccPath <ISCC.exe>`。输出在 `dist/windows-host`。GitHub Actions 在一次性 Windows runner 上验证安装、自动启动、重复安装和卸载。真实 Tailnet 入网、PIN 配对及硬件串流需要用实际设备验收。
+
+无人值守验收时，先在 Windows 重启未登录的情况下通过 RustDesk 连上。在进入正常桌面会话后，检查游戏串流的画面、音频和输入。锁屏或物理显示器断开时的捕获取决于 GPU、驱动和当前会话。 [完整验收流程](matchdesk-unattended.md)

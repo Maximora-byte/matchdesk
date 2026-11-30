@@ -1,0 +1,68 @@
+name: MatchDesk Unix unattended host
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - prototype/matchdesk-unattended
+    paths:
+      - 'packaging/unix-host/**'
+      - 'docs/matchdesk*unattended.md'
+      - '.github/workflows/matchdesk-unattended-unix.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  ubuntu:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - name: Test Ubuntu setup without changing the runner configuration
+        run: |
+          bash packaging/unix-host/test-matchdesk-host.sh
+          bash packaging/unix-host/test-install-ubuntu.sh
+          PYTHONDONTWRITEBYTECODE=1 python3 packaging/unix-host/test-gdm-xorg.py
+
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - name: Test macOS session checks and login agent management
+        run: /bin/bash packaging/unix-host/macos-test-unattended.sh
+
+  package:
+    runs-on: ubuntu-24.04
+    needs: [ubuntu, macos]
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - name: Package the verified host tools
+        run: |
+          mkdir -p dist/unix-host
+          tar -czf dist/unix-host/MatchDesk-Unix-Host.tar.gz \
+            packaging/unix-host/README.md \
+            packaging/unix-host/matchdesk-host.sh \
+            packaging/unix-host/install-ubuntu.sh \
+            packaging/unix-host/unattended-ubuntu.sh \
+            packaging/unix-host/gdm-xorg.py \
+            packaging/unix-host/macos-unattended.sh \
+            docs/matchdesk-unattended.md \
+            docs/matchdesk-macos-unattended.md \
+            docs/windows-host-setup.md
+          cd dist/unix-host
+          sha256sum MatchDesk-Unix-Host.tar.gz > SHA256SUMS
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: matchdesk-unix-unattended-host
+          path: dist/unix-host/
+          if-no-files-found: error
