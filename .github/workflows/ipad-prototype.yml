@@ -2,6 +2,11 @@ name: iPad prototype IPA
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - prototype/ipad-moonlight
+    paths:
+      - .github/workflows/ipad-prototype.yml
 
 permissions:
   contents: read
