@@ -63,9 +63,9 @@ jobs:
           git remote add origin https://github.com/SunshineStream/Sunshine.git
           git fetch --depth=1 origin "$pin"
           git checkout --detach FETCH_HEAD
-          git submodule update --init --recursive
           git apply --whitespace=error "$code/sunshine-v2026.914.233613.patch"
           cp "$code/matchdesk_strict_display.h" src/
+          git submodule update --init --recursive --depth=1 --jobs=4
           uv sync --locked --no-python-downloads --no-install-project
           cmake -B build -G Ninja -S . -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSUNSHINE_ASSETS_DIR=assets
           cmake --build build --target sunshine --parallel 2
