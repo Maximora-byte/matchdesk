@@ -7,10 +7,6 @@ if (!new File(upstreamApp, 'src/main/java/com/limelight/Game.java').isFile()) {
     throw new GradleException('Prepare the pinned Android player with scripts/prepare-android-moonlight.py')
 }
 
-repositories {
-    mavenCentral()
-}
-
 android {
     namespace 'com.limelight'
     compileSdkVersion 'android-37.0'
