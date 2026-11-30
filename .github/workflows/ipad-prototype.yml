@@ -117,9 +117,9 @@ jobs:
           executable="$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Info.plist")"
           bundle_id="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")"
           test "$bundle_id" = "$IPAD_BUNDLE_ID"
-          xcrun lipo -verify_arch arm64 "$app/$executable"
-          test -d "$app/iPad.storyboardc"
-          test -d "$app/Limelight.momd"
+          xcrun lipo "$app/$executable" -verify_arch arm64
+          test -n "$(find "$app" -name iPad.storyboardc -type d -print -quit)"
+          test -n "$(find "$app" -name Limelight.momd -type d -print -quit)"
           stage="$RUNNER_TEMP/ipad-prototype-ipa"
           mkdir -p "$stage/Payload" "$GITHUB_WORKSPACE/ipa-output"
           ditto "$app" "$stage/Payload/Runner.app"
