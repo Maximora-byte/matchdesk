@@ -48,6 +48,37 @@ namespace matchdesk_strict_display {
     return true;
   }
 
+  constexpr int hex_digit(char c) {
+    if (c >= '0' && c <= '9') {
+      return c - '0';
+    }
+    if (c >= 'a' && c <= 'f') {
+      return c - 'a' + 10;
+    }
+    if (c >= 'A' && c <= 'F') {
+      return c - 'A' + 10;
+    }
+    return -1;
+  }
+
+  inline std::string decode_monitor_path(std::string_view encoded) {
+    // Sunshine treats '#' in a raw monitor interface path as an inline comment.
+    if (encoded.size() >= 256 || encoded.size() % 2 != 0) {
+      return {};
+    }
+    std::string path;
+    path.reserve(encoded.size() / 2);
+    for (std::size_t i = 0; i < encoded.size(); i += 2) {
+      const int high = hex_digit(encoded[i]);
+      const int low = hex_digit(encoded[i + 1]);
+      if (high < 0 || low < 0) {
+        return {};
+      }
+      path.push_back(static_cast<char>(high * 16 + low));
+    }
+    return valid_monitor_path(path) ? path : std::string {};
+  }
+
   constexpr bool valid_profile(std::string_view mode, bool normal_display_config_disabled,
                                std::string_view capture, std::string_view output_id, std::string_view path) {
     return mode == "required" && normal_display_config_disabled && capture == "ddx" &&

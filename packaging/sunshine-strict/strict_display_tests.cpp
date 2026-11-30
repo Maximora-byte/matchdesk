@@ -18,6 +18,10 @@ int main() {
   constexpr auto id = "{01234567-89ab-cdef-0123-456789abcdef}";
   constexpr auto path = "\\\\?\\DISPLAY#VIRTUAL#1";
   assert(valid_profile("required", true, "ddx", id, path));
+  assert(decode_monitor_path("5c5c3f5c444953504c4159235649525455414c2331") == path);
+  assert(decode_monitor_path("5c5c3f5c444953504c4159235649525455414c233z").empty());
+  assert(decode_monitor_path(path).empty());
+  assert(decode_monitor_path("5c5c3f5c444953504c41592300").empty());
   assert(!valid_profile("required", true, "ddx", "{00000000-0000-0000-0000-000000000000}", path));
 
   assert(exclusive_output({true, 1, true, true, true, true}));

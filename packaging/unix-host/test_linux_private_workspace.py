@@ -6,7 +6,6 @@ import shutil
 import struct
 import subprocess
 import sys
-import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
@@ -57,6 +56,19 @@ class WorkspaceTest(unittest.TestCase):
         ):
             workspace.wait_for_display(process, 80)
 
+    @unittest.skipUnless(sys.platform == "linux", "Linux process-group semantics required.")
+    def test_workspace_shutdown_reaps_its_process(self):
+        process = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=True
+        )
+        try:
+            workspace.stop([process])
+            self.assertIsNotNone(process.poll())
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+
 
 @unittest.skipUnless(
     sys.platform == "linux" and all(shutil.which(command) for command in ("Xvfb", "xprop", "xsetroot", "xwd")),
@@ -75,7 +87,7 @@ class IndependentDisplayTest(unittest.TestCase):
                 server = subprocess.Popen(
                     ["Xvfb", "-displayfd", "1", "-screen", "0", "64x64x24",
                      "-nolisten", "tcp", "-noreset"],
-                    stdout=subprocess.PIPE, start_new_session=True,
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True,
                 )
                 processes.append(server)
                 with server.stdout as ready:

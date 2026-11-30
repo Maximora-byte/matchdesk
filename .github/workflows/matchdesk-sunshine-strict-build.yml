@@ -1,0 +1,72 @@
+name: MatchDesk strict Sunshine build check
+
+on:
+  push:
+    branches: [prototype/matchdesk-advanced]
+    paths:
+      - 'packaging/sunshine-strict/matchdesk_strict_display.h'
+      - 'packaging/sunshine-strict/sunshine-v2026.914.233613.patch'
+      - '.github/workflows/matchdesk-sunshine-strict-build.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows-host:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 'lts/*'
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        id: python
+        with:
+          python-version: '3.14'
+      - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+      - uses: msys2/setup-msys2@66cd2cce69caa17b53920067426061ca1de3a884 # v2.32.0
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            git
+            mingw-w64-ucrt-x86_64-boost
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-cppwinrt
+            mingw-w64-ucrt-x86_64-curl-winssl
+            mingw-w64-ucrt-x86_64-miniupnpc
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-nlohmann-json
+            mingw-w64-ucrt-x86_64-onevpl
+            mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-opus
+            mingw-w64-ucrt-x86_64-toolchain
+            mingw-w64-ucrt-x86_64-qt6-static
+            mingw-w64-ucrt-x86_64-MinHook
+            mingw-w64-ucrt-x86_64-nsis
+      - name: Build the patched Sunshine executable without installing it
+        shell: msys2 {0}
+        env:
+          MSYS2_PATH_TYPE: inherit
+          UV_PYTHON: ${{ steps.python.outputs.python-path }}
+        run: |
+          set -euo pipefail
+          pin=63d35f702ee9e362e43263742981836ec0710384
+          code="$(cygpath -u "$GITHUB_WORKSPACE")/packaging/sunshine-strict"
+          mkdir sunshine-source
+          cd sunshine-source
+          git init
+          git config core.autocrlf false
+          git remote add origin https://github.com/SunshineStream/Sunshine.git
+          git fetch --depth=1 origin "$pin"
+          git checkout --detach FETCH_HEAD
+          git submodule update --init --recursive
+          git apply --whitespace=error "$code/sunshine-v2026.914.233613.patch"
+          cp "$code/matchdesk_strict_display.h" src/
+          uv sync --locked --no-python-downloads --no-install-project
+          cmake -B build -G Ninja -S . -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSUNSHINE_ASSETS_DIR=assets
+          cmake --build build --target sunshine --parallel 2
+          test -s build/sunshine.exe

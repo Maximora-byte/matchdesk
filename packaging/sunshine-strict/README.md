@@ -20,11 +20,11 @@ cl /nologo /std:c++20 /EHsc /W4 strict_display_tests.cpp user32.lib
 
 在有图形登录会话的测试主机上，预先配置一个已获信任的虚拟显示器，让它成为唯一活动的显示输出。探测器要求 Windows 将它标记为 `DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INDIRECT_VIRTUAL`，会报告显示器接口路径和 GDI 捕获名称。部分虚拟显示驱动会模拟 HDMI 或报告为间接有线输出，它们会被拒绝。
 
-用 Sunshine 的启动日志核对 `device_id` 与探测器给出的 GDI 名称对应。仅在运行此补丁构建时写入下面的配置，按原样粘贴实际接口路径。启动前备好独立远程恢复入口。
+用 Sunshine 的启动日志核对 `device_id` 与探测器给出的 GDI 名称对应。仅在运行此补丁构建时写入下面的配置，粘贴探测器给出的十六进制设置行，再填入实际显示器 ID。Windows 接口路径里的 `#` 在 Sunshine 配置中属于注释，所以配置使用十六进制表示。启动前备好独立远程恢复入口。
 
 ~~~ini
 matchdesk_strict_display = required
-matchdesk_strict_monitor_path = \\?\DISPLAY#VIRTUAL#REPLACE_WITH_THE_DISCOVERED_PATH
+matchdesk_strict_monitor_path_hex = REPLACE_WITH_HEX_FROM_THE_PROBE
 output_name = {01234567-89ab-cdef-0123-456789abcdef}
 capture = ddx
 dd_configuration_option = disabled
