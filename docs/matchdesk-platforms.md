@@ -17,6 +17,7 @@ Windows、macOS、Linux 和 Android 的开发者预览由 **MatchDesk native cli
 
 - [无人值守设置与验收](matchdesk-unattended.md)覆盖登录界面、重启和无显示器使用。
 - [Windows 防窥与扩展屏](matchdesk-windows-privacy.md)包含 RustDesk 本机屏保和 Sunshine 的显示配置。 [异地开机](../packaging/wake-relay/README.md)使用同一局域网的常在线节点。
+- [高级功能拟定方案](superpowers/plans/2026-11-30-matchdesk-advanced.md)包含会员能力对照、严格防窥、画质、多屏和中转计划。 [严格防窥源码预览](../packaging/sunshine-strict/README.md) · [macOS 与 Linux 防窥方案](matchdesk-unix-privacy.md) · [设备级串流编辑](matchdesk-native-streaming.md)
 - [Windows x64 一体安装包](windows-host-setup.md)包含统一入口，复用现有服务并安装缺少的组件。Sunshine 和 Tailscale 由 Windows 服务管理。
 - [macOS 和 Linux 主机设置](../packaging/unix-host/README.md)提供同一检查工具。Ubuntu 24.04 x64 可以一次安装缺少的官方组件，其他系统使用各自官方包。实际抓屏、编码、输入和自动启动依赖系统及图形会话。
 - iOS 和 Android 是主要串流客户端。Android 远控被控端依赖系统授权，Sunshine 主机安装仅覆盖上述桌面平台。

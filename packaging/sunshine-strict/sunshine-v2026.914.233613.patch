@@ -1,0 +1,255 @@
+diff --git a/src/config.cpp b/src/config.cpp
+index e0e8647..69c6a13 100644
+--- a/src/config.cpp
++++ b/src/config.cpp
+@@ -780,6 +780,8 @@ namespace config {
+     {},  // encoder
+     {},  // adapter_name
+     {},  // output_name
++    "disabled",  // matchdesk_strict_display
++    {},  // matchdesk_strict_monitor_path
+ 
+     {
+       video_t::dd_t::config_option_e::disabled,  // configuration_option
+@@ -1698,6 +1700,8 @@ namespace config {
+     string_f(vars, "encoder", video.encoder);
+     string_f(vars, "adapter_name", video.adapter_name);
+     string_f(vars, "output_name", video.output_name);
++    string_f(vars, "matchdesk_strict_display", video.matchdesk_strict_display);
++    string_f(vars, "matchdesk_strict_monitor_path", video.matchdesk_strict_monitor_path);
+ 
+     generic_f(vars, "dd_configuration_option", video.dd.configuration_option, dd::config_option_from_view);
+     generic_f(vars, "dd_resolution_option", video.dd.resolution_option, dd::resolution_option_from_view);
+diff --git a/src/config.h b/src/config.h
+index 7861538..f7fb086 100644
+--- a/src/config.h
++++ b/src/config.h
+@@ -137,6 +137,8 @@ namespace config {
+     std::string encoder;  ///< Encoder backend name selected by configuration.
+     std::string adapter_name;  ///< Display adapter name selected in configuration.
+     std::string output_name;  ///< Display output name selected in configuration.
++    std::string matchdesk_strict_display;
++    std::string matchdesk_strict_monitor_path;
+ 
+     /**
+      * @brief Display-device integration settings.
+diff --git a/src/nvhttp.cpp b/src/nvhttp.cpp
+index 8e33cad..0e3201f 100644
+--- a/src/nvhttp.cpp
++++ b/src/nvhttp.cpp
+@@ -25,6 +25,7 @@
+ // local includes
+ #include "config.h"
+ #include "display_device.h"
++#include "matchdesk_strict_display.h"
+ #include "file_handler.h"
+ #include "globals.h"
+ #include "httpcommon.h"
+@@ -1321,6 +1322,24 @@ namespace nvhttp {
+     }
+   }
+ 
++  static bool reject_unverified_display(pt::ptree &tree, const char *session_field) {
++    const auto &video = config::video;
++    if (!matchdesk_strict_display::required(video.matchdesk_strict_display)) {
++      return false;
++    }
++    if (matchdesk_strict_display::valid_profile(
++          video.matchdesk_strict_display, video.dd.configuration_option == config::video_t::dd_t::config_option_e::disabled,
++          video.capture, video.output_name, video.matchdesk_strict_monitor_path) &&
++        matchdesk_strict_display::can_capture(video.matchdesk_strict_display, video.matchdesk_strict_monitor_path,
++                                              display_device::map_output_name(video.output_name))) {
++      return false;
++    }
++    tree.put("root.<xmlattr>.status_code", 503);
++    tree.put("root.<xmlattr>.status_message", "Strict display privacy requires the approved virtual output to be the only active target");
++    tree.put(session_field, 0);
++    return true;
++  }
++
+   /**
+    * @brief Launch the requested application for a GameStream session.
+    *
+@@ -1376,15 +1395,16 @@ namespace nvhttp {
+ 
+     host_audio = util::from_view(get_arg(args, "localAudioPlayMode"));
+     auto launch_session = make_launch_session(host_audio, args);
++    if (reject_unverified_display(tree, "root.gamesession")) {
++      return;
++    }
+ 
+     if (rtsp_stream::session_count() == 0) {
+       // The display should be restored in case something fails as there are no other sessions.
+-      revert_display_configuration = true;
+-
+-      // We want to prepare display only if there are no active sessions at
+-      // the moment. This should be done before probing encoders as it could
+-      // change the active displays.
+-      display_device::configure_display(config::video, *launch_session);
++      if (!matchdesk_strict_display::required(config::video.matchdesk_strict_display)) {
++        revert_display_configuration = true;
++        display_device::configure_display(config::video, *launch_session);
++      }
+ 
+       // Probe encoders again before streaming to ensure our chosen
+       // encoder matches the active GPU (which could have changed
+@@ -1420,6 +1440,12 @@ namespace nvhttp {
+         return;
+       }
+     }
++    if (reject_unverified_display(tree, "root.gamesession")) {
++      if (appid > 0) {
++        proc::proc.terminate();
++      }
++      return;
++    }
+ 
+     tree.put("root.<xmlattr>.status_code", 200);
+     tree.put(
+@@ -1491,12 +1517,14 @@ namespace nvhttp {
+       host_audio = util::from_view(get_arg(args, "localAudioPlayMode"));
+     }
+     const auto launch_session = make_launch_session(host_audio, args);
++    if (reject_unverified_display(tree, "root.resume")) {
++      return;
++    }
+ 
+     if (no_active_sessions) {
+-      // We want to prepare display only if there are no active sessions at
+-      // the moment. This should be done before probing encoders as it could
+-      // change the active displays.
+-      display_device::configure_display(config::video, *launch_session);
++      if (!matchdesk_strict_display::required(config::video.matchdesk_strict_display)) {
++        display_device::configure_display(config::video, *launch_session);
++      }
+ 
+       // Probe encoders again before streaming to ensure our chosen
+       // encoder matches the active GPU (which could have changed
+@@ -1522,6 +1550,9 @@ namespace nvhttp {
+       return;
+     }
+ 
++    if (reject_unverified_display(tree, "root.resume")) {
++      return;
++    }
+     tree.put("root.<xmlattr>.status_code", 200);
+     tree.put(
+       "root.sessionUrl0",
+diff --git a/src/platform/windows/display_base.cpp b/src/platform/windows/display_base.cpp
+index 151b8a6..c71236c 100644
+--- a/src/platform/windows/display_base.cpp
++++ b/src/platform/windows/display_base.cpp
+@@ -15,6 +15,7 @@
+ #include <MinHook.h>
+ 
+ // local includes
++#include "src/matchdesk_strict_display.h"
+ #include "utf_utils.h"
+ 
+ // We have to include boost/process/v1.hpp before display.h due to WinSock.h,
+@@ -1014,6 +1015,11 @@ namespace platf {
+    * @param hwdevice_type enables possible use of hardware encoder
+    */
+   std::shared_ptr<display_t> display(mem_type_e hwdevice_type, const std::string &display_name, const video::config_t &config) {
++    if (!matchdesk_strict_display::can_capture(config::video.matchdesk_strict_display,
++                                               config::video.matchdesk_strict_monitor_path, display_name)) {
++      return nullptr;
++    }
++
+     if (config::video.capture == "ddx" || config::video.capture.empty()) {
+       if (hwdevice_type == mem_type_e::dxgi) {
+         auto disp = std::make_shared<dxgi::display_ddup_vram_t>();
+diff --git a/src/stream.cpp b/src/stream.cpp
+index 1291c9c..bea6030 100644
+--- a/src/stream.cpp
++++ b/src/stream.cpp
+@@ -25,6 +25,7 @@ extern "C" {
+ // local includes
+ #include "config.h"
+ #include "display_device.h"
++#include "matchdesk_strict_display.h"
+ #include "globals.h"
+ #include "input.h"
+ #include "logging.h"
+@@ -1156,6 +1157,22 @@ namespace stream {
+     return 0;
+   }
+ 
++  static bool strict_output_permitted(session_t &session) {
++    const auto &video = config::video;
++    if (!matchdesk_strict_display::required(video.matchdesk_strict_display)) {
++      return true;
++    }
++    if (session.state.load(std::memory_order_acquire) != session::state_e::RUNNING) {
++      return false;
++    }
++    if (!matchdesk_strict_display::topology_ok(video.matchdesk_strict_display, video.matchdesk_strict_monitor_path)) {
++      BOOST_LOG(warning) << "Stopping stream because strict display topology could not be verified";
++      session::stop(session);
++      return false;
++    }
++    return true;
++  }
++
+   /**
+    * @brief Run the broadcast control-channel worker thread.
+    *
+@@ -1310,6 +1327,7 @@ namespace stream {
+     // termination when we shut down.
+     auto shutdown_event = mail::man->event<bool>(mail::shutdown);
+     auto broadcast_shutdown_event = mail::man->event<bool>(mail::broadcast_shutdown);
++    auto next_strict_check = std::chrono::steady_clock::time_point {};
+     while (!shutdown_event->peek() && !broadcast_shutdown_event->peek()) {
+       bool has_session_awaiting_peer = false;
+ 
+@@ -1317,6 +1335,10 @@ namespace stream {
+         auto lg = server->_sessions.lock();
+ 
+         auto now = std::chrono::steady_clock::now();
++        const bool check_strict_display = matchdesk_strict_display::required(config::video.matchdesk_strict_display) && now >= next_strict_check;
++        if (check_strict_display) {
++          next_strict_check = now + 150ms;
++        }
+ 
+         KITTY_WHILE_LOOP(auto pos = std::begin(*server->_sessions), pos != std::end(*server->_sessions), {
+           // Don't perform additional session processing if we're shutting down
+@@ -1325,6 +1347,9 @@ namespace stream {
+           }
+ 
+           auto session = *pos;
++          if (check_strict_display) {
++            strict_output_permitted(*session);
++          }
+ 
+           if (now > session->pingTimeout) {
+             auto address = session->control.peer ? platf::from_sockaddr((sockaddr *) &session->control.peer->address.address) : session->control.expected_peer_address;
+@@ -1553,6 +1578,9 @@ namespace stream {
+       frame_network_latency_logger.first_point_now();
+ 
+       auto session = (session_t *) packet->channel_data;
++      if (!strict_output_permitted(*session)) {
++        continue;
++      }
+       auto lowseq = session->video.lowseq;
+ 
+       std::string_view payload {(char *) packet->data(), packet->data_size()};
+@@ -1787,6 +1815,9 @@ namespace stream {
+               batch_info.block_offset = next_shard_to_send;
+               batch_info.block_count = current_batch_size;
+ 
++              if (!strict_output_permitted(*session)) {
++                return;
++              }
+               frame_send_batch_latency_logger.first_point_now();
+               // Use a batched send if it's supported on this platform
+               if (!platf::send_batch(batch_info)) {
+@@ -1878,6 +1909,9 @@ namespace stream {
+ 
+       TUPLE_2D_REF(channel_data, packet_data, *packet);
+       auto session = (session_t *) channel_data;
++      if (!strict_output_permitted(*session)) {
++        continue;
++      }
+ 
+       auto sequenceNumber = session->audio.sequenceNumber;
+       auto timestamp = session->audio.timestamp;

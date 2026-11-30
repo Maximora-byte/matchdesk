@@ -1,0 +1,115 @@
+name: MatchDesk advanced host checks
+
+on:
+  push:
+    branches: [prototype/matchdesk-advanced]
+    paths:
+      - 'packaging/sunshine-strict/**'
+      - 'packaging/unix-host/**'
+      - 'src/platform/macos.mm'
+      - '.github/workflows/matchdesk-advanced-checks.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  sunshine-source:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - name: Check the strict display policy and the pinned Sunshine patch
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror \
+            packaging/sunshine-strict/strict_display_tests.cpp -o "$RUNNER_TEMP/strict-display-test"
+          "$RUNNER_TEMP/strict-display-test"
+          source_dir="$RUNNER_TEMP/sunshine-source"
+          git init "$source_dir"
+          git -C "$source_dir" fetch --depth=1 https://github.com/SunshineStream/Sunshine.git 63d35f702ee9e362e43263742981836ec0710384
+          git -C "$source_dir" checkout --detach FETCH_HEAD
+          git -C "$source_dir" apply --whitespace=error "$GITHUB_WORKSPACE/packaging/sunshine-strict/sunshine-v2026.914.233613.patch"
+          git -C "$source_dir" diff --check
+
+  windows-display-policy:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - name: Compile and exercise the Windows display policy
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $locator = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $instance = & $locator -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if ($LASTEXITCODE -ne 0 -or !$instance) { throw 'Visual C++ x64 tools are unavailable.' }
+          $environment = Join-Path $instance 'Common7\Tools\VsDevCmd.bat'
+          $fixture = Join-Path $env:GITHUB_WORKSPACE 'packaging\sunshine-strict\strict_display_tests.cpp'
+          $probeSource = Join-Path $env:GITHUB_WORKSPACE 'packaging\sunshine-strict\strict_display_probe.cpp'
+          $exe = Join-Path $env:RUNNER_TEMP 'strict-display-test.exe'
+          $obj = Join-Path $env:RUNNER_TEMP 'strict-display-test.obj'
+          $probe = Join-Path $env:RUNNER_TEMP 'strict-display-probe.exe'
+          $probeObject = Join-Path $env:RUNNER_TEMP 'strict-display-probe.obj'
+          $commands = Join-Path $env:RUNNER_TEMP 'matchdesk-strict-compile.cmd'
+          @"
+          @echo off
+          call "$environment" -arch=x64 -no_logo
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++20 /EHsc /W4 /Fe:"$exe" /Fo:"$obj" "$fixture" user32.lib
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++20 /EHsc /W4 /Fe:"$probe" /Fo:"$probeObject" "$probeSource" user32.lib
+          if errorlevel 1 exit /b 1
+          "$exe"
+          "@ | Set-Content -LiteralPath $commands -Encoding Ascii
+          & cmd.exe /d /c $commands
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  macos-privacy:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - name: Compile the macOS privacy source
+        run: xcrun clang++ -std=c++17 -c src/platform/macos.mm -o "$RUNNER_TEMP/matchdesk-macos.o"
+
+  linux-display-isolation:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - name: Prepare independent X11 test displays
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth x11-utils x11-xserver-utils x11-apps
+      - name: Test display boundaries without running a production Sunshine host
+        run: /usr/bin/python3 -B -m unittest discover -s packaging/unix-host -p test_linux_private_workspace.py -v
+
+  host-tools:
+    runs-on: ubuntu-24.04
+    needs: [sunshine-source, windows-display-policy, macos-privacy, linux-display-isolation]
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - name: Create the development host tools archive
+        run: |
+          mkdir -p dist/advanced-host
+          tar -czf dist/advanced-host/MatchDesk-Advanced-Host-Preview.tar.gz \
+            packaging/sunshine-strict/README.md \
+            packaging/sunshine-strict/matchdesk_strict_display.h \
+            packaging/sunshine-strict/strict_display_probe.cpp \
+            packaging/sunshine-strict/sunshine-v2026.914.233613.patch \
+            packaging/unix-host/linux-private-workspace.py \
+            packaging/unix-host/linux-privacy-wallpaper.py \
+            docs/matchdesk-unix-privacy.md \
+            docs/superpowers/plans/2026-11-30-matchdesk-advanced.md
+          cd dist/advanced-host
+          sha256sum MatchDesk-Advanced-Host-Preview.tar.gz > SHA256SUMS
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: matchdesk-advanced-host-preview
+          path: dist/advanced-host/
+          if-no-files-found: error

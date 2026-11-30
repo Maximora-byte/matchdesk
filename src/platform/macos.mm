@@ -840,7 +840,6 @@ extern "C" bool MacSetPrivacyMode(bool on) {
         CGGetOnlineDisplayList(count, displays.data(), &count);
 
         uint32_t blackoutSuccessCount = 0;
-        uint32_t blackoutAttemptCount = 0;
 
         for (uint32_t i = 0; i < count; i++) {
             CGDirectDisplayID d = displays[i];
@@ -889,7 +888,6 @@ extern "C" bool MacSetPrivacyMode(bool on) {
                 uint32_t capacity = CGDisplayGammaTableCapacity(d);
                 if (capacity > 0) {
                     std::vector<CGGammaValue> zeros(capacity, 0.0f);
-                    blackoutAttemptCount++;
                     CGError error = CGSetDisplayTransferByTable(d, capacity, zeros.data(), zeros.data(), zeros.data());
                     if (error != kCGErrorSuccess) {
                         NSLog(@"MacSetPrivacyMode: Failed to blackout display (ID: %u, UUID: %s, error: %d)", (unsigned)d, uuid.c_str(), error);
@@ -903,8 +901,8 @@ extern "C" bool MacSetPrivacyMode(bool on) {
         }
         
         // Return false if any display failed to blackout - privacy mode requires ALL displays to be blacked out
-        if (blackoutAttemptCount > 0 && blackoutSuccessCount < blackoutAttemptCount) {
-            NSLog(@"MacSetPrivacyMode: Failed to blackout all displays (%u/%u succeeded)", blackoutSuccessCount, blackoutAttemptCount);
+        if (count == 0 || blackoutSuccessCount != count) {
+            NSLog(@"MacSetPrivacyMode: Failed to blackout all displays (%u/%u succeeded)", blackoutSuccessCount, count);
             // Clean up: unregister callback and disable event tap since we're failing
             CGDisplayRemoveReconfigurationCallback(DisplayReconfigurationCallback, NULL);
             TeardownEventTapOnMainThread();
