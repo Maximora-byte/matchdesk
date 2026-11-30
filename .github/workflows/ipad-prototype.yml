@@ -1,4 +1,4 @@
-name: iPad prototype IPA
+name: MatchDesk iPad IPA
 
 on:
   workflow_dispatch:
@@ -137,7 +137,7 @@ jobs:
           stage="$RUNNER_TEMP/ipad-prototype-ipa"
           mkdir -p "$stage/Payload" "$GITHUB_WORKSPACE/ipa-output"
           ditto "$app" "$stage/Payload/Runner.app"
-          ipa_path="$GITHUB_WORKSPACE/ipa-output/RustDesk-Moonlight-Tailnet-iPad-unsigned.ipa"
+          ipa_path="$GITHUB_WORKSPACE/ipa-output/MatchDesk-iPad-unsigned.ipa"
           (cd "$stage" && /usr/bin/zip -q -r -y "$ipa_path" Payload)
           /usr/bin/unzip -tq "$ipa_path"
           (cd "$GITHUB_WORKSPACE/ipa-output" && shasum -a 256 *.ipa > SHA256SUMS)
@@ -145,7 +145,7 @@ jobs:
       - name: Upload the unsigned IPA
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: rustdesk-moonlight-tailnet-ipad-unsigned
+          name: matchdesk-ipad-unsigned
           path: ipa-output/
           if-no-files-found: error
           retention-days: 14

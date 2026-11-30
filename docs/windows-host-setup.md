@@ -1,12 +1,12 @@
-# RustDesk Windows 主机安装包
+# MatchDesk Windows 主机安装包
 
 安装包适用于 Windows x64。它从固定的官方发布地址下载缺少的组件并核对 SHA-256，首次安装缺少组件时需要联网。已有的 RustDesk 不会被替换，上海服务器和设备配置继续由原客户端使用。第一次在新电脑上装 RustDesk 时，请在客户端导入自己的服务器配置。
 
 ## 一次授权，后台运行
 
-1. 运行 `WindowsHost-x64-Setup.exe`，允许安装程序注册后台服务。
-2. 在开始菜单打开 **RustDesk Windows Host**。如果 Tailscale 显示需要登录，打开它的托盘客户端并完成官方浏览器登录。应用会显示可供 iPad 使用的 Windows Tailnet IPv4。
-3. 点 Sunshine 的本机管理页按钮。首次使用新管理实例时，创建自己的管理员账号。随后在 iPad App 的 Windows PC 卡片里填 Windows Tailnet IPv4，点 **Game streaming** 并用 Sunshine 管理页完成首次 PIN 配对。
+1. 运行 `MatchDesk-Host-x64-Setup.exe`，允许安装程序注册后台服务。
+2. 在开始菜单打开 **MatchDesk Host**。如果 Tailscale 显示需要登录，打开它的托盘客户端并完成官方浏览器登录。应用会显示可供串流客户端使用的 Windows Tailnet IPv4。
+3. 点 Sunshine 的本机管理页按钮。首次使用新管理实例时，创建自己的管理员账号。在 MatchDesk 的主机信息中保存 Windows Tailnet IPv4，用 Sunshine 管理页完成首次 PIN 配对。
 
 后续启用后台服务自动启动，并复用 Tailscale 的设备身份和 Sunshine 的配对状态。设备授权过期或手动退出账号后，需要再次授权。
 

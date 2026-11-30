@@ -1,11 +1,12 @@
-#define BundleName "RustDesk Windows Host"
-#define BundleVersion "0.1.0"
+#define BundleName "MatchDesk Host"
+#define BundleVersion "0.2.0"
+#define InstallDirectory "RustDesk Windows Host"
 
 [Setup]
 AppId={{241AC365-6CBF-4C62-9A59-01D9E9738C99}
 AppName={#BundleName}
 AppVersion={#BundleVersion}
-DefaultDirName={autopf}\{#BundleName}
+DefaultDirName={autopf}\{#InstallDirectory}
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 DisableStartupPrompt=yes
@@ -16,7 +17,8 @@ MinVersion=10.0
 SetupMutex=Global\RustDeskWindowsHostSetup
 SetupLogging=yes
 CloseApplications=no
-OutputBaseFilename=WindowsHost-x64-Setup
+OutputBaseFilename=MatchDesk-Host-x64-Setup
+SetupIconFile=..\..\flutter\windows\runner\resources\app_icon.ico
 Compression=lzma2
 
 [Messages]
@@ -32,9 +34,13 @@ Source: "Install-Host.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "Install-Sunshine.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "Open-Host.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "payloads.json"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\flutter\windows\runner\resources\app_icon.ico"; DestDir: "{app}"; DestName: "MatchDesk.ico"; Flags: ignoreversion
+
+[InstallDelete]
+Type: files; Name: "{commonprograms}\RustDesk Windows Host.lnk"
 
 [Icons]
-Name: "{commonprograms}\{#BundleName}"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File ""{app}\Open-Host.ps1"""; WorkingDir: "{app}"
+Name: "{commonprograms}\{#BundleName}"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File ""{app}\Open-Host.ps1"""; WorkingDir: "{app}"; IconFilename: "{app}\MatchDesk.ico"
 
 [Code]
 var
@@ -50,7 +56,7 @@ begin
     Exit;
 
   AppDir := RemoveBackslashUnlessRoot(ExpandConstant('{app}'));
-  if CompareText(AppDir, ExpandConstant('{autopf}\{#BundleName}')) <> 0 then
+  if CompareText(AppDir, ExpandConstant('{autopf}\{#InstallDirectory}')) <> 0 then
   begin
     Result := 'Setup requires its default Program Files location for the managed service.';
     Exit;

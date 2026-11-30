@@ -610,7 +610,7 @@ index 169bb13..60d9f76 100644
 +    if (loopbackOnly) {
 +        hostScrollView.hidden = YES;
 +    }
-+    UIBarButtonItem *back = [[UIBarButtonItem alloc] initWithTitle:@"Back to RustDesk"
++    UIBarButtonItem *back = [[UIBarButtonItem alloc] initWithTitle:@"Back to MatchDesk"
 +        style:UIBarButtonItemStylePlain target:self action:@selector(returnToRustDesk)];
 +    self.navigationItem.leftBarButtonItems = @[_settingsButton, back];
 +}
@@ -1138,7 +1138,7 @@ index a4c8f34..a7feda6 100644
 +
 +    if ([self embeddedHostPicker].embeddedExitHandler != nil) {
 +        UIButton *back = [UIButton buttonWithType:UIButtonTypeSystem];
-+        [back setTitle:@"Back to RustDesk" forState:UIControlStateNormal];
++        [back setTitle:@"Back to MatchDesk" forState:UIControlStateNormal];
 +        [back setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
 +        back.titleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
 +        back.contentEdgeInsets = UIEdgeInsetsMake(10, 12, 10, 12);

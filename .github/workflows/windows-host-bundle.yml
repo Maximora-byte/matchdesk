@@ -5,9 +5,11 @@ on:
   push:
     branches:
       - prototype/windows-host
+      - prototype/matchdesk
     paths:
       - 'packaging/windows-host/**'
       - '.github/workflows/windows-host-bundle.yml'
+      - 'flutter/windows/runner/resources/app_icon.ico'
 
 permissions:
   contents: read
@@ -46,9 +48,9 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $artifactDir = (Resolve-Path 'dist/windows-host').ProviderPath
-          $installer = Join-Path $artifactDir 'WindowsHost-x64-Setup.exe'
+          $installer = Join-Path $artifactDir 'MatchDesk-Host-x64-Setup.exe'
           $appDir = Join-Path $env:ProgramFiles 'RustDesk Windows Host'
-          $shortcut = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'RustDesk Windows Host.lnk'
+          $shortcut = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'MatchDesk Host.lnk'
           $serviceNames = 'RustDesk', 'Tailscale', 'SunshineService'
           $tailscale = Join-Path $env:ProgramFiles 'Tailscale\tailscale.exe'
 
@@ -127,10 +129,10 @@ jobs:
       - name: Publish the verified setup and checksum
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: windows-host-x64-setup
+          name: matchdesk-host-x64-setup
           path: |
-            dist/windows-host/WindowsHost-x64-Setup.exe
-            dist/windows-host/WindowsHost-x64-Setup.exe.sha256
+            dist/windows-host/MatchDesk-Host-x64-Setup.exe
+            dist/windows-host/MatchDesk-Host-x64-Setup.exe.sha256
           if-no-files-found: error
           compression-level: 0
 

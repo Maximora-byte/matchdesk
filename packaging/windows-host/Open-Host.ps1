@@ -95,12 +95,19 @@ function Show-WindowsHost {
     [System.Windows.Forms.Application]::EnableVisualStyles()
 
     $form = [Windows.Forms.Form]::new()
-    $form.Text = 'RustDesk 串流主机'
+    $form.Text = 'MatchDesk Host'
     $form.StartPosition = 'CenterScreen'
-    $form.ClientSize = [Drawing.Size]::new(588, 326)
+    $form.ClientSize = [Drawing.Size]::new(588, 387)
     $form.FormBorderStyle = 'FixedDialog'
+    $form.AutoScaleDimensions = [Drawing.SizeF]::new(96, 96)
     $form.AutoScaleMode = 'Dpi'
     $form.MaximizeBox = $false
+    $form.BackColor = [Drawing.Color]::FromArgb(246, 249, 253)
+    $form.ForeColor = [Drawing.Color]::FromArgb(16, 28, 44)
+    $icon = Join-Path $PSScriptRoot 'MatchDesk.ico'
+    if (Test-Path -LiteralPath $icon -PathType Leaf) {
+        $form.Icon = [Drawing.Icon]::new($icon)
+    }
 
     function Add-StatusLabel([string]$Text, [int]$Y, [int]$Width = 540, [int]$Height = 24) {
         $label = [Windows.Forms.Label]::new()
@@ -118,24 +125,28 @@ function Show-WindowsHost {
         return $button
     }
 
-    $rustDeskLabel = Add-StatusLabel 'RustDesk' 30 350
-    $rustDeskButton = Add-ActionButton '打开 RustDesk' 24
+    $title = Add-StatusLabel 'MatchDesk' 16 345 34
+    $title.Font = [Drawing.Font]::new($form.Font.FontFamily, 20, [Drawing.FontStyle]::Bold)
+    [void](Add-StatusLabel '管理这台电脑的远程控制和游戏串流。' 53)
 
-    $tailscaleLabel = Add-StatusLabel 'Tailscale' 82 350
-    $tailscaleButton = Add-ActionButton '打开 Tailscale 托盘' 76
-    [void](Add-StatusLabel '首次使用时，右键单击 Windows 通知区域里的 Tailscale 图标，选择 Log in。' 108)
-    [void](Add-StatusLabel '登录或从托盘重新连接后，点「刷新状态」。' 132)
-    [void](Add-StatusLabel 'Moonlight 主机地址' 164 130)
+    $rustDeskLabel = Add-StatusLabel 'RustDesk' 91 350
+    $rustDeskButton = Add-ActionButton '打开远程控制设置' 85
+
+    $tailscaleLabel = Add-StatusLabel 'Tailscale' 143 350
+    $tailscaleButton = Add-ActionButton '打开 Tailscale 托盘' 137
+    [void](Add-StatusLabel '首次使用时，在 Windows 通知区域右键单击 Tailscale 图标，选择 Log in。' 169)
+    [void](Add-StatusLabel '登录或重新连接后，点「刷新状态」。' 193)
+    [void](Add-StatusLabel '游戏串流主机地址' 225 130)
     $ip = [Windows.Forms.TextBox]::new()
     $ip.ReadOnly = $true
     $ip.AccessibleName = 'Moonlight 主机的 Tailnet IPv4'
-    $ip.SetBounds(158, 160, 180, 25)
+    $ip.SetBounds(158, 221, 180, 25)
     $form.Controls.Add($ip)
 
-    $sunshineLabel = Add-StatusLabel 'Sunshine' 216 350
-    $sunshineButton = Add-ActionButton '配置 Sunshine / 输入 PIN' 210
-    [void](Add-StatusLabel '在本机浏览器创建或使用 Sunshine 账户，并在 PIN 页面完成 Moonlight 配对。' 242)
-    $refreshButton = Add-ActionButton '刷新状态' 275
+    $sunshineLabel = Add-StatusLabel 'Sunshine' 277 350
+    $sunshineButton = Add-ActionButton '配置 Sunshine / 输入 PIN' 271
+    [void](Add-StatusLabel '首次串流时，在 Sunshine 本机管理页输入客户端显示的配对 PIN。' 303)
+    $refreshButton = Add-ActionButton '刷新状态' 336
 
     $tailscaleLabels = @{
         Running = '已连接'

@@ -21,7 +21,7 @@ if (-not (Test-Path -LiteralPath $IsccPath -PathType Leaf)) {
 $IsccPath = (Resolve-Path -LiteralPath $IsccPath).ProviderPath
 
 $staging = Join-Path ([IO.Path]::GetTempPath()) ('windows-host-build-' + [Guid]::NewGuid())
-$outputName = 'WindowsHost-x64-Setup.exe'
+$outputName = 'MatchDesk-Host-x64-Setup.exe'
 New-Item -ItemType Directory -Path $staging | Out-Null
 try {
     & $IsccPath "/O$staging" (Join-Path $PSScriptRoot 'WindowsHost.iss')
