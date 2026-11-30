@@ -1,0 +1,28 @@
+name: Verify iPad pairing and Linux image
+on:
+  push:
+    branches: [verify/ipad-pairing-9cb077c]
+permissions:
+  contents: read
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - run: bash verification/ipad.sh
+  docker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - run: |
+          mkdir "$RUNNER_TEMP/image-input"
+          git archive HEAD Dockerfile entrypoint.sh | tar -x -C "$RUNNER_TEMP/image-input"
+          docker build --progress=plain -t rustdesk-verified "$RUNNER_TEMP/image-input"
+          docker run --rm --entrypoint sh rustdesk-verified -ec 'cmake --version | head -1 | grep -Fx "cmake version 3.30.6"; test -x /entrypoint.sh; /vcpkg/vcpkg list | grep libvpx'
+
