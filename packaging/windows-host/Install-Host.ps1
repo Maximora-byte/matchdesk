@@ -6,6 +6,10 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if ($PSVersionTable.PSEdition -eq 'Desktop') {
+    # An installer launched from PowerShell 7 can inherit incompatible modules.
+    $env:PSModulePath = Join-Path $PSHOME 'Modules'
+}
 
 function Get-ComponentManifest {
     $manifestPath = Join-Path $PSScriptRoot 'payloads.json'
@@ -99,8 +103,6 @@ function Invoke-ComponentInstaller {
 }
 
 function Configure-TailscaleStartup {
-    param([string]$Executable, [bool]$FreshInstall)
-
     $service = Get-Service -Name 'Tailscale' -ErrorAction SilentlyContinue
     if (-not $service) {
         if ($script:RestartNeeded) { return }
@@ -114,18 +116,6 @@ function Configure-TailscaleStartup {
         $service.WaitForStatus('Running', [TimeSpan]::FromSeconds(15))
     }
 
-    $arguments = @('set', '--unattended=true')
-    if ($FreshInstall) { $arguments += @('--accept-dns=false', '--accept-routes=false', '--exit-node=') }
-    $lastCode = 1
-    for ($try = 0; $try -lt 3; $try++) {
-        & $Executable @arguments 2>&1 | Out-Null
-        $lastCode = $LASTEXITCODE
-        if ($lastCode -eq 0) { break }
-        Start-Sleep -Milliseconds 500
-    }
-    if ($lastCode -ne 0 -and -not $script:RestartNeeded) {
-        throw "Tailscale did not accept its background startup settings (exit code $lastCode). The existing node identity was preserved."
-    }
 }
 
 try {
@@ -179,15 +169,15 @@ try {
         Write-Output 'Installed RustDesk. An existing server configuration can be imported in RustDesk.'
     }
 
-    $freshTailscale = -not $tailscale
-    if ($freshTailscale) {
-        Invoke-ComponentInstaller -Name Tailscale -Package $tailscalePayload -Properties @('TS_NOLAUNCH=1')
+    if (-not $tailscale) {
+        Invoke-ComponentInstaller -Name Tailscale -Package $tailscalePayload `
+            -Properties @('TS_NOLAUNCH=1', 'TS_UNATTENDEDMODE=always', 'TS_ENABLEDNS=never', 'TS_ENABLESUBNETS=never')
         $tailscale = Get-InstalledExecutable -ServiceName Tailscale -ProductDirectory Tailscale -Executable tailscale.exe
     } else {
         Write-Output 'Reused the existing Tailscale installation and device identity.'
     }
     if ($tailscale) {
-        Configure-TailscaleStartup -Executable $tailscale -FreshInstall $freshTailscale
+        Configure-TailscaleStartup
     } elseif (-not $script:RestartNeeded) {
         throw 'The Tailscale executable was not installed.'
     }

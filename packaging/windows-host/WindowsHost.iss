@@ -36,9 +36,6 @@ Source: "payloads.json"; DestDir: "{app}"; Flags: ignoreversion
 [Icons]
 Name: "{commonprograms}\{#BundleName}"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File ""{app}\Open-Host.ps1"""; WorkingDir: "{app}"
 
-[UninstallRun]
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File ""{app}\Install-Sunshine.ps1"" -InstallRoot ""{app}\Sunshine"" -Uninstall"; WorkingDir: "{app}"; Flags: runhidden logoutput; RunOnceId: "RemoveManagedSunshine"
-
 [Code]
 var
   HostInstallExitCode: Integer;
@@ -66,7 +63,7 @@ begin
       TempDir + '\Install-Host.ps1" -PayloadDirectory "' + TempDir +
       '" -InstallRoot "' + AppDir + '"';
     if not ExecAndLogOutput(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-      Params, TempDir, SW_SHOWNORMAL, ewWaitUntilTerminated, HostInstallExitCode, nil) then
+      Params, TempDir, SW_HIDE, ewWaitUntilTerminated, HostInstallExitCode, nil) then
       Result := 'Could not start the Windows host installer. ' + SysErrorMessage(HostInstallExitCode)
     else
     begin
@@ -79,6 +76,23 @@ begin
   except
     Result := GetExceptionMessage;
   end;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  AppDir, Params: String;
+  CleanupExitCode: Integer;
+begin
+  if CurUninstallStep <> usUninstall then
+    Exit;
+  AppDir := ExpandConstant('{app}');
+  Params := '-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' +
+    AppDir + '\Install-Sunshine.ps1" -InstallRoot "' + AppDir + '\Sunshine" -Uninstall';
+  if not ExecAndLogOutput(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    Params, AppDir, SW_HIDE, ewWaitUntilTerminated, CleanupExitCode, nil) then
+    RaiseException('Could not start Sunshine cleanup. ' + SysErrorMessage(CleanupExitCode));
+  if CleanupExitCode <> 0 then
+    RaiseException('Sunshine cleanup failed. See the uninstall log.');
 end;
 
 function NeedRestart: Boolean;
