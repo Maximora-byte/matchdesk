@@ -9,10 +9,12 @@ class MatchDeskStreamProfileDialog extends StatefulWidget {
     required this.profile,
     required this.androidHandoff,
     required this.translate,
+    this.embedded = false,
   });
 
   final MatchDeskStreamProfile profile;
   final bool androidHandoff;
+  final bool embedded;
   final String Function(String) translate;
 
   @override
@@ -86,6 +88,9 @@ class _MatchDeskStreamProfileDialogState
 
   @override
   Widget build(BuildContext context) {
+    final frameRates = widget.embedded
+        ? MatchDeskStreamProfile.embeddedFrameRates
+        : MatchDeskStreamProfile.frameRates;
     return AlertDialog(
       scrollable: true,
       title: Text(_tr('Streaming settings')),
@@ -104,7 +109,7 @@ class _MatchDeskStreamProfileDialogState
                 MatchDeskStreamProfile.resolutions,
                 (v) => v,
                 (v) => setState(() => _resolution = v)),
-            _field('FPS', _fps, MatchDeskStreamProfile.frameRates,
+            _field('FPS', frameRates.contains(_fps) ? _fps : null, frameRates,
                 (v) => v.toString(), (v) => setState(() => _fps = v)),
             _field(
                 'Bitrate',
@@ -112,19 +117,21 @@ class _MatchDeskStreamProfileDialogState
                 MatchDeskStreamProfile.bitrates,
                 (v) => '${v ~/ 1000} Mbps',
                 (v) => setState(() => _bitrate = v)),
-            _field('Codec', _codec, MatchDeskStreamProfile.codecs, _codecName,
-                (v) => setState(() => _codec = v)),
-            if (!widget.androidHandoff)
-              _field(
-                  'Display mode',
-                  _displayMode,
-                  MatchDeskStreamProfile.displayModes,
-                  _displayName,
-                  (v) => setState(() => _displayMode = v)),
-            _field('Touch mode', _trackpad, const [true, false], _touchMode,
-                (v) => setState(() => _trackpad = v)),
-            _field('Swap gamepad buttons', _swapButtons, const [true, false],
-                _onOff, (v) => setState(() => _swapButtons = v)),
+            if (!widget.embedded) ...[
+              _field('Codec', _codec, MatchDeskStreamProfile.codecs, _codecName,
+                  (v) => setState(() => _codec = v)),
+              if (!widget.androidHandoff)
+                _field(
+                    'Display mode',
+                    _displayMode,
+                    MatchDeskStreamProfile.displayModes,
+                    _displayName,
+                    (v) => setState(() => _displayMode = v)),
+              _field('Touch mode', _trackpad, const [true, false], _touchMode,
+                  (v) => setState(() => _trackpad = v)),
+              _field('Swap gamepad buttons', _swapButtons, const [true, false],
+                  _onOff, (v) => setState(() => _swapButtons = v)),
+            ],
             if (widget.androidHandoff)
               TextButton.icon(
                 icon: const Icon(Icons.copy_outlined),

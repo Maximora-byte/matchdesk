@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+const matchAllDeskName = 'Match ALL Desk';
+
 class MatchDeskMark extends StatelessWidget {
-  const MatchDeskMark({super.key, this.label = 'MatchDesk'});
+  const MatchDeskMark({super.key, this.label = matchAllDeskName});
 
   final String label;
 

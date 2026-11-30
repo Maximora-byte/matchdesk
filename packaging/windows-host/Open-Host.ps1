@@ -1,4 +1,6 @@
-﻿function Get-ServiceExecutable([string]$ImagePath) {
+﻿param([switch]$Diagnostics)
+
+function Get-ServiceExecutable([string]$ImagePath) {
     $expanded = [Environment]::ExpandEnvironmentVariables($ImagePath)
     if ($expanded -match '^\s*"([^"]+\.exe)"' -or $expanded -match '^\s*([^"]+?\.exe)(?:\s|$)') {
         return $Matches[1]
@@ -150,6 +152,32 @@ function Test-SunshineGameStreamEndpoint {
         }
     } catch {
         return $false
+    }
+}
+
+function Get-MatchDeskHostDiagnostics {
+    $rustDeskPath = Get-InstalledExecutable 'RustDesk' 'RustDesk.exe' 'RustDesk'
+    $rustDeskService = Get-Service -Name 'RustDesk' -ErrorAction SilentlyContinue
+    $sunshineServices = @(Get-Service -Name 'SunshineService', 'SunshineSvc' -ErrorAction SilentlyContinue)
+    $tailscalePath = Get-InstalledExecutable 'Tailscale' 'tailscale.exe' 'Tailscale'
+    $tailnet = Get-TailscaleStatus $tailscalePath
+
+    [pscustomobject]@{
+        schemaVersion = 1
+        rustDesk = [pscustomobject]@{
+            installed = [bool]$rustDeskPath
+            serviceRunning = $rustDeskService.Status -eq 'Running'
+        }
+        sunshine = [pscustomobject]@{
+            serviceRunning = 'Running' -in $sunshineServices.Status
+            localGameStreamResponds = Test-SunshineGameStreamEndpoint
+            tcpPort = 47989
+            strictPrivacyVerified = $false
+        }
+        tailnet = [pscustomobject]@{
+            state = $tailnet.State
+            ipv4 = if ($tailnet.State -eq 'Running' -and $tailnet.IPv4) { $tailnet.IPv4 } else { $null }
+        }
     }
 }
 
@@ -422,5 +450,9 @@ function Show-WindowsHost {
 }
 
 if ($MyInvocation.InvocationName -ne '.') {
-    Show-WindowsHost
+    if ($Diagnostics) {
+        Get-MatchDeskHostDiagnostics | ConvertTo-Json -Depth 4 -Compress
+    } else {
+        Show-WindowsHost
+    }
 }

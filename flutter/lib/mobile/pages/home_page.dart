@@ -171,7 +171,7 @@ class WebHomePage extends StatelessWidget {
         centerTitle: true,
         title: bind.isCustomClient()
             ? Text("${bind.mainGetAppNameSync()} (Preview)")
-            : const MatchDeskMark(label: 'MatchDesk (Preview)'),
+            : const MatchDeskMark(label: '$matchAllDeskName (Preview)'),
         actions: connectionPage.appBarActions,
       ),
       body: connectionPage,

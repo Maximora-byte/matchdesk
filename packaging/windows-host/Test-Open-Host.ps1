@@ -33,4 +33,36 @@ $script:status = 'Running'
 Assert-Equal (Enable-TailscaleUnattended 'tailscale.exe') 'Enabled' 'A connected owner should be able to enable unattended mode.'
 Assert-Equal ($script:requests -join '|') 'set --unattended=true|debug prefs' 'The user action must write only the unattended preference and read it back.'
 
+function Get-InstalledExecutable([string]$Product) {
+    if ($Product -in 'RustDesk', 'Tailscale') { return "$Product.exe" }
+}
+function Get-Service {
+    [CmdletBinding()]
+    param([string[]]$Name)
+    if ($Name -contains 'RustDesk') { return [pscustomobject]@{ Status = 'Running' } }
+    if ($Name -contains 'SunshineService') { return [pscustomobject]@{ Status = 'Stopped' } }
+}
+function Get-TailscaleStatus { [pscustomobject]@{ State = $script:status; IPv4 = '100.70.0.21' } }
+function Test-SunshineGameStreamEndpoint { $script:gameStreamResponds }
+
+$script:requests.Clear()
+$script:gameStreamResponds = $true
+$script:status = 'Running'
+$diag = Get-MatchDeskHostDiagnostics | ConvertTo-Json -Depth 4 | ConvertFrom-Json
+Assert-Equal $diag.schemaVersion 1 'Expected a versioned diagnostic payload.'
+Assert-Equal $diag.rustDesk.installed $true 'Expected RustDesk installation visibility.'
+Assert-Equal $diag.rustDesk.serviceRunning $true 'Expected the RustDesk service state.'
+Assert-Equal $diag.sunshine.serviceRunning $false 'The responding port is independent of the registered service state.'
+Assert-Equal $diag.sunshine.localGameStreamResponds $true 'Expected the local GameStream probe.'
+Assert-Equal $diag.sunshine.tcpPort 47989 'Expected the default GameStream port used by the probe.'
+Assert-Equal $diag.sunshine.strictPrivacyVerified $false 'Local endpoint readiness must not assert strict privacy.'
+Assert-Equal $diag.tailnet.ipv4 '100.70.0.21' 'Only a running Tailnet connection supplies an address.'
+
+$script:status = 'NeedsLogin'
+$script:gameStreamResponds = $false
+$diag = Get-MatchDeskHostDiagnostics
+Assert-Equal $diag.tailnet.ipv4 $null 'An unauthenticated Tailnet connection cannot advertise an address.'
+Assert-Equal $diag.sunshine.localGameStreamResponds $false 'A failing probe must remain visible to callers.'
+Assert-Equal $script:requests.Count 0 'Diagnostics must not change Tailnet preferences.'
+
 Write-Host 'Windows host unattended launcher checks passed.'

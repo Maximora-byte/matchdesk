@@ -25,6 +25,10 @@ class MatchDeskStreaming {
 
   static bool get usesExternalClient => copiesHostToClipboard || canPairHost;
 
+  static bool get supportsStreamProfileEditor =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.iOS || usesExternalClient);
+
   static Future<bool> isAvailable() async {
     if (kIsWeb) return false;
     if (usesExternalClient) return true;
@@ -44,9 +48,11 @@ class MatchDeskStreaming {
     MatchDeskStreamProfile profile = const MatchDeskStreamProfile(),
   }) async {
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+      final overrides = profile.embeddedArguments();
       return _embeddedChannel.invokeMethod<void>('open', {
         'host': host,
         if (useTailnet) 'useTailnet': true,
+        if (overrides.isNotEmpty) 'streamProfile': overrides,
       });
     }
     if (!usesExternalClient) {

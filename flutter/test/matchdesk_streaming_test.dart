@@ -101,4 +101,47 @@ void main() {
     expect(launch?.method, 'open');
     expect(launch?.arguments, {'host': '100.70.8.9', 'useTailnet': true});
   });
+
+  test('iOS sends only supported per-device stream overrides', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    final launches = <Object?>[];
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(embeddedChannel,
+        (call) async {
+      launches.add(call.arguments);
+      return null;
+    });
+
+    await MatchDeskStreaming.open(
+      host: '100.70.8.9',
+      useTailnet: true,
+      profile: const MatchDeskStreamProfile(
+        resolution: '3840x2160',
+        fps: 120,
+        bitrate: 40000,
+        codec: 'HEVC',
+        displayMode: 'windowed',
+      ),
+    );
+    await MatchDeskStreaming.open(
+      host: 'windows.local',
+      profile: const MatchDeskStreamProfile(
+        resolution: 'unsupported',
+        fps: 90,
+        bitrate: -1,
+      ),
+    );
+
+    expect(launches, [
+      {
+        'host': '100.70.8.9',
+        'useTailnet': true,
+        'streamProfile': {
+          'resolution': '3840x2160',
+          'fps': 120,
+          'bitrate': 40000,
+        },
+      },
+      {'host': 'windows.local'},
+    ]);
+  });
 }

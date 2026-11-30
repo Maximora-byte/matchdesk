@@ -8,6 +8,7 @@ on:
       - prototype/matchdesk
       - prototype/matchdesk-unattended
       - prototype/matchdesk-feature-parity
+      - prototype/match-all-desk
     paths:
       - 'packaging/windows-host/**'
       - '.github/workflows/windows-host-bundle.yml'
@@ -35,6 +36,7 @@ jobs:
           ./packaging/windows-host/Test-Install-Sunshine.ps1
           ./packaging/windows-host/Test-Open-Host.ps1
           ./packaging/windows-host/Test-StreamPrivacy.ps1
+          ./packaging/windows-host/Test-StrictSunshineCandidateFixtures.ps1
 
       - name: Build the setup bootstrapper
         run: |
@@ -152,6 +154,15 @@ jobs:
           }
           if ($attempt -eq 30) { throw 'Sunshine did not return a successful local GameStream /serverinfo response.' }
           Write-Host 'Sunshine returned GameStream /serverinfo status 200 on localhost after restarting the service.'
+
+          $hostStatus = & powershell.exe -NoProfile -NonInteractive -File (Join-Path $appDir 'Open-Host.ps1') -Diagnostics
+          if ($LASTEXITCODE -ne 0) { throw 'The installed launcher could not report host diagnostics.' }
+          $status = $hostStatus | ConvertFrom-Json
+          if ($status.schemaVersion -ne 1 -or !$status.rustDesk.installed -or !$status.rustDesk.serviceRunning -or
+              !$status.sunshine.serviceRunning -or !$status.sunshine.localGameStreamResponds -or
+              $status.sunshine.tcpPort -ne 47989 -or $status.sunshine.strictPrivacyVerified -ne $false) {
+            throw 'The installed launcher did not report the expected local-only host diagnostics.'
+          }
 
           $uninstallLog = Join-Path $artifactDir 'windows-host-uninstall.log'
           $uninstaller = Get-ChildItem -LiteralPath $appDir -Filter 'unins*.exe' -File | Select-Object -First 1

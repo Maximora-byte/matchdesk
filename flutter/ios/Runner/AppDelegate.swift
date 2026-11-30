@@ -50,6 +50,26 @@ import CoreData
     managedObjectContext = context
   }
 
+  private func embeddedStreamProfile(_ value: Any?) -> [String: NSNumber]? {
+    guard let profile = value as? [String: Any] else { return nil }
+    var overrides: [String: NSNumber] = [:]
+    let sizes = ["1280x720": (1280, 720), "1920x1080": (1920, 1080),
+                 "2560x1440": (2560, 1440), "3840x2160": (3840, 2160)]
+    if let resolution = profile["resolution"] as? String,
+       let (width, height) = sizes[resolution] {
+      overrides["width"] = NSNumber(value: width)
+      overrides["height"] = NSNumber(value: height)
+    }
+    if let fps = profile["fps"] as? Int, [30, 60, 120].contains(fps) {
+      overrides["fps"] = NSNumber(value: fps)
+    }
+    if let bitrate = profile["bitrate"] as? Int,
+       [5000, 10000, 20000, 40000, 80000].contains(bitrate) {
+      overrides["bitrate"] = NSNumber(value: bitrate)
+    }
+    return overrides.isEmpty ? nil : overrides
+  }
+
   private func registerMoonlightChannel(with controller: FlutterViewController) {
     let channel = FlutterMethodChannel(name: "rustdesk/moonlight", binaryMessenger: controller.binaryMessenger)
     channel.setMethodCallHandler { [weak self, weak controller] call, result in
@@ -121,7 +141,7 @@ import CoreData
         return
       }
       guard let self, let controller else {
-        result(FlutterError(code: "unavailable", message: "The MatchDesk window is not ready.", details: nil))
+        result(FlutterError(code: "unavailable", message: "The Match ALL Desk window is not ready.", details: nil))
         return
       }
       do {
@@ -130,15 +150,17 @@ import CoreData
         result(FlutterError(code: "storage_unavailable", message: error.localizedDescription, details: nil))
         return
       }
+      let streamProfile = self.embeddedStreamProfile(arguments["streamProfile"])
       if arguments["useTailnet"] as? Bool == true {
 #if MOONLIGHT_TAILNET
-        self.openTailnetMoonlight(from: controller, peer: host, result: result)
+        self.openTailnetMoonlight(from: controller, peer: host, streamProfile: streamProfile, result: result)
 #else
         result(FlutterError(code: "tailnet_unavailable", message: "This build does not include in-app Tailscale.", details: nil))
 #endif
         return
       }
-      if let error = MoonlightBridge.present(from: controller, address: address, completion: { result(nil) }) {
+      if let error = MoonlightBridge.present(from: controller, address: address, streamProfile: streamProfile,
+                                             completion: { result(nil) }) {
         result(FlutterError(code: "presentation_unavailable", message: error.localizedDescription, details: nil))
       }
     }
@@ -146,12 +168,13 @@ import CoreData
   }
 
 #if MOONLIGHT_TAILNET
-  private func openTailnetMoonlight(from controller: FlutterViewController, peer: String, result: @escaping FlutterResult) {
+  private func openTailnetMoonlight(from controller: FlutterViewController, peer: String,
+                                   streamProfile: [String: NSNumber]?, result: @escaping FlutterResult) {
     let tailnet = moonlightTailnet
     let sceneGeneration = tailnetSceneGeneration
     tailnet.open(peer: peer) { [weak self, weak controller] outcome in
       guard self?.tailnetSceneGeneration == sceneGeneration else {
-        result(FlutterError(code: "scene_disconnected", message: "Reopen MatchDesk before starting the stream.", details: nil))
+        result(FlutterError(code: "scene_disconnected", message: "Reopen Match ALL Desk before starting the stream.", details: nil))
         return
       }
       switch outcome {
@@ -160,7 +183,7 @@ import CoreData
       case .success(let address):
         guard let controller, UIApplication.shared.applicationState == .active else {
           tailnet.closeForwarding()
-          result(FlutterError(code: "window_unavailable", message: "Return to MatchDesk before opening game streaming.", details: nil))
+          result(FlutterError(code: "window_unavailable", message: "Return to Match ALL Desk before opening game streaming.", details: nil))
           return
         }
         let onExit = { [weak self] in
@@ -169,7 +192,7 @@ import CoreData
           }
         }
         if let error = MoonlightBridge.present(from: controller, address: address, loopbackOnly: true,
-                                                onExit: onExit, completion: { result(nil) }) {
+                                               streamProfile: streamProfile, onExit: onExit, completion: { result(nil) }) {
           tailnet.closeForwarding()
           result(FlutterError(code: "presentation_unavailable", message: error.localizedDescription, details: nil))
         }

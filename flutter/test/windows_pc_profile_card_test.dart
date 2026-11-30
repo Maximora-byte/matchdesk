@@ -12,6 +12,92 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final ios = TargetPlatformVariant.only(TargetPlatform.iOS);
 
+  testWidgets(
+      'legacy device joins the workspace and profile actions follow selection',
+      (tester) async {
+    const legacy = '{"peerId":"legacy","host":"gaming-pc.local",'
+        '"tailnetHost":"100.64.0.1","streamProfile":{"fps":60}}';
+    String? saved;
+    final opened = <String>[];
+    Future<void> mount(String profile) => tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+            body: WindowsPcProfileCard(
+              initialProfile: profile,
+              saveProfile: (profile) async => saved = profile,
+              connectDesktop: opened.add,
+              connectFiles: (id) => opened.add('file:$id'),
+              translate: (name) => name,
+            ),
+          ),
+        ));
+
+    await mount(legacy);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Add'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).first, 'legacy');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('ID already exists'), findsOneWidget);
+    expect(saved, isNull);
+    await tester.enterText(find.byType(TextFormField).first, 'office');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(saved!), {
+      'devices': [
+        jsonDecode(legacy),
+        {'peerId': 'office', 'host': ''}
+      ],
+      'selectedId': 'office',
+    });
+    await tester.tap(find.text('Open desktop'));
+    final game = tester.widget<FilledButton>(find.ancestor(
+        of: find.text('Game streaming'),
+        matching: find.byWidgetPredicate((widget) => widget is FilledButton)));
+    expect(game.onPressed, isNull);
+    await tester.tap(find.byKey(const Key('matchdesk-selected-device')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('legacy · gaming-pc.local').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Transfer file'));
+    expect(opened, ['office', 'file:legacy']);
+    expect(jsonDecode(saved!)['selectedId'], 'legacy');
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await mount(saved!);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open desktop'));
+    expect(opened.last, 'legacy');
+    for (var index = 0; index < 2; index++) {
+      await tester.tap(find.byTooltip('Remove'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, 'Remove'));
+      await tester.pumpAndSettle();
+    }
+    expect(jsonDecode(saved!), {'devices': []});
+    expect(find.text('Open desktop'), findsNothing);
+  }, variant: ios);
+
+  testWidgets('remote desktop stays available without the streaming engine',
+      (tester) async {
+    String? opened;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: WindowsPcProfileCard(
+          initialProfile: '{"peerId":"office","host":"gaming-pc.local"}',
+          saveProfile: (_) async {},
+          connectDesktop: (id) => opened = id,
+          translate: (name) => name,
+          streamingAvailable: false,
+        ),
+      ),
+    ));
+    await tester.tap(find.text('Open desktop'));
+    expect(opened, 'office');
+    expect(find.text('Game streaming'), findsNothing);
+    expect(find.text('Streaming settings'), findsNothing);
+  }, variant: ios);
+
   testWidgets('Android saves a per-device profile and explains manual handoff',
       (tester) async {
     String? saved;

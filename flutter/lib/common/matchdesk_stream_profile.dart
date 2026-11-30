@@ -16,6 +16,7 @@ class MatchDeskStreamProfile {
     '3840x2160',
   ];
   static const frameRates = [30, 60, 90, 120];
+  static const embeddedFrameRates = [30, 60, 120];
   static const bitrates = [5000, 10000, 20000, 40000, 80000];
   static const codecs = ['auto', 'H.264', 'HEVC'];
   static const displayModes = ['fullscreen', 'windowed', 'borderless'];
@@ -55,6 +56,13 @@ class MatchDeskStreamProfile {
       };
 
   bool get hasOverrides => toJson().isNotEmpty;
+
+  Map<String, Object> embeddedArguments() => {
+        if (_valid(resolution, resolutions) case final value?)
+          'resolution': value,
+        if (_valid(fps, embeddedFrameRates) case final value?) 'fps': value,
+        if (_valid(bitrate, bitrates) case final value?) 'bitrate': value,
+      };
 
   // Moonlight Qt 4.2.1 accepts these options on its stream subcommand.
   List<String> desktopArguments() => [

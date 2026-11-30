@@ -377,7 +377,9 @@ class _ConnectionPageState extends State<ConnectionPage>
     );
   }
 
-  void _showStreamingHost() {
+  void _showDeviceWorkspace() {
+    final saved =
+        bind.getLocalFlutterOption(k: WindowsPcProfileCard.profileOptionKey);
     showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -386,8 +388,10 @@ class _ConnectionPageState extends State<ConnectionPage>
         content: SizedBox(
           width: 420,
           child: WindowsPcProfileCard(
-            initialProfile: bind.getLocalFlutterOption(
-                k: WindowsPcProfileCard.profileOptionKey),
+            initialProfile: saved.isNotEmpty
+                ? saved
+                : bind.getLocalFlutterOption(
+                    k: WindowsPcProfileCard.legacyProfileOptionKey),
             saveProfile: (profile) => bind.setLocalFlutterOption(
                 k: WindowsPcProfileCard.profileOptionKey, v: profile),
             connectDesktop: (id) {
@@ -436,9 +440,9 @@ class _ConnectionPageState extends State<ConnectionPage>
               Align(
                 alignment: AlignmentDirectional.centerStart,
                 child: OutlinedButton.icon(
-                  onPressed: _showStreamingHost,
-                  icon: const Icon(Icons.sports_esports_outlined),
-                  label: Text(translate('Game streaming')),
+                  onPressed: _showDeviceWorkspace,
+                  icon: const Icon(Icons.devices_outlined),
+                  label: Text(translate('Remote Computer')),
                 ),
               ).marginOnly(bottom: 10),
             Row(

@@ -1078,7 +1078,7 @@ index 550ea60..872c4bc 100644
              if (completion) {
                  completion();
 diff --git a/Limelight/ViewControllers/MainFrameViewController.h b/Limelight/ViewControllers/MainFrameViewController.h
-index 5461ec9..bc92f46 100644
+index 5461ec9..d63cbce 100644
 --- a/Limelight/ViewControllers/MainFrameViewController.h
 +++ b/Limelight/ViewControllers/MainFrameViewController.h
 @@ -15,6 +15,8 @@
@@ -1090,18 +1090,19 @@ index 5461ec9..bc92f46 100644
  @interface MainFrameViewController : UICollectionViewController <DiscoveryCallback, PairCallback, HostCallback, AppCallback, AppAssetCallback, NSURLConnectionDelegate, SWRevealViewControllerDelegate>
  
  @property (weak, nonatomic) IBOutlet UIBarButtonItem *settingsButton;
-@@ -22,4 +24,9 @@
+@@ -22,4 +24,10 @@
  @property (weak, nonatomic) IBOutlet UIBarButtonItem *upButton;
  #endif
  
 +@property (nonatomic, copy) void (^embeddedExitHandler)(void);
 +@property (nonatomic, weak) StreamManager *embeddedLoopbackStream;
-+- (void)openEmbeddedHostWhenVisible:(NSString *)address loopbackOnly:(BOOL)loopbackOnly;
++- (void)openEmbeddedHostWhenVisible:(NSString *)address loopbackOnly:(BOOL)loopbackOnly
++                      streamProfile:(NSDictionary<NSString *, NSNumber *> *)streamProfile;
 +- (void)returnToRustDesk;
 +
  @end
 diff --git a/Limelight/ViewControllers/MainFrameViewController.m b/Limelight/ViewControllers/MainFrameViewController.m
-index 169bb13..fd93111 100644
+index 169bb13..3a704da 100644
 --- a/Limelight/ViewControllers/MainFrameViewController.m
 +++ b/Limelight/ViewControllers/MainFrameViewController.m
 @@ -10,6 +10,7 @@
@@ -1112,11 +1113,13 @@ index 169bb13..fd93111 100644
  #import "Connection.h"
  #import "StreamManager.h"
  #import "Utils.h"
-@@ -53,16 +54,142 @@
+@@ -53,16 +54,147 @@
      NSArray* _sortedAppList;
      NSCache* _boxArtCache;
      bool _background;
 +    NSString *_embeddedAddress;
++    NSString *_embeddedProfileHostUUID;
++    NSDictionary<NSString *, NSNumber *> *_embeddedStreamProfile;
 +    TemporaryHost *_embeddedLoopbackHost;
 +    BOOL _leavingEmbedded;
  #if TARGET_OS_TV
@@ -1125,8 +1128,10 @@ index 169bb13..fd93111 100644
  }
  static NSMutableSet* hostList;
  
-+- (void)openEmbeddedHostWhenVisible:(NSString *)address loopbackOnly:(BOOL)loopbackOnly {
++- (void)openEmbeddedHostWhenVisible:(NSString *)address loopbackOnly:(BOOL)loopbackOnly
++                      streamProfile:(NSDictionary<NSString *, NSNumber *> *)streamProfile {
 +    _embeddedAddress = [address copy];
++    _embeddedStreamProfile = [streamProfile copy];
 +    if (loopbackOnly) {
 +        _embeddedLoopbackHost = [[TemporaryHost alloc] init];
 +        _embeddedLoopbackHost.loopbackOnly = YES;
@@ -1138,7 +1143,7 @@ index 169bb13..fd93111 100644
 +    if (loopbackOnly) {
 +        hostScrollView.hidden = YES;
 +    }
-+    UIBarButtonItem *back = [[UIBarButtonItem alloc] initWithTitle:@"Back to MatchDesk"
++    UIBarButtonItem *back = [[UIBarButtonItem alloc] initWithTitle:@"Back to Match ALL Desk"
 +        style:UIBarButtonItemStylePlain target:self action:@selector(returnToRustDesk)];
 +    self.navigationItem.leftBarButtonItems = @[_settingsButton, back];
 +}
@@ -1219,6 +1224,7 @@ index 169bb13..fd93111 100644
 +                controller->hostScrollView.userInteractionEnabled = YES;
 +                controller.collectionView.userInteractionEnabled = YES;
 +                if (host != nil && host.state == StateOnline) {
++                    controller->_embeddedProfileHostUUID = [host.uuid copy];
 +                    if (!host.loopbackOnly) {
 +                        @synchronized(hostList) {
 +                            [hostList addObject:host];
@@ -1255,7 +1261,7 @@ index 169bb13..fd93111 100644
          self->_pairAlert = [UIAlertController alertControllerWithTitle:@"Pairing"
                                                                 message:[NSString stringWithFormat:@"Enter the following PIN on the host machine: %@\n\nIf your host PC is running Sunshine, navigate to the Sunshine web UI to enter the PIN.", PIN]
                                                          preferredStyle:UIAlertControllerStyleAlert];
-@@ -94,7 +221,7 @@ static NSMutableSet* hostList;
+@@ -94,7 +226,7 @@ static NSMutableSet* hostList;
  
  - (void)pairFailed:(NSString *)message {
      dispatch_async(dispatch_get_main_queue(), ^{
@@ -1264,7 +1270,7 @@ index 169bb13..fd93111 100644
              [self->_pairAlert dismissViewControllerAnimated:YES completion:^{
                  [self displayPairingFailureDialog:message];
              }];
-@@ -105,8 +232,16 @@ static NSMutableSet* hostList;
+@@ -105,8 +237,16 @@ static NSMutableSet* hostList;
  
  - (void)pairSuccessful:(NSData*)serverCert {
      dispatch_async(dispatch_get_main_queue(), ^{
@@ -1281,7 +1287,7 @@ index 169bb13..fd93111 100644
          
          [self->_pairAlert dismissViewControllerAnimated:YES completion:nil];
          self->_pairAlert = nil;
-@@ -124,7 +259,9 @@ static NSMutableSet* hostList;
+@@ -124,7 +264,9 @@ static NSMutableSet* hostList;
  
  - (void)enableUpButton {
  #if !TARGET_OS_TV
@@ -1292,7 +1298,7 @@ index 169bb13..fd93111 100644
  #endif
  }
  
-@@ -132,6 +269,9 @@ static NSMutableSet* hostList;
+@@ -132,6 +274,9 @@ static NSMutableSet* hostList;
      if (_selectedHost != nil) {
          self.title = _selectedHost.name;
      }
@@ -1302,7 +1308,7 @@ index 169bb13..fd93111 100644
      else if ([hostList count] == 0) {
          self.title = @"Searching for PCs on your network...";
      }
-@@ -146,7 +286,7 @@ static NSMutableSet* hostList;
+@@ -146,7 +291,7 @@ static NSMutableSet* hostList;
      // Capture the host here because it can change once we
      // leave the main thread
      TemporaryHost* host = _selectedHost;
@@ -1311,7 +1317,7 @@ index 169bb13..fd93111 100644
          [self hideLoadingFrame: nil];
          return;
      }
-@@ -169,6 +309,9 @@ static NSMutableSet* hostList;
+@@ -169,6 +314,9 @@ static NSMutableSet* hostList;
          [self->_discMan pauseDiscoveryForHost:host];
          
          AppListResponse* appListResp = [ConnectionHelper getAppListForHost:host];
@@ -1321,7 +1327,7 @@ index 169bb13..fd93111 100644
          
          [self->_discMan resumeDiscoveryForHost:host];
  
-@@ -326,11 +469,14 @@ static NSMutableSet* hostList;
+@@ -326,11 +474,14 @@ static NSMutableSet* hostList;
  }
  
  - (void) hostClicked:(TemporaryHost *)host view:(UIView *)view {
@@ -1337,7 +1343,7 @@ index 169bb13..fd93111 100644
          [self hostLongClicked:host view:view];
          return;
      }
-@@ -436,7 +582,7 @@ static NSMutableSet* hostList;
+@@ -436,7 +587,7 @@ static NSMutableSet* hostList;
  }
  
  - (UIViewController*) activeViewController {
@@ -1346,7 +1352,7 @@ index 169bb13..fd93111 100644
  
      while (topController.presentedViewController) {
          topController = topController.presentedViewController;
-@@ -446,6 +592,9 @@ static NSMutableSet* hostList;
+@@ -446,6 +597,9 @@ static NSMutableSet* hostList;
  }
  
  - (void)hostLongClicked:(TemporaryHost *)host view:(UIView *)view {
@@ -1356,7 +1362,7 @@ index 169bb13..fd93111 100644
      Log(LOG_D, @"Long clicked host: %@", host.name);
      NSString* message;
      
-@@ -560,6 +709,9 @@ static NSMutableSet* hostList;
+@@ -560,6 +714,9 @@ static NSMutableSet* hostList;
  }
  
  - (void) addHostClicked {
@@ -1366,7 +1372,7 @@ index 169bb13..fd93111 100644
      Log(LOG_D, @"Clicked add host");
      UIAlertController* alertController = [UIAlertController alertControllerWithTitle:@"Add Host Manually" message:@"If Moonlight doesn't find your local gaming PC automatically,\nenter the IP address of your PC" preferredStyle:UIAlertControllerStyleAlert];
      [alertController addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
-@@ -603,11 +755,18 @@ static NSMutableSet* hostList;
+@@ -603,16 +760,25 @@ static NSMutableSet* hostList;
  
  - (void) prepareToStreamApp:(TemporaryApp *)app {
      _streamConfig = [[StreamConfiguration alloc] init];
@@ -1386,7 +1392,35 @@ index 169bb13..fd93111 100644
      
      DataManager* dataMan = [[DataManager alloc] init];
      TemporarySettings* streamSettings = [dataMan getSettings];
-@@ -703,6 +862,9 @@ static NSMutableSet* hostList;
+     
+-    _streamConfig.frameRate = [streamSettings.framerate intValue];
++    NSDictionary<NSString *, NSNumber *> *profile = [_embeddedProfileHostUUID isEqualToString:app.host.uuid]
++        ? _embeddedStreamProfile : nil;
++    _streamConfig.frameRate = [(profile[@"fps"] ?: streamSettings.framerate) intValue];
+     if (@available(iOS 10.3, *)) {
+         // Don't stream more FPS than the display can show
+         if (_streamConfig.frameRate > [UIScreen mainScreen].maximumFramesPerSecond) {
+@@ -621,8 +787,8 @@ static NSMutableSet* hostList;
+         }
+     }
+     
+-    _streamConfig.height = [streamSettings.height intValue];
+-    _streamConfig.width = [streamSettings.width intValue];
++    _streamConfig.height = [(profile[@"height"] ?: streamSettings.height) intValue];
++    _streamConfig.width = [(profile[@"width"] ?: streamSettings.width) intValue];
+ #if TARGET_OS_TV
+     // Don't allow streaming 4K on the Apple TV HD
+     struct utsname systemInfo;
+@@ -634,7 +800,7 @@ static NSMutableSet* hostList;
+     }
+ #endif
+     
+-    _streamConfig.bitRate = [streamSettings.bitrate intValue];
++    _streamConfig.bitRate = [(profile[@"bitrate"] ?: streamSettings.bitrate) intValue];
+     _streamConfig.optimizeGameSettings = streamSettings.optimizeGames;
+     _streamConfig.playAudioOnPC = streamSettings.playAudioOnPC;
+     _streamConfig.useFramePacing = streamSettings.useFramePacing;
+@@ -703,6 +869,9 @@ static NSMutableSet* hostList;
  }
  
  - (void)appLongClicked:(TemporaryApp *)app view:(UIView *)view {
@@ -1396,7 +1430,7 @@ index 169bb13..fd93111 100644
      Log(LOG_D, @"Long clicked app: %@", app.name);
      
      [_appManager stopRetrieving];
-@@ -839,6 +1001,9 @@ static NSMutableSet* hostList;
+@@ -839,6 +1008,9 @@ static NSMutableSet* hostList;
  }
  
  - (void) appClicked:(TemporaryApp *)app view:(UIView *)view {
@@ -1406,7 +1440,7 @@ index 169bb13..fd93111 100644
      Log(LOG_D, @"Clicked app: %@", app.name);
      
      [_appManager stopRetrieving];
-@@ -895,7 +1060,7 @@ static NSMutableSet* hostList;
+@@ -895,7 +1067,7 @@ static NSMutableSet* hostList;
  }
  
  - (void) showLoadingFrame:(void (^)(void))completion {
@@ -1415,7 +1449,7 @@ index 169bb13..fd93111 100644
  }
  
  - (void) hideLoadingFrame:(void (^)(void))completion {
-@@ -927,7 +1092,7 @@ static NSMutableSet* hostList;
+@@ -927,7 +1099,7 @@ static NSMutableSet* hostList;
      // Set the side bar button action. When it's tapped, it'll show the sidebar.
      [_settingsButton setTarget:self.revealViewController];
      [_settingsButton setAction:@selector(revealToggle:)];
@@ -1424,7 +1458,7 @@ index 169bb13..fd93111 100644
      // Set the host name button action. When it's tapped, it'll show the host selection view.
      [_upButton setTarget:self];
      [_upButton setAction:@selector(showHostSelectionView)];
-@@ -994,16 +1159,13 @@ static NSMutableSet* hostList;
+@@ -994,16 +1166,13 @@ static NSMutableSet* hostList;
      [self.collectionView addGestureRecognizer:cellLongPress];
  #endif
      
@@ -1447,7 +1481,7 @@ index 169bb13..fd93111 100644
  }
  
  #if TARGET_OS_TV
-@@ -1030,47 +1192,26 @@ static NSMutableSet* hostList;
+@@ -1030,47 +1199,26 @@ static NSMutableSet* hostList;
  
  -(void)beginForegroundRefresh
  {
@@ -1510,7 +1544,7 @@ index 169bb13..fd93111 100644
          }
      }
  }
-@@ -1080,9 +1221,6 @@ static NSMutableSet* hostList;
+@@ -1080,9 +1228,6 @@ static NSMutableSet* hostList;
      _background = NO;
      
      [self beginForegroundRefresh];
@@ -1520,7 +1554,7 @@ index 169bb13..fd93111 100644
  }
  
  -(void)handleEnterBackground
-@@ -1107,18 +1245,32 @@ static NSMutableSet* hostList;
+@@ -1107,18 +1252,32 @@ static NSMutableSet* hostList;
      [self.navigationController.navigationBar setShadowImage:fakeImage];
      [self.navigationController.navigationBar setBackgroundImage:fakeImage forBarPosition:UIBarPositionAny barMetrics:UIBarMetricsDefault];
      
@@ -1559,7 +1593,7 @@ index 169bb13..fd93111 100644
  }
  
  - (void)viewWillAppear:(BOOL)animated
-@@ -1159,7 +1311,11 @@ static NSMutableSet* hostList;
+@@ -1159,7 +1318,11 @@ static NSMutableSet* hostList;
      DataManager* dataMan = [[DataManager alloc] init];
      NSArray* hosts = [dataMan getHosts];
      @synchronized(hostList) {
@@ -1572,7 +1606,7 @@ index 169bb13..fd93111 100644
          
          // Initialize the non-persistent host state
          for (TemporaryHost* host in hostList) {
-@@ -1184,6 +1340,9 @@ static NSMutableSet* hostList;
+@@ -1184,6 +1347,9 @@ static NSMutableSet* hostList;
      // before our main thread dispatch happens.
      NSArray* hostsCopy = [NSArray arrayWithArray:hosts];
      dispatch_async(dispatch_get_main_queue(), ^{
@@ -1582,7 +1616,7 @@ index 169bb13..fd93111 100644
          Log(LOG_D, @"New host list:");
          for (TemporaryHost* host in hostsCopy) {
              Log(LOG_D, @"Host: \n{\n\t name:%@ \n\t address:%@ \n\t localAddress:%@ \n\t externalAddress:%@ \n\t ipv6Address:%@ \n\t uuid:%@ \n\t mac:%@ \n\t pairState:%d \n\t online:%d \n\t activeAddress:%@ \n}", host.name, host.address, host.localAddress, host.externalAddress, host.ipv6Address, host.uuid, host.mac, host.pairState, host.state, host.activeAddress);
-@@ -1198,6 +1357,9 @@ static NSMutableSet* hostList;
+@@ -1198,6 +1364,9 @@ static NSMutableSet* hostList;
  
  - (void)updateHostShortcuts {
  #if !TARGET_OS_TV
@@ -1605,7 +1639,7 @@ index 1a79162..81586c2 100644
  @interface SettingsViewController : UIViewController
  @property (strong, nonatomic) IBOutlet UILabel *bitrateLabel;
 diff --git a/Limelight/ViewControllers/StreamFrameViewController.m b/Limelight/ViewControllers/StreamFrameViewController.m
-index a4c8f34..c898499 100644
+index a4c8f34..a43a61c 100644
 --- a/Limelight/ViewControllers/StreamFrameViewController.m
 +++ b/Limelight/ViewControllers/StreamFrameViewController.m
 @@ -12,6 +12,7 @@
@@ -1833,7 +1867,7 @@ index a4c8f34..c898499 100644
 +#if !TARGET_OS_TV
 +- (void)installMatchDeskStreamToolbar {
 +    UIButton *back = [UIButton buttonWithType:UIButtonTypeSystem];
-+    [back setTitle:@"Back to MatchDesk" forState:UIControlStateNormal];
++    [back setTitle:@"Back to Match ALL Desk" forState:UIControlStateNormal];
 +    [back addTarget:self action:@selector(returnToRustDesk) forControlEvents:UIControlEventTouchUpInside];
 +
 +    _matchDeskStreamMenu = [UIButton buttonWithType:UIButtonTypeSystem];

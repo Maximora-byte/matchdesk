@@ -6,6 +6,7 @@ on:
     branches:
       - prototype/matchdesk
       - prototype/matchdesk-feature-parity
+      - prototype/match-all-desk
     paths:
       - 'flutter/lib/**'
       - 'flutter/test/**'

@@ -16,6 +16,27 @@ MatchDesk Host 会显示 RustDesk 服务和 Tailscale 无人值守状态。已�
 
 卸载会移除主机入口及该安装包管理的 Sunshine 服务和规则。RustDesk、Tailscale 及已保存的配置会保留。
 
+## 统一客户端的本机诊断
+
+在 Windows 主机以普通权限执行，可取回版本化 JSON，供统一客户端或安装验收工具读取。
+
+```powershell
+$hostTools = Join-Path $env:ProgramFiles 'RustDesk Windows Host'
+& (Join-Path $hostTools 'Open-Host.ps1') -Diagnostics
+```
+
+诊断分别记录 RustDesk 的安装和服务状态、Sunshine 的服务状态和本机默认 GameStream 端口的响应，以及 Tailscale 状态和已连接时的 Tailnet IPv4。即使本机 GameStream 有响应，仍要从实际客户端验收配对、连接路径、画面、音频和输入。对外分享诊断时，Tailnet IPv4 属于组网信息。
+
+## 严格 Sunshine 候选预检
+
+默认安装继续使用官方 Sunshine。准备独立实验构建时，可以用以下工具核对候选文件字节与可信构建记录中的 SHA-256 是否一致，确认它是 x64 Windows PE 可执行文件。
+
+```powershell
+& (Join-Path $hostTools 'Test-StrictSunshineCandidate.ps1') -BinaryPath $candidateExe -ExpectedSha256 $trustedBuildHash
+```
+
+预检结果只代表文件身份和架构。严格防窥发布还需要在匹配的虚拟显示器上验证实体屏隐藏、客户端出画面、拓扑变化时停止发送与恢复；安装资格和严格防窥验证状态在预检输出中均为未通过。 [严格 Sunshine 实验说明](../packaging/sunshine-strict/README.md)
+
 ## 构建和验证
 
 在 Windows 上准备 Inno Setup 6.4.3 后运行 `packaging/windows-host/Build-WindowsHost.ps1 -IsccPath <ISCC.exe>`。输出在 `dist/windows-host`。GitHub Actions 在一次性 Windows runner 上验证安装、自动启动、重复安装和卸载。真实 Tailnet 入网、PIN 配对及硬件串流需要用实际设备验收。

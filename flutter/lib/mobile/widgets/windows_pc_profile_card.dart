@@ -39,34 +39,28 @@ class _WindowsPcProfile {
   final bool useTailnet;
   final MatchDeskStreamProfile streamProfile;
 
-  static _WindowsPcProfile? fromJson(String value) {
-    if (value.isEmpty) return null;
-    try {
-      final json = jsonDecode(value);
-      if (json is Map<String, dynamic> &&
-          json['peerId'] is String &&
-          json['host'] is String) {
-        return _WindowsPcProfile(
-          json['peerId'],
-          json['host'],
-          tailnetHost: json['tailnetHost'] is String ? json['tailnetHost'] : '',
-          useTailnet: json['useTailnet'] == true,
-          streamProfile: MatchDeskStreamProfile.fromJson(json['streamProfile']),
-        );
-      }
-    } on FormatException {
+  static _WindowsPcProfile? fromJson(Object? json) {
+    if (json is! Map<String, dynamic> ||
+        json['peerId'] is! String ||
+        json['host'] is! String) {
       return null;
     }
-    return null;
+    return _WindowsPcProfile(
+      json['peerId'],
+      json['host'],
+      tailnetHost: json['tailnetHost'] is String ? json['tailnetHost'] : '',
+      useTailnet: json['useTailnet'] == true,
+      streamProfile: MatchDeskStreamProfile.fromJson(json['streamProfile']),
+    );
   }
 
-  String encode() => jsonEncode({
+  Map<String, Object> toJson() => {
         'peerId': peerId,
         'host': host,
         if (tailnetHost.isNotEmpty) 'tailnetHost': tailnetHost,
         if (useTailnet) 'useTailnet': true,
         if (streamProfile.hasOverrides) 'streamProfile': streamProfile.toJson(),
-      });
+      };
 }
 
 class WindowsPcProfileCard extends StatefulWidget {
@@ -78,6 +72,7 @@ class WindowsPcProfileCard extends StatefulWidget {
     this.connectFiles,
     this.connectTerminal,
     this.buildWakeAction,
+    this.streamingAvailable = true,
     required this.translate,
   });
 
@@ -89,8 +84,10 @@ class WindowsPcProfileCard extends StatefulWidget {
   final Widget Function(String peerId, bool useEmbeddedTailnet)?
       buildWakeAction;
   final String Function(String) translate;
+  final bool streamingAvailable;
 
-  static const profileOptionKey = 'ipad-windows-pc-profile';
+  static const profileOptionKey = 'matchdesk-device-workspace';
+  static const legacyProfileOptionKey = 'ipad-windows-pc-profile';
 
   static Future<bool> isAvailable() => MatchDeskStreaming.isAvailable();
 
@@ -99,8 +96,9 @@ class WindowsPcProfileCard extends StatefulWidget {
 }
 
 class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
-  late _WindowsPcProfile? _profile =
-      _WindowsPcProfile.fromJson(widget.initialProfile);
+  final _devices = <String, _WindowsPcProfile>{};
+  String? _selectedId;
+  _WindowsPcProfile? get _profile => _devices[_selectedId];
   bool _busy = false;
   String? _actionError;
   bool? _tailnetAvailable;
@@ -111,7 +109,100 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
   @override
   void initState() {
     super.initState();
-    if (!MatchDeskStreaming.usesExternalClient) _checkTailnetAvailability();
+    _loadDevices();
+    if (widget.streamingAvailable && !MatchDeskStreaming.usesExternalClient) {
+      _checkTailnetAvailability();
+    }
+  }
+
+  void _loadDevices() {
+    if (widget.initialProfile.isEmpty) return;
+    try {
+      final json = jsonDecode(widget.initialProfile);
+      if (json is Map<String, dynamic> && json['devices'] is List<dynamic>) {
+        for (final entry in json['devices']) {
+          final device = _WindowsPcProfile.fromJson(entry);
+          if (device != null) _devices.putIfAbsent(device.peerId, () => device);
+        }
+        if (_devices.containsKey(json['selectedId'])) {
+          _selectedId = json['selectedId'] as String;
+        }
+      } else if (_WindowsPcProfile.fromJson(json) case final device?) {
+        _devices[device.peerId] = device;
+      }
+    } on FormatException {
+      return;
+    }
+    if (_selectedId == null && _devices.isNotEmpty) {
+      _selectedId = _devices.keys.first;
+    }
+  }
+
+  Future<void> _saveDevices(
+      Map<String, _WindowsPcProfile> devices, String? selectedId) async {
+    setState(() {
+      _actionError = null;
+      _busy = true;
+    });
+    try {
+      // Keep single-device snapshots readable by the legacy card. Persist an
+      // explicit empty workspace so removing the last device survives reload.
+      final payload = devices.length == 1
+          ? devices.values.single.toJson()
+          : {
+              'devices':
+                  devices.values.map((device) => device.toJson()).toList(),
+              if (selectedId != null) 'selectedId': selectedId,
+            };
+      await widget.saveProfile(jsonEncode(payload));
+      if (!mounted) return;
+      setState(() {
+        _devices
+          ..clear()
+          ..addAll(devices);
+        _selectedId = selectedId;
+      });
+    } catch (_) {
+      _showError(
+          widget.translate('Could not save the remote computer. Try again.'));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _selectDevice(String id) async {
+    if (id == _selectedId) return;
+    await _saveDevices(Map.of(_devices), id);
+    if (mounted && _profile?.useTailnet == true && _tailnetAvailable == true) {
+      await _updateTailnet();
+    }
+  }
+
+  Future<void> _removeDevice(_WindowsPcProfile device) async {
+    final tr = widget.translate;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(tr('Remove')),
+        content: Text(formatID(device.peerId)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(tr('Cancel')),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(tr('Remove')),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    final updated = Map.of(_devices)..remove(device.peerId);
+    await _saveDevices(updated, updated.isEmpty ? null : updated.keys.first);
+    if (mounted && _profile?.useTailnet == true && _tailnetAvailable == true) {
+      await _updateTailnet();
+    }
   }
 
   Future<void> _checkTailnetAvailability() async {
@@ -167,6 +258,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
       minimumSize: const Size(0, 48),
     );
     final useTailnet = profile?.useTailnet == true;
+    final streamHost = useTailnet ? profile?.tailnetHost : profile?.host;
     final useEmbeddedTailnet =
         useTailnet && !MatchDeskStreaming.usesExternalClient;
     final tailnetCanOpen = _tailnetAvailable == true &&
@@ -220,7 +312,19 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
                   IconButton(
                     tooltip: tr('Edit'),
                     icon: const Icon(Icons.edit_outlined),
-                    onPressed: _busy ? null : _editProfile,
+                    onPressed: _busy ? null : () => _editProfile(profile),
+                  ),
+                if (profile != null)
+                  IconButton(
+                    tooltip: tr('Add'),
+                    icon: const Icon(Icons.add),
+                    onPressed: _busy ? null : () => _editProfile(),
+                  ),
+                if (profile != null)
+                  IconButton(
+                    tooltip: tr('Remove'),
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: _busy ? null : () => _removeDevice(profile),
                   ),
               ],
             ),
@@ -228,11 +332,35 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
               const SizedBox(height: 16),
               FilledButton.icon(
                 style: primaryButtonStyle,
-                onPressed: _busy ? null : _editProfile,
+                onPressed: _busy ? null : () => _editProfile(),
                 icon: const Icon(Icons.add),
                 label: Text(tr('Add')),
               ),
             ] else ...[
+              if (_devices.length > 1)
+                DropdownButton<String>(
+                  key: const Key('matchdesk-selected-device'),
+                  value: profile.peerId,
+                  isExpanded: true,
+                  items: [
+                    for (final device in _devices.values)
+                      DropdownMenuItem(
+                        key: ValueKey('matchdesk-device-${device.peerId}'),
+                        value: device.peerId,
+                        child: Text(
+                          device.host.isEmpty
+                              ? formatID(device.peerId)
+                              : '${formatID(device.peerId)} · ${device.host}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: _busy
+                      ? null
+                      : (id) {
+                          if (id != null) _selectDevice(id);
+                        },
+                ),
               const SizedBox(height: 12),
               DecoratedBox(
                 decoration: BoxDecoration(
@@ -249,13 +377,13 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
                       if (useTailnet)
                         _endpoint(
                             tr('Tailscale IPv4 address'), profile.tailnetHost)
-                      else
+                      else if (profile.host.isNotEmpty)
                         _endpoint(tr('Sunshine address'), profile.host),
                     ],
                   ),
                 ),
               ),
-              if (useEmbeddedTailnet) ...[
+              if (widget.streamingAvailable && useEmbeddedTailnet) ...[
                 const SizedBox(height: 10),
                 ..._tailnetControls(),
               ],
@@ -271,9 +399,12 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
                   icon: const Icon(Icons.desktop_windows_outlined),
                   label: Text(tr('Open desktop'), textAlign: TextAlign.center),
                 );
+                if (!widget.streamingAvailable) return desktop;
                 final gaming = FilledButton.icon(
                   style: primaryButtonStyle,
-                  onPressed: _busy || (useEmbeddedTailnet && !tailnetCanOpen)
+                  onPressed: _busy ||
+                          streamHost?.isNotEmpty != true ||
+                          (useEmbeddedTailnet && !tailnetCanOpen)
                       ? null
                       : () => _openGame(profile),
                   icon: const Icon(Icons.sports_esports_outlined),
@@ -314,7 +445,8 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
                       ),
                   ],
                 ),
-              if (MatchDeskStreaming.usesExternalClient)
+              if (widget.streamingAvailable &&
+                  MatchDeskStreaming.supportsStreamProfileEditor)
                 Wrap(
                   spacing: 8,
                   children: [
@@ -323,7 +455,8 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
                       icon: const Icon(Icons.tune_outlined),
                       label: Text(tr('Streaming settings')),
                     ),
-                    if (MatchDeskStreaming.canPairHost)
+                    if (MatchDeskStreaming.canPairHost &&
+                        streamHost?.isNotEmpty == true)
                       TextButton.icon(
                         onPressed: _busy ? null : () => _pairGame(profile),
                         icon: const Icon(Icons.link),
@@ -331,7 +464,9 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
                       ),
                   ],
                 ),
-              if (MatchDeskStreaming.copiesHostToClipboard)
+              if (widget.streamingAvailable &&
+                  MatchDeskStreaming.copiesHostToClipboard &&
+                  streamHost?.isNotEmpty == true)
                 Padding(
                   padding: const EdgeInsets.only(top: 10),
                   child: Text(
@@ -416,15 +551,15 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
     ];
   }
 
-  Future<void> _editProfile() async {
+  Future<void> _editProfile([_WindowsPcProfile? current]) async {
     if (_actionError != null) setState(() => _actionError = null);
     final tr = widget.translate;
     final formKey = GlobalKey<FormState>();
-    var peerId = _profile?.peerId ?? '';
-    var host = _profile?.host ?? '';
-    var tailnetHost = _profile?.tailnetHost ?? '';
+    var peerId = current?.peerId ?? '';
+    var host = current?.host ?? '';
+    var tailnetHost = current?.tailnetHost ?? '';
     var tailnetDraft = tailnetHost;
-    var useTailnet = _profile?.useTailnet ?? false;
+    var useTailnet = current?.useTailnet ?? false;
     final showTailnetSwitch = _tailnetAvailable == true || useTailnet;
     final profile = await showDialog<_WindowsPcProfile>(
       context: context,
@@ -438,8 +573,8 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
             host,
             tailnetHost: tailnetHost,
             useTailnet: useTailnet,
-            streamProfile: peerId == _profile?.peerId
-                ? _profile?.streamProfile ?? const MatchDeskStreamProfile()
+            streamProfile: peerId == current?.peerId
+                ? current?.streamProfile ?? const MatchDeskStreamProfile()
                 : const MatchDeskStreamProfile(),
           ));
         }
@@ -460,10 +595,15 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
                     autocorrect: false,
                     enableSuggestions: false,
                     textInputAction: TextInputAction.next,
-                    validator: (value) =>
-                        _peerIdPattern.hasMatch(trimID(value ?? ''))
-                            ? null
-                            : tr('Enter the RustDesk ID.'),
+                    validator: (value) {
+                      final id = trimID(value ?? '');
+                      if (!_peerIdPattern.hasMatch(id)) {
+                        return tr('Enter the RustDesk ID.');
+                      }
+                      return id != current?.peerId && _devices.containsKey(id)
+                          ? tr('ID already exists')
+                          : null;
+                    },
                     onSaved: (value) => peerId = trimID(value ?? ''),
                   ),
                   const SizedBox(height: 8),
@@ -483,7 +623,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
                         : TextInputAction.done,
                     validator: (value) {
                       final address = value?.trim() ?? '';
-                      if (useTailnet && address.isEmpty) return null;
+                      if (address.isEmpty) return null;
                       return address.length <= 255 &&
                               _sunshineAddressPattern.hasMatch(address)
                           ? null
@@ -534,15 +674,12 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
       },
     );
     if (!mounted || profile == null) return;
-    setState(() => _busy = true);
-    try {
-      await widget.saveProfile(profile.encode());
-      if (mounted) setState(() => _profile = profile);
-    } catch (_) {
-      _showError(tr('Could not save the remote computer. Try again.'));
-    } finally {
-      if (mounted) setState(() => _busy = false);
+    final updated = Map.of(_devices);
+    if (current != null && current.peerId != profile.peerId) {
+      updated.remove(current.peerId);
     }
+    updated[profile.peerId] = profile;
+    await _saveDevices(updated, profile.peerId);
     if (mounted && _profile?.useTailnet == true && _tailnetAvailable == true) {
       await _updateTailnet();
     }
@@ -554,6 +691,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
       builder: (context) => MatchDeskStreamProfileDialog(
         profile: profile.streamProfile,
         androidHandoff: MatchDeskStreaming.copiesHostToClipboard,
+        embedded: !MatchDeskStreaming.usesExternalClient,
         translate: widget.translate,
       ),
     );
@@ -562,19 +700,8 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
         tailnetHost: profile.tailnetHost,
         useTailnet: profile.useTailnet,
         streamProfile: settings);
-    setState(() {
-      _actionError = null;
-      _busy = true;
-    });
-    try {
-      await widget.saveProfile(updated.encode());
-      if (mounted) setState(() => _profile = updated);
-    } catch (_) {
-      _showError(
-          widget.translate('Could not save the remote computer. Try again.'));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+    await _saveDevices(
+        Map.of(_devices)..[profile.peerId] = updated, profile.peerId);
   }
 
   Future<void> _openGame(_WindowsPcProfile profile) async {

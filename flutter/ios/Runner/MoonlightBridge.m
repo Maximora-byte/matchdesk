@@ -78,11 +78,13 @@
     return port == nil ? labels : [NSString stringWithFormat:@"%@:%@", labels, port];
 }
 
-+ (NSError *)presentFrom:(UIViewController *)presenter address:(NSString *)address completion:(void (^)(void))completion {
-    return [self presentFrom:presenter address:address loopbackOnly:NO onExit:nil completion:completion];
++ (NSError *)presentFrom:(UIViewController *)presenter address:(NSString *)address
+           streamProfile:(NSDictionary<NSString *, NSNumber *> *)streamProfile completion:(void (^)(void))completion {
+    return [self presentFrom:presenter address:address loopbackOnly:NO streamProfile:streamProfile onExit:nil completion:completion];
 }
 
 + (NSError *)presentFrom:(UIViewController *)presenter address:(NSString *)address loopbackOnly:(BOOL)loopbackOnly
+           streamProfile:(NSDictionary<NSString *, NSNumber *> *)streamProfile
                   onExit:(void (^)(void))onExit completion:(void (^)(void))completion {
     if (loopbackOnly && ![address isEqualToString:@"127.0.0.1:47989"] && ![address isEqualToString:@"127.0.0.1"]) {
         return [self errorWithMessage:@"The Tailnet forwarder did not provide the expected loopback endpoint."];
@@ -135,7 +137,7 @@
             [currentPresenter dismissViewControllerAnimated:YES completion:finishExit];
         }
     };
-    [hostPicker openEmbeddedHostWhenVisible:address loopbackOnly:loopbackOnly];
+    [hostPicker openEmbeddedHostWhenVisible:address loopbackOnly:loopbackOnly streamProfile:streamProfile];
     reveal.modalPresentationStyle = UIModalPresentationFullScreen;
     [presenter presentViewController:reveal animated:YES completion:completion];
     return nil;

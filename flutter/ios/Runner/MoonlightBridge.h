@@ -8,14 +8,16 @@ NS_ASSUME_NONNULL_BEGIN
     NS_SWIFT_NAME(normalizedAddress(_:));
 + (nullable NSError *)presentFrom:(UIViewController *)presenter
                            address:(NSString *)address
+                     streamProfile:(nullable NSDictionary<NSString *, NSNumber *> *)streamProfile
                         completion:(void (^)(void))completion
-    NS_SWIFT_NAME(present(from:address:completion:));
+    NS_SWIFT_NAME(present(from:address:streamProfile:completion:));
 + (nullable NSError *)presentFrom:(UIViewController *)presenter
                            address:(NSString *)address
                       loopbackOnly:(BOOL)loopbackOnly
+                     streamProfile:(nullable NSDictionary<NSString *, NSNumber *> *)streamProfile
                             onExit:(nullable void (^)(void))onExit
                         completion:(void (^)(void))completion
-    NS_SWIFT_NAME(present(from:address:loopbackOnly:onExit:completion:));
+    NS_SWIFT_NAME(present(from:address:loopbackOnly:streamProfile:onExit:completion:));
 
 @end
 

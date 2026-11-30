@@ -105,14 +105,21 @@ class _ConnectionPageState extends State<ConnectionPage> {
   Widget _buildWindowsPcProfile() => FutureBuilder<bool>(
         future: _windowsPcProfileAvailable,
         builder: (_, snapshot) {
-          if (snapshot.data != true) return const SizedBox.shrink();
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const SizedBox.shrink();
+          }
+          final saved = bind.getLocalFlutterOption(
+              k: WindowsPcProfileCard.profileOptionKey);
           return Align(
             alignment: Alignment.topCenter,
             child: ConstrainedBox(
               constraints: kMobilePageConstraints,
               child: WindowsPcProfileCard(
-                initialProfile: bind.getLocalFlutterOption(
-                    k: WindowsPcProfileCard.profileOptionKey),
+                initialProfile: saved.isNotEmpty
+                    ? saved
+                    : bind.getLocalFlutterOption(
+                        k: WindowsPcProfileCard.legacyProfileOptionKey),
+                streamingAvailable: snapshot.data == true,
                 saveProfile: (profile) => bind.setLocalFlutterOption(
                     k: WindowsPcProfileCard.profileOptionKey, v: profile),
                 connectDesktop: (id) => connect(context, id),
