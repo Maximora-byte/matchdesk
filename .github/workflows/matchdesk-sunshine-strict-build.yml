@@ -66,6 +66,7 @@ jobs:
           cp "$code/matchdesk_strict_display.h" src/
           git submodule update --init --recursive --depth=1 --jobs=4
           uv sync --locked --no-python-downloads --no-install-project
-          cmake -B build -G Ninja -S . -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSUNSHINE_ASSETS_DIR=assets +            -DSUNSHINE_ENABLE_TRAY=OFF -DBUILD_TESTS=OFF
+          cmake -B build -G Ninja -S . -DCMAKE_BUILD_TYPE=Release -DSUNSHINE_ASSETS_DIR=assets \
+            -DSUNSHINE_ENABLE_TRAY=OFF -DBUILD_TESTS=OFF -DBUILD_DOCS=OFF
           cmake --build build --target sunshine --parallel 2
           test -s build/sunshine.exe
