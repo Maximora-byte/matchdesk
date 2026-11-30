@@ -192,6 +192,13 @@ def merge_runner(project, upstream, openssl_version):
             f"$(PROJECT_DIR)/{VENDOR_PATH}/Limelight/**",
         ]
         add_unique(settings.setdefault("HEADER_SEARCH_PATHS", ["$(inherited)"]), header_paths)
+        device_library_paths = [
+            path.replace("$(PROJECT_DIR)/", f"$(PROJECT_DIR)/{VENDOR_PATH}/")
+            for path in origin["LIBRARY_SEARCH_PATHS[sdk=iphoneos*]"]
+            if path != "$(inherited)"
+        ]
+        add_unique(settings.setdefault("LIBRARY_SEARCH_PATHS", ["$(inherited)"]),
+                   device_library_paths)
         settings.update(
             GCC_PREFIX_HEADER=f"{VENDOR_PATH}/Limelight/Limelight-Prefix.pch",
             GCC_PRECOMPILE_PREFIX_HEADER="YES",
