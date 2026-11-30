@@ -19,7 +19,7 @@ xcrun simctl bootstatus "$device" -b
 sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
 arch=$(uname -m)
 prefix="$temp/prefix.h"
-printf '%s\n' '#import <Foundation/Foundation.h>' '#define Log(level, ...) NSLog(__VA_ARGS__)' > "$prefix"
+printf '%s\n' '#ifdef __OBJC__' '#import <Foundation/Foundation.h>' '#define Log(level, ...) NSLog(__VA_ARGS__)' '#endif' > "$prefix"
 crypto="$temp/moonlight/Limelight/Crypto"
 entitlements="$temp/keychain-entitlements.plist"
 python3 - "$entitlements" <<'PY'
@@ -28,25 +28,18 @@ identifier = "MATCHTEST1.dev.matchall.pairingverify"
 with open(sys.argv[1], "wb") as file:
     plistlib.dump({"application-identifier": identifier, "keychain-access-groups": [identifier]}, file)
 PY
-common=(-isysroot "$sdk" -target "$arch-apple-ios15.0-simulator" -F "$(dirname "$framework")" -I "$crypto")
+if ! ruby -rxcodeproj -e 'exit 0'; then
+    gem install --user-install xcodeproj -v 1.27.0 --no-document
+fi
 build() {
     local stage=$1
-    local app="$temp/$stage.app"
-    mkdir -p "$app/Frameworks"
-    local defs=()
-    if [[ "$stage" == old ]]; then defs=(-DSEED=1); fi
-    xcrun --sdk iphonesimulator clang "${common[@]}" -c "$crypto/mkcert.c" -o "$temp/mkcert.o"
-    xcrun --sdk iphonesimulator clang "${common[@]}" ${defs[@]+"${defs[@]}"} -fobjc-arc -fblocks -include "$prefix" "$repo/verification/Harness.m" "$crypto/CryptoManager.m" "$temp/mkcert.o" -Wl,-sectcreate,__TEXT,__entitlements,"$entitlements" -framework UIKit -framework Foundation -framework Security -framework OpenSSL -Wl,-rpath,@executable_path/Frameworks -o "$app/Harness"
-    if file "$framework/OpenSSL" | grep -q 'dynamically linked shared library'; then
-        ditto "$framework" "$app/Frameworks/OpenSSL.framework"
-        codesign --force --sign - "$app/Frameworks/OpenSSL.framework"
-    fi
-    python3 - "$app/Info.plist" "$stage" <<'PY'
-import plistlib,sys
-with open(sys.argv[1],"wb") as f:
-    plistlib.dump(dict(CFBundleIdentifier="dev.matchall.pairingverify",CFBundleVersion="1" if sys.argv[2]=="old" else "2",CFBundleShortVersionString="1.0",CFBundleExecutable="Harness",CFBundleName="Harness",CFBundlePackageType="APPL",UIDeviceFamily=[2],MinimumOSVersion="15.0",CFBundleSupportedPlatforms=["iPhoneSimulator"]),f)
-PY
-    codesign --force --sign - --entitlements "$entitlements" "$app"
+    mkdir "$temp/build-$stage"
+    (
+        cd "$temp/build-$stage"
+        ruby "$repo/verification/simulator_project.rb" "$repo" "$crypto" "$framework" "$stage" "$entitlements"
+        xcodebuild -quiet -project Harness.xcodeproj -target Harness -configuration Debug -sdk iphonesimulator             ARCHS="$arch" ONLY_ACTIVE_ARCH=YES CONFIGURATION_BUILD_DIR="$PWD/product" build
+        ditto product/Harness.app "$temp/$stage.app"
+    )
 }
 run_stage() {
     local stage=$1
@@ -54,7 +47,13 @@ run_stage() {
     container=$(xcrun simctl get_app_container "$device" dev.matchall.pairingverify data)
     report="$container/Library/verification.txt"
     rm -f "$report"
-    xcrun simctl launch --terminate-running-process "$device" dev.matchall.pairingverify "$stage"
+    if ! xcrun simctl launch --terminate-running-process "$device" dev.matchall.pairingverify "$stage"; then
+        sleep 4
+        xcrun simctl launch "$device" dev.matchall.pairingverify "$stage" || {
+            xcrun simctl spawn "$device" log show --last 90s --style compact                 --predicate 'eventMessage CONTAINS[c] "dev.matchall.pairingverify"' | tail -45
+            return 1
+        }
+    fi
     for ((i=0; i<90; i++)); do [[ -f "$report" ]] && break; sleep 1; done
     test -f "$report"
     result=$(cat "$report")
