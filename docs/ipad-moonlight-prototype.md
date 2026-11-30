@@ -28,6 +28,20 @@ flutter build ios --release --no-codesign
 
 签名后可以从 flutter/ios/Runner.xcworkspace 选择真实 iPad 运行。Windows 上的配置检查无法验证 iOS 编译或签名。
 
+## 在应用内用 Tailscale 串流
+
+Tailnet 版本保留上海 RustDesk 桌面入口和原有局域网串流。Windows 运行 Sunshine 和已登录的 Tailscale 服务。iPad 从 Windows PC 卡片选择 **Tailscale (in-app)**，输入 Windows 的 Tailnet IPv4 地址，然后用 **Sign in to Tailscale** 在浏览器认证一次。iPad 版的内嵌节点会作为一台新设备出现在 Tailnet 中。若管理员启用了设备审批，需要先批准该节点。用户回到 App 后可以刷新状态。
+
+测试时使用 Sunshine 的默认端口。Windows 只对这台 iPad 的 Tailnet 地址放行串流 TCP 47984、47989、48010 和 UDP 47998、47999、48000、48002、48010。Sunshine 的 47990 管理端口留在本机。确认 Windows 与 iPad 可以直连，再测 PIN 配对、画面、声音、输入、返回 RustDesk 和再次连接。
+
+在当前的 macOS 构建流程里，使用 Go 1.27.1：
+
+```sh
+bash scripts/build-ipad-tailnet.sh
+python3 scripts/prepare-ipad-moonlight.py --tailnet
+```
+
+此功能使用 App 内的 Tailnet 节点和回环转发，iPad 安装普通侧载 IPA 时无需添加系统 VPN 扩展。每次只转发一个前台 Moonlight 会话。Sunshine 使用非默认端口时，请先用原有局域网路由测试。
 ## 同一 Windows 主机的验收
 
 1. 在原型内确认使用你的上海 RustDesk ID、Relay 和公钥设置。把这台 Windows 的 RustDesk ID 填入电脑卡片。点击远程控制并确认会话画面，然后断开并回到连接页。

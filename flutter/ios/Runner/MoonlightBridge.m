@@ -79,6 +79,14 @@
 }
 
 + (NSError *)presentFrom:(UIViewController *)presenter address:(NSString *)address completion:(void (^)(void))completion {
+    return [self presentFrom:presenter address:address loopbackOnly:NO onExit:nil completion:completion];
+}
+
++ (NSError *)presentFrom:(UIViewController *)presenter address:(NSString *)address loopbackOnly:(BOOL)loopbackOnly
+                  onExit:(void (^)(void))onExit completion:(void (^)(void))completion {
+    if (loopbackOnly && ![address isEqualToString:@"127.0.0.1:47989"] && ![address isEqualToString:@"127.0.0.1"]) {
+        return [self errorWithMessage:@"The Tailnet forwarder did not provide the expected loopback endpoint."];
+    }
     if (presenter.viewIfLoaded.window == nil || presenter.presentedViewController != nil || presenter.isBeingDismissed) {
         return [self errorWithMessage:@"Close the current window or dialog and try opening Moonlight again."];
     }
@@ -107,7 +115,7 @@
     AVAudioSessionCategoryOptions audioOptions = audioSession.categoryOptions;
     __weak SWRevealViewController *weakReveal = reveal;
     hostPicker.embeddedExitHandler = ^{
-        [weakReveal.presentingViewController dismissViewControllerAnimated:YES completion:^{
+        void (^finishExit)(void) = ^{
             if (![audioSession.category isEqualToString:audioCategory] ||
                 ![audioSession.mode isEqualToString:audioMode] || audioSession.categoryOptions != audioOptions) {
                 NSError *error = nil;
@@ -115,9 +123,18 @@
                     NSLog(@"Moonlight could not restore RustDesk audio: %@", error);
                 }
             }
-        }];
+            if (onExit != nil) {
+                onExit();
+            }
+        };
+        UIViewController *currentPresenter = weakReveal.presentingViewController;
+        if (currentPresenter == nil) {
+            finishExit();
+        } else {
+            [currentPresenter dismissViewControllerAnimated:YES completion:finishExit];
+        }
     };
-    [hostPicker openEmbeddedHostWhenVisible:address];
+    [hostPicker openEmbeddedHostWhenVisible:address loopbackOnly:loopbackOnly];
     reveal.modalPresentationStyle = UIModalPresentationFullScreen;
     [presenter presentViewController:reveal animated:YES completion:completion];
     return nil;

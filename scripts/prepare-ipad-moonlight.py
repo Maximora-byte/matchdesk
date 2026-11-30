@@ -208,7 +208,41 @@ def merge_runner(project, upstream, openssl_version):
     return True
 
 
-def prepare_runner(ios, vendor, bundle_id):
+def merge_tailnet_runner(project, ios):
+    relative_dir = ".moonlight/tailnet"
+    for filename in ("librustdesktailnet.a", "librustdesktailnet.h"):
+        if not (ios / relative_dir / filename).is_file():
+            raise ValueError("Build the iPad Tailnet archive before enabling it in Runner")
+
+    reference = "7E35EDFF0000000000000003"
+    build = "7E35EDFF0000000000000004"
+    objects = project["objects"]
+    if reference in objects:
+        return False
+    root, runner = target_named(project, "Runner")
+    group = next(objects[child] for child in objects[root["mainGroup"]]["children"]
+                 if objects[child].get("path") == "Runner")
+    source_phase = next(objects[phase] for phase in runner["buildPhases"]
+                        if objects[phase]["isa"] == "PBXSourcesBuildPhase")
+    objects[reference] = {
+        "isa": "PBXFileReference", "lastKnownFileType": "sourcecode.swift",
+        "path": "MoonlightTailnet.swift", "sourceTree": "<group>",
+    }
+    objects[build] = {"isa": "PBXBuildFile", "fileRef": reference}
+    group["children"].append(reference)
+    source_phase["files"].append(build)
+
+    build_dir = f"$(PROJECT_DIR)/{relative_dir}"
+    for ref in objects[runner["buildConfigurationList"]]["buildConfigurations"]:
+        settings = objects[ref]["buildSettings"]
+        settings["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] += " MOONLIGHT_TAILNET"
+        add_unique(settings["HEADER_SEARCH_PATHS"], [build_dir])
+        add_unique(settings.setdefault("OTHER_LDFLAGS", ["$(inherited)"]),
+                   [f"{build_dir}/librustdesktailnet.a"])
+    return True
+
+
+def prepare_runner(ios, vendor, bundle_id, with_tailnet=False):
     runner_project = ios / "Runner.xcodeproj" / "project.pbxproj"
     moonlight_project = vendor / "Moonlight.xcodeproj"
     resolved = moonlight_project / "project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
@@ -217,6 +251,8 @@ def prepare_runner(ios, vendor, bundle_id):
     project = project_read(runner_project)
     changed = merge_runner(project, project_read(moonlight_project / "project.pbxproj"),
                            openssl["state"]["version"])
+    if with_tailnet:
+        changed = merge_tailnet_runner(project, ios) or changed
     if bundle_id:
         _, runner = target_named(project, "Runner")
         objects = project["objects"]
@@ -231,10 +267,13 @@ def prepare_runner(ios, vendor, bundle_id):
 
     bridging_header = ios / "Runner" / "Runner-Bridging-Header.h"
     header_text = bridging_header.read_text(encoding="utf-8")
-    import_line = '#import "MoonlightBridge.h"'
-    if import_line not in header_text:
-        bridging_header.write_text(f"{header_text.rstrip()}\n\n{import_line}\n",
-                                   encoding="utf-8")
+    import_lines = ['#import "MoonlightBridge.h"']
+    if with_tailnet:
+        import_lines.append('#import "librustdesktailnet.h"')
+    missing_imports = [line for line in import_lines if line not in header_text]
+    if missing_imports:
+        bridging_header.write_text(header_text.rstrip() + "\n\n" +
+                                   "\n".join(missing_imports) + "\n", encoding="utf-8")
 
     plist = ios / "Runner" / "Info.plist"
     values = plistlib.loads(plist.read_bytes())
@@ -252,6 +291,9 @@ def prepare_runner(ios, vendor, bundle_id):
                       "Connect compatible Bluetooth input devices during game streaming.")
     values.setdefault("GCSupportedGameControllers", [{"ProfileName": "ExtendedGamepad"}])
     values.setdefault("GCSupportsControllerUserInteraction", True)
+    if with_tailnet:
+        exceptions.setdefault("127.0.0.1", {"NSExceptionAllowsInsecureHTTPLoads": True})
+        values["RustDeskEmbeddedTailnet"] = True
     plist.write_bytes(plistlib.dumps(values, sort_keys=False))
 
 
@@ -260,12 +302,14 @@ def main():
     parser.add_argument("--moonlight-checkout", type=Path,
                         help="use a local Git checkout containing the pinned revision")
     parser.add_argument("--bundle-id", help="optional custom bundle identifier for device signing")
+    parser.add_argument("--tailnet", action="store_true",
+                        help="link the prebuilt iPad Tailnet archive into Runner")
     args = parser.parse_args()
     ios = Path(__file__).resolve().parents[1] / "flutter" / "ios"
     checkout = args.moonlight_checkout.resolve() if args.moonlight_checkout else None
     try:
         vendor = prepare_vendor(ios, checkout)
-        prepare_runner(ios, vendor, args.bundle_id)
+        prepare_runner(ios, vendor, args.bundle_id, args.tailnet)
     except subprocess.CalledProcessError as exc:
         print(exc.stderr or str(exc), file=sys.stderr)
         return 1

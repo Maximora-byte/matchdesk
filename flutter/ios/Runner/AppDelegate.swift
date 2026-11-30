@@ -9,6 +9,9 @@ import CoreData
 @objc class AppDelegate: FlutterAppDelegate {
 #if MOONLIGHT_PROTOTYPE
   private var moonlightChannel: FlutterMethodChannel?
+#if MOONLIGHT_TAILNET
+  private let moonlightTailnet = MoonlightTailnet()
+#endif
   @objc private(set) var managedObjectContext: NSManagedObjectContext?
 
   @objc func saveContext() {
@@ -53,6 +56,38 @@ import CoreData
         result(UIDevice.current.userInterfaceIdiom == .pad)
         return
       }
+      if call.method == "tailnetAvailable" {
+#if MOONLIGHT_TAILNET
+        result(UIDevice.current.userInterfaceIdiom == .pad)
+#else
+        result(false)
+#endif
+        return
+      }
+#if MOONLIGHT_TAILNET
+      if call.method == "tailnetStatus" {
+        guard let self, UIDevice.current.userInterfaceIdiom == .pad else {
+          result(["state": "Unavailable"])
+          return
+        }
+        self.moonlightTailnet.status { result($0) }
+        return
+      }
+      if call.method == "tailnetLogin" {
+        guard let self, UIDevice.current.userInterfaceIdiom == .pad else {
+          result(FlutterError(code: "unsupported_device", message: "Embedded Tailscale is available on iPad.", details: nil))
+          return
+        }
+        self.moonlightTailnet.login {
+          switch $0 {
+          case .success(let state): result(state)
+          case .failure(let error):
+            result(FlutterError(code: "tailnet_login", message: error.localizedDescription, details: nil))
+          }
+        }
+        return
+      }
+#endif
       guard call.method == "open" else {
         result(FlutterMethodNotImplemented)
         return
@@ -76,12 +111,43 @@ import CoreData
         result(FlutterError(code: "storage_unavailable", message: error.localizedDescription, details: nil))
         return
       }
+      if arguments["useTailnet"] as? Bool == true {
+#if MOONLIGHT_TAILNET
+        self.openTailnetMoonlight(from: controller, peer: host, result: result)
+#else
+        result(FlutterError(code: "tailnet_unavailable", message: "This build does not include in-app Tailscale.", details: nil))
+#endif
+        return
+      }
       if let error = MoonlightBridge.present(from: controller, address: address, completion: { result(nil) }) {
         result(FlutterError(code: "presentation_unavailable", message: error.localizedDescription, details: nil))
       }
     }
     moonlightChannel = channel
   }
+
+#if MOONLIGHT_TAILNET
+  private func openTailnetMoonlight(from controller: FlutterViewController, peer: String, result: @escaping FlutterResult) {
+    let tailnet = moonlightTailnet
+    tailnet.open(peer: peer) { [weak controller] outcome in
+      switch outcome {
+      case .failure(let error):
+        result(FlutterError(code: "tailnet_stream", message: error.localizedDescription, details: nil))
+      case .success(let address):
+        guard let controller, UIApplication.shared.applicationState == .active else {
+          tailnet.closeForwarding()
+          result(FlutterError(code: "window_unavailable", message: "Return to RustDesk before opening Moonlight.", details: nil))
+          return
+        }
+        if let error = MoonlightBridge.present(from: controller, address: address, loopbackOnly: true,
+                                                onExit: { tailnet.closeForwarding() }, completion: { result(nil) }) {
+          tailnet.closeForwarding()
+          result(FlutterError(code: "presentation_unavailable", message: error.localizedDescription, details: nil))
+        }
+      }
+    }
+  }
+#endif
 #endif
   override func application(
     _ application: UIApplication,

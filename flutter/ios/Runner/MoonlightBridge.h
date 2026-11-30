@@ -10,6 +10,12 @@ NS_ASSUME_NONNULL_BEGIN
                            address:(NSString *)address
                         completion:(void (^)(void))completion
     NS_SWIFT_NAME(present(from:address:completion:));
++ (nullable NSError *)presentFrom:(UIViewController *)presenter
+                           address:(NSString *)address
+                      loopbackOnly:(BOOL)loopbackOnly
+                            onExit:(nullable void (^)(void))onExit
+                        completion:(void (^)(void))completion
+    NS_SWIFT_NAME(present(from:address:loopbackOnly:onExit:completion:));
 
 @end
 
