@@ -30,4 +30,6 @@ sudo tailscale serve --bg 47800
 
 在已保存的远程电脑卡片点 **网络唤醒**，填写上一步 Serve 显示的完整主机名（例如 `relay.tailnet.ts.net`）、常在线设备的 Tailnet IPv4（用 `tailscale ip -4` 查看），以及配置内的目标名称（例如 `game-pc`）。iPhone/iPad 可复用 MatchDesk 内已经授权的 Tailnet，其他客户端使用系统 Tailscale。
 
+客户端通过保存的 Tailnet IPv4 连接，用完整主机名校验证书。即使主机没有启用 MagicDNS，也能使用该连接方式。
+
 界面显示「已发送唤醒包」代表助手成功交给局域网。等待主机上线后再打开桌面或游戏串流。首次用真实主机分别验证睡眠和关机，结果取决于网卡、固件及系统电源设置。

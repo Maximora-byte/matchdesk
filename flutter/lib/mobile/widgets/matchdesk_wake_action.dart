@@ -123,13 +123,32 @@ bool _validPeer(String text) {
 
 Future<void> _wakeWithSystemTailnet(Map<String, String> settings) async {
   final name = settings['name'] ?? '';
+  final peer = settings['peer'] ?? '';
   final target = settings['target'] ?? '';
-  if (!_relayName.hasMatch(name) || !_targetName.hasMatch(target)) {
+  if (!_relayName.hasMatch(name) ||
+      !_validPeer(peer) ||
+      !_targetName.hasMatch(target)) {
     throw const FormatException('Invalid wake relay.');
   }
   final client = HttpClient()
     ..connectionTimeout = const Duration(seconds: 5)
     ..findProxy = (_) => 'DIRECT';
+  // Keep the HTTPS hostname for certificate verification and use the saved
+  // Tailnet address even when the system client has MagicDNS disabled.
+  client.connectionFactory = (uri, proxyHost, proxyPort) async {
+    if (uri.scheme != 'https' ||
+        uri.host != name ||
+        uri.port != 443 ||
+        proxyHost != null ||
+        proxyPort != null) {
+      throw const FormatException('Unexpected wake relay destination.');
+    }
+    final task = await Socket.startConnect(peer, uri.port);
+    return ConnectionTask.fromSocket<Socket>(
+      task.socket.then((socket) => SecureSocket.secure(socket, host: name)),
+      task.cancel,
+    );
+  };
   try {
     final request = await client
         .postUrl(Uri.https(name, '/wake/$target'))
