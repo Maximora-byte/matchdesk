@@ -101,6 +101,7 @@ jobs:
         uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32
         with:
           prefix-key: rustdesk-ipad-prototype-arm64
+          cache-on-failure: true
 
       - name: Build the RustDesk native library
         run: cargo build --locked --features flutter,hwcodec --release --target aarch64-apple-ios --lib

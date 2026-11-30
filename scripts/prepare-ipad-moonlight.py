@@ -181,9 +181,13 @@ def merge_runner(project, upstream, openssl_version):
         header_paths = [
             path.replace("$(PROJECT_DIR)/", f"$(PROJECT_DIR)/{VENDOR_PATH}/")
             for path in origin["HEADER_SEARCH_PATHS"]
-            if not path.startswith("/Applications/")
+            if not path.startswith("/Applications/") and path != "$(PROJECT_DIR)/libs/**"
         ]
+        # The recursive libs path lets FFmpeg's libavutil/time.h shadow the SDK's time.h.
         header_paths += [
+            f"$(PROJECT_DIR)/{VENDOR_PATH}/libs/FFmpeg/include",
+            f"$(PROJECT_DIR)/{VENDOR_PATH}/libs/SDL2/include",
+            f"$(PROJECT_DIR)/{VENDOR_PATH}/libs/opus/include/opus",
             f"$(PROJECT_DIR)/{VENDOR_PATH}/Limelight/Utility",
             f"$(PROJECT_DIR)/{VENDOR_PATH}/Limelight/**",
         ]
