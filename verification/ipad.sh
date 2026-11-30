@@ -21,6 +21,13 @@ arch=$(uname -m)
 prefix="$temp/prefix.h"
 printf '%s\n' '#import <Foundation/Foundation.h>' '#define Log(level, ...) NSLog(__VA_ARGS__)' > "$prefix"
 crypto="$temp/moonlight/Limelight/Crypto"
+entitlements="$temp/keychain-entitlements.plist"
+python3 - "$entitlements" <<'PY'
+import plistlib,sys
+identifier = "MATCHTEST1.dev.matchall.pairingverify"
+with open(sys.argv[1], "wb") as file:
+    plistlib.dump({"application-identifier": identifier, "keychain-access-groups": [identifier]}, file)
+PY
 common=(-isysroot "$sdk" -target "$arch-apple-ios15.0-simulator" -F "$(dirname "$framework")" -I "$crypto")
 build() {
     local stage=$1
@@ -29,7 +36,7 @@ build() {
     local defs=()
     if [[ "$stage" == old ]]; then defs=(-DSEED=1); fi
     xcrun --sdk iphonesimulator clang "${common[@]}" -c "$crypto/mkcert.c" -o "$temp/mkcert.o"
-    xcrun --sdk iphonesimulator clang "${common[@]}" ${defs[@]+"${defs[@]}"} -fobjc-arc -fblocks -include "$prefix" "$repo/verification/Harness.m" "$crypto/CryptoManager.m" "$temp/mkcert.o" -framework UIKit -framework Foundation -framework Security -framework OpenSSL -Wl,-rpath,@executable_path/Frameworks -o "$app/Harness"
+    xcrun --sdk iphonesimulator clang "${common[@]}" ${defs[@]+"${defs[@]}"} -fobjc-arc -fblocks -include "$prefix" "$repo/verification/Harness.m" "$crypto/CryptoManager.m" "$temp/mkcert.o" -Wl,-sectcreate,__TEXT,__entitlements,"$entitlements" -framework UIKit -framework Foundation -framework Security -framework OpenSSL -Wl,-rpath,@executable_path/Frameworks -o "$app/Harness"
     if file "$framework/OpenSSL" | grep -q 'dynamically linked shared library'; then
         ditto "$framework" "$app/Frameworks/OpenSSL.framework"
         codesign --force --sign - "$app/Frameworks/OpenSSL.framework"
@@ -39,7 +46,7 @@ import plistlib,sys
 with open(sys.argv[1],"wb") as f:
     plistlib.dump(dict(CFBundleIdentifier="dev.matchall.pairingverify",CFBundleVersion="1" if sys.argv[2]=="old" else "2",CFBundleShortVersionString="1.0",CFBundleExecutable="Harness",CFBundleName="Harness",CFBundlePackageType="APPL",UIDeviceFamily=[2],MinimumOSVersion="15.0",CFBundleSupportedPlatforms=["iPhoneSimulator"]),f)
 PY
-    codesign --force --sign - "$app"
+    codesign --force --sign - --entitlements "$entitlements" "$app"
 }
 run_stage() {
     local stage=$1

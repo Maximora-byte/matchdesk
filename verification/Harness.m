@@ -39,7 +39,12 @@
             CHECK(![fm fileExistsAtPath:key.path]);
         }
         CHECK([[NSData dataWithContentsOfURL:crt] isEqual:oldCert]);
-        CHECK([CryptoManager prepareIdentity]);
+        if (![CryptoManager prepareIdentity]) {
+            NSDictionary *probe = @{(__bridge id)kSecClass:(__bridge id)kSecClassGenericPassword,
+                (__bridge id)kSecAttrAccount:@"simulator-entitlement-probe", (__bridge id)kSecValueData:userFile};
+            OSStatus probeStatus = SecItemAdd((__bridge CFDictionaryRef)probe, NULL);
+            [NSException raise:@"IdentityFailure" format:@"prepareIdentity failed; Keychain probe status %d", (int)probeStatus];
+        }
         NSData *freshCert = [CryptoManager readCertFromFile];
         CHECK(freshCert.length && ![freshCert isEqual:oldCert]);
         CHECK([CryptoManager readKeyFromFile].length && [CryptoManager readP12FromFile].length);
