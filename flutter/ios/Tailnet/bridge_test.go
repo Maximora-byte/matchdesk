@@ -9,9 +9,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"tailscale.com/client/local"
 	"tailscale.com/net/socks5"
 )
 
@@ -177,5 +179,35 @@ func TestTailnetPeer(t *testing.T) {
 	}
 	if addr, err := parsePeer(testPeer.String()); addr != testPeer || err != nil {
 		t.Errorf("valid peer result = %v, %v", addr, err)
+	}
+}
+
+func TestTailnetStartRefreshesInteractiveLogin(t *testing.T) {
+	var prompted atomic.Bool
+	const authURL = "https://login.tailscale.com/a/local-fixture"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/localapi/v0/status":
+			url := ""
+			if prompted.Load() {
+				url = authURL
+			}
+			_, _ = fmt.Fprintf(w, `{"BackendState":"NeedsLogin","AuthURL":%q}`, url)
+		case "/localapi/v0/login-interactive":
+			prompted.Store(true)
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	node := &tailnetNode{client: &local.Client{OmitAuth: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
+	}}}
+	if status := node.start(t.TempDir()); status.State != "NeedsLogin" || status.Error != "" {
+		t.Fatalf("start result = %+v", status)
+	}
+	if status := node.status(); status.AuthURL != authURL {
+		t.Fatalf("login URL = %q, want %q", status.AuthURL, authURL)
 	}
 }

@@ -15,6 +15,8 @@ import (
 	"tailscale.com/tsnet"
 )
 
+const localAPITimeout = time.Second
+
 type tailnetStatus struct {
 	State   string `json:"state"`
 	AuthURL string `json:"authURL,omitempty"`
@@ -39,7 +41,8 @@ type tailnetNode struct {
 
 func (n *tailnetNode) start(stateDir string) tailnetStatus {
 	n.mu.Lock()
-	if n.client == nil && !n.starting {
+	client := n.client
+	if client == nil && !n.starting {
 		if !filepath.IsAbs(stateDir) {
 			n.mu.Unlock()
 			return tailnetStatus{State: ipn.Stopped.String(), Error: "Tailnet state directory must be an absolute path"}
@@ -49,7 +52,15 @@ func (n *tailnetNode) start(stateDir string) tailnetStatus {
 		go n.startBackend(stateDir)
 	}
 	n.mu.Unlock()
-	return n.status()
+	status := n.status()
+	if client != nil && status.State == ipn.NeedsLogin.String() && status.AuthURL == "" {
+		ctx, cancel := context.WithTimeout(context.Background(), localAPITimeout)
+		defer cancel()
+		if err := client.StartLoginInteractive(ctx); err != nil {
+			status.Error = fmt.Sprintf("request Tailnet sign-in: %v", err)
+		}
+	}
+	return status
 }
 
 func (n *tailnetNode) startBackend(stateDir string) {
@@ -109,7 +120,7 @@ func (n *tailnetNode) status() tailnetStatus {
 	if client == nil {
 		return tailnetStatus{State: ipn.Stopped.String()}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), localAPITimeout)
 	defer cancel()
 	status, err := client.StatusWithoutPeers(ctx)
 	if err != nil {

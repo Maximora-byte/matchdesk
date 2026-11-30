@@ -41,7 +41,7 @@ bash scripts/build-ipad-tailnet.sh
 python3 scripts/prepare-ipad-moonlight.py --tailnet
 ```
 
-此功能使用 App 内的 Tailnet 节点和回环转发，iPad 安装普通侧载 IPA 时无需添加系统 VPN 扩展。每次只转发一个前台 Moonlight 会话。Sunshine 使用非默认端口时，请先用原有局域网路由测试。
+切换构建类型时，从未生成过 Xcode 工程的检出目录运行准备命令。此功能使用 App 内的 Tailnet 节点和回环转发，iPad 安装普通侧载 IPA 时无需添加系统 VPN 扩展。每次只转发一个前台 Moonlight 会话。Sunshine 使用非默认端口时，请先用原有局域网路由测试。
 ## 同一 Windows 主机的验收
 
 1. 在原型内确认使用你的上海 RustDesk ID、Relay 和公钥设置。把这台 Windows 的 RustDesk ID 填入电脑卡片。点击远程控制并确认会话画面，然后断开并回到连接页。

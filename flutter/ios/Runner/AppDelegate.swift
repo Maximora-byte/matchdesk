@@ -11,6 +11,7 @@ import CoreData
   private var moonlightChannel: FlutterMethodChannel?
 #if MOONLIGHT_TAILNET
   private let moonlightTailnet = MoonlightTailnet()
+  private var tailnetSceneGeneration = 0
 #endif
   @objc private(set) var managedObjectContext: NSManagedObjectContext?
 
@@ -129,7 +130,12 @@ import CoreData
 #if MOONLIGHT_TAILNET
   private func openTailnetMoonlight(from controller: FlutterViewController, peer: String, result: @escaping FlutterResult) {
     let tailnet = moonlightTailnet
-    tailnet.open(peer: peer) { [weak controller] outcome in
+    let sceneGeneration = tailnetSceneGeneration
+    tailnet.open(peer: peer) { [weak self, weak controller] outcome in
+      guard self?.tailnetSceneGeneration == sceneGeneration else {
+        result(FlutterError(code: "scene_disconnected", message: "Reopen RustDesk before starting the stream.", details: nil))
+        return
+      }
       switch outcome {
       case .failure(let error):
         result(FlutterError(code: "tailnet_stream", message: error.localizedDescription, details: nil))
@@ -139,13 +145,28 @@ import CoreData
           result(FlutterError(code: "window_unavailable", message: "Return to RustDesk before opening Moonlight.", details: nil))
           return
         }
+        let onExit = { [weak self] in
+          if self?.tailnetSceneGeneration == sceneGeneration {
+            tailnet.closeForwarding()
+          }
+        }
         if let error = MoonlightBridge.present(from: controller, address: address, loopbackOnly: true,
-                                                onExit: { tailnet.closeForwarding() }, completion: { result(nil) }) {
+                                                onExit: onExit, completion: { result(nil) }) {
           tailnet.closeForwarding()
           result(FlutterError(code: "presentation_unavailable", message: error.localizedDescription, details: nil))
         }
       }
     }
+  }
+
+  func tailnetSceneDidDisconnect(window: UIWindow?) {
+    guard let window, self.window === window else { return }
+    retireTailnetScene()
+  }
+
+  private func retireTailnetScene() {
+    tailnetSceneGeneration += 1
+    moonlightTailnet.closeForwarding()
   }
 #endif
 #endif
@@ -167,6 +188,11 @@ import CoreData
   // connects, and FlutterAppDelegate reaches its engine through `window`. A launch URL
   // also arrives with the scene instead of in launchOptions, so forward it to plugins here.
   func sceneWillConnect(window: UIWindow?, launchURL: URL?) {
+#if MOONLIGHT_PROTOTYPE && MOONLIGHT_TAILNET
+    if let previous = self.window, previous !== window {
+      retireTailnetScene()
+    }
+#endif
     self.window = window
     GeneratedPluginRegistrant.register(with: self)
 #if MOONLIGHT_PROTOTYPE
