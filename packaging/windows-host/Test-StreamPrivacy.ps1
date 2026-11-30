@@ -45,4 +45,19 @@ try {
     if ($_.Exception.Message -notlike 'The MatchDesk privacy block has been edited*') { throw }
 }
 
+$fixture = [IO.Path]::GetTempFileName()
+try {
+    $encoding = [Text.UTF8Encoding]::new($true, $true)
+    [IO.File]::WriteAllText($fixture, $original, $encoding)
+    $bytes = [IO.File]::ReadAllBytes($fixture)
+    Set-StreamPrivacyFile $fixture $bytes $extended $encoding
+    if ([IO.File]::ReadAllText($fixture) -cne $extended) { throw 'Expected a complete atomic update.' }
+    Set-StreamPrivacyFile $fixture ([IO.File]::ReadAllBytes($fixture)) $original $encoding
+    if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($fixture)) -cne [Convert]::ToBase64String($bytes)) {
+        throw 'The original UTF-8 BOM and configuration bytes should be restored.'
+    }
+} finally {
+    Remove-Item -LiteralPath $fixture
+}
+
 Write-Output 'MatchDesk stream privacy configuration checks passed.'

@@ -89,6 +89,19 @@ function Get-ManagedSunshineConfig {
     return $target
 }
 
+function Set-StreamPrivacyFile([string]$Path, [byte[]]$Original, [string]$Updated, [Text.Encoding]$Encoding) {
+    $temporary = Join-Path (Split-Path -Parent $Path) ('.matchdesk-privacy-' + [Guid]::NewGuid())
+    try {
+        [IO.File]::WriteAllText($temporary, $Updated, $Encoding)
+        if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($Path)) -cne [Convert]::ToBase64String($Original)) {
+            throw 'Sunshine configuration changed. Repeat after closing its configuration page.'
+        }
+        [IO.File]::Replace($temporary, $Path, [NullString]::Value)
+    } finally {
+        if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary }
+    }
+}
+
 if ($MyInvocation.InvocationName -ne '.') {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     try {
@@ -127,16 +140,7 @@ if ($MyInvocation.InvocationName -ne '.') {
 
     if ($updated -cne $configuration) {
         if (-not $PSCmdlet.ShouldProcess($target, 'Change only the MatchDesk stream privacy block')) { return }
-        $temporary = Join-Path (Split-Path -Parent $target) ('.matchdesk-privacy-' + [Guid]::NewGuid())
-        try {
-            [IO.File]::WriteAllText($temporary, $updated, $encoding)
-            if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($target)) -cne [Convert]::ToBase64String($bytes)) {
-                throw 'Sunshine configuration changed. Repeat after closing its configuration page.'
-            }
-            [IO.File]::Replace($temporary, $target, $null)
-        } finally {
-            if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary }
-        }
+        Set-StreamPrivacyFile $target $bytes $updated $encoding
         Write-Output 'Configuration saved. End active streams and restart SunshineService before using it.'
     }
     if ($RestartSunshine -and $PSCmdlet.ShouldProcess('SunshineService', 'Restart the managed service')) {
