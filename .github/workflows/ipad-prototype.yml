@@ -2,17 +2,26 @@ name: iPad prototype IPA
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - prototype/ipad-moonlight
-    paths:
-      - .github/workflows/ipad-prototype.yml
+    inputs:
+      runner_probe:
+        description: Check whether the macOS runner can start without building the app
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
+  runner-probe:
+    if: inputs.runner_probe
+    runs-on: macos-15
+    timeout-minutes: 5
+    steps:
+      - name: Check the macOS and Xcode tools
+        run: xcodebuild -version
+
   bridge:
+    if: '!inputs.runner_probe'
     uses: ./.github/workflows/bridge.yml
 
   ipa:
