@@ -44,7 +44,6 @@ jobs:
             mingw-w64-ucrt-x86_64-openssl
             mingw-w64-ucrt-x86_64-opus
             mingw-w64-ucrt-x86_64-toolchain
-            mingw-w64-ucrt-x86_64-qt6-static
             mingw-w64-ucrt-x86_64-MinHook
             mingw-w64-ucrt-x86_64-nsis
       - name: Build the patched Sunshine executable without installing it
@@ -67,6 +66,6 @@ jobs:
           cp "$code/matchdesk_strict_display.h" src/
           git submodule update --init --recursive --depth=1 --jobs=4
           uv sync --locked --no-python-downloads --no-install-project
-          cmake -B build -G Ninja -S . -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSUNSHINE_ASSETS_DIR=assets
+          cmake -B build -G Ninja -S . -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSUNSHINE_ASSETS_DIR=assets +            -DSUNSHINE_ENABLE_TRAY=OFF -DBUILD_TESTS=OFF
           cmake --build build --target sunshine --parallel 2
           test -s build/sunshine.exe
