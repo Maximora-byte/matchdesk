@@ -649,7 +649,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                                 clientClose(sessionId, gFFI);
                               },
                             ),
-                            IconButton(
+                            if (bind.mainGetBuildinOption(key: kOptionHideToolbarDisplaySettings) != 'Y')
+                              IconButton(
                               color: colors.onSurface,
                               tooltip: translate('Display Settings'),
                               icon: const Icon(Icons.display_settings_outlined),
@@ -688,7 +689,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                                             tooltip: translate('Keyboard'),
                                             icon: Icon(Icons.keyboard),
                                             onPressed: openKeyboard),
-                                      IconButton(
+                                      if (bind.mainGetBuildinOption(key: kOptionHideToolbarKeyboardSettings) != 'Y')
+                                        IconButton(
                                         color: colors.onSurface,
                                         tooltip: translate('Touch mode'),
                                         icon: Icon(gFFI.ffiModel.touchMode
@@ -965,6 +967,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       VoiceCallStatus.waitingForResponse,
       VoiceCallStatus.connected
     ].contains(gFFI.chatModel.voiceCallStatus.value);
+    if (!isInVoice &&
+        bind.mainGetBuildinOption(key: kOptionHideToolbarVoiceCall) == 'Y') {
+      onPressedTextChat(id);
+      return;
+    }
     final menus = [
       makeTextMenu('Text chat', Icon(Icons.message, color: MyTheme.accent),
           () => onPressedTextChat(widget.id)),

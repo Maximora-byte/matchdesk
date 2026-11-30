@@ -317,7 +317,8 @@ class _ViewCameraPageState extends State<ViewCameraPage>
                                 clientClose(sessionId, gFFI);
                               },
                             ),
-                            IconButton(
+                            if (bind.mainGetBuildinOption(key: kOptionHideToolbarDisplaySettings) != 'Y')
+                              IconButton(
                               color: colors.onSurface,
                               tooltip: translate('Display Settings'),
                               icon: Icon(Icons.tv),
@@ -535,6 +536,11 @@ class _ViewCameraPageState extends State<ViewCameraPage>
       VoiceCallStatus.waitingForResponse,
       VoiceCallStatus.connected
     ].contains(gFFI.chatModel.voiceCallStatus.value);
+    if (!isInVoice &&
+        bind.mainGetBuildinOption(key: kOptionHideToolbarVoiceCall) == 'Y') {
+      onPressedTextChat(id);
+      return;
+    }
     final menus = [
       makeTextMenu('Text chat', Icon(Icons.message, color: MyTheme.accent),
           () => onPressedTextChat(widget.id)),
