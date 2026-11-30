@@ -158,7 +158,7 @@ function Show-StreamDisplaySettings($Owner) {
     $dialog.Text = 'MatchDesk 串流显示设置'
     $dialog.StartPosition = 'CenterParent'
     $dialog.FormBorderStyle = 'FixedDialog'
-    $dialog.ClientSize = [Drawing.Size]::new(520, 206)
+    $dialog.ClientSize = [Drawing.Size]::new(520, 232)
     $dialog.AutoScaleDimensions = [Drawing.SizeF]::new(96, 96)
     $dialog.AutoScaleMode = 'Dpi'
     $dialog.MinimizeBox = $false
@@ -175,16 +175,17 @@ function Show-StreamDisplaySettings($Owner) {
     $modes.AccessibleName = '串流显示模式'
     $modes.DropDownStyle = 'DropDownList'
     $modes.SetBounds(16, 80, 488, 26)
-    [void]$modes.Items.Add('防窥 · 只启用虚拟显示器')
+    [void]$modes.Items.Add('实验性防窥 · 请求只启用虚拟显示器')
     [void]$modes.Items.Add('扩展屏 · 保留实体显示器')
-    $modes.SelectedIndex = 0
+    $modes.SelectedIndex = 1
 
     $note = [Windows.Forms.Label]::new()
-    $note.Text = '先结束串流。应用或撤销设置会重启 MatchDesk 管理的 Sunshine。'
-    $note.SetBounds(16, 118, 488, 28)
+    $note.Text = '先结束串流。应用或撤销设置会重启托管的 Sunshine。' + [Environment]::NewLine +
+        '显示切换失败时，串流可能继续。防窥需现场验收。'
+    $note.SetBounds(16, 118, 488, 51)
     $apply = [Windows.Forms.Button]::new()
     $apply.Text = '应用并重启 Sunshine'
-    $apply.SetBounds(330, 161, 174, 29)
+    $apply.SetBounds(330, 184, 174, 29)
     $apply.Add_Click({
         $parsed = [Guid]::Empty
         if (-not [Guid]::TryParse($id.Text, [ref]$parsed) -or $parsed -eq [Guid]::Empty) {
@@ -195,7 +196,7 @@ function Show-StreamDisplaySettings($Owner) {
     })
     $disable = [Windows.Forms.Button]::new()
     $disable.Text = '撤销 MatchDesk 设置'
-    $disable.SetBounds(16, 161, 176, 29)
+    $disable.SetBounds(16, 184, 176, 29)
     $disable.DialogResult = 'Retry'
     $dialog.Controls.AddRange(@($label, $id, $modes, $note, $apply, $disable))
     $dialog.AcceptButton = $apply

@@ -23,7 +23,7 @@ $privacyTool = Join-Path $env:ProgramFiles 'RustDesk Windows Host\Set-StreamPriv
 Restart-Service SunshineService
 ```
 
-这会为 MatchDesk 安装器管理的 Sunshine 配置指定输出、串流期间仅启用该显示器，以及全部客户端断开后恢复显示设置。工具遇到其他主动配置的同名显示选项会要求先核对，配对和其余配置保留。 [Sunshine 的显示设备选项](https://docs.lizardbyte.dev/projects/sunshine/v2026.914.233613/md_docs_2configuration.html#dd_configuration_option)
+这会为 MatchDesk 安装器管理的 Sunshine 配置指定输出，请求在串流期间只启用该显示器，并在全部客户端断开后恢复显示设置。工具遇到其他主动配置的同名显示选项会要求先核对，配对和其余配置保留。当前 Sunshine 在显示切换失败或延迟时可能继续尝试串流，因此这个配置属于实验性防窥。处理敏感内容前应实际确认现场屏幕已隐藏内容。 [Sunshine 的显示设备选项](https://docs.lizardbyte.dev/projects/sunshine/v2026.914.233613/md_docs_2configuration.html#dd_configuration_option) · [Sunshine 显示应用逻辑](https://github.com/SunshineStream/Sunshine/blob/v2026.914.233613/src/display_device.cpp#L773-L815)
 
 ```powershell
 & $privacyTool -Status
