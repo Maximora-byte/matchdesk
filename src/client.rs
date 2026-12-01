@@ -104,6 +104,7 @@ mod audio_playback_recovery;
 mod audio_state_tests;
 pub mod file_trait;
 pub mod helper;
+mod file_upload_limit;
 pub mod io_loop;
 pub mod screenshot;
 
