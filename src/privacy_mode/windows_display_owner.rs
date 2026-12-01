@@ -45,8 +45,15 @@ const SUNSHINE_SNAPSHOT: &str = "sunshine.state";
 const LOCK: &str = "console.lock";
 const RECORD: &[u8] = b"matchdesk-display-owner-v1\nrustdesk\n";
 
-fn rustdesk_record_matches(data: &[u8]) -> bool {
-    data == RECORD
+fn verify_rustdesk_owner(owner: impl Read) -> ResultType<()> {
+    let mut record = Vec::new();
+    owner
+        .take(RECORD.len() as u64 + 1)
+        .read_to_end(&mut record)?;
+    if record != RECORD {
+        bail!("Another or unknown console display owner has pending recovery");
+    }
+    Ok(())
 }
 
 fn wide(path: &Path) -> Vec<u16> {
@@ -230,13 +237,7 @@ impl DisplayLease {
             bail!("Sunshine has pending display recovery");
         }
         let owned = if let Some(owner) = owner {
-            let mut record = Vec::new();
-            owner
-                .take(RECORD.len() as u64 + 1)
-                .read_to_end(&mut record)?;
-            if !rustdesk_record_matches(&record) {
-                bail!("Another or unknown console display owner has pending recovery");
-            }
+            verify_rustdesk_owner(owner)?;
             true
         } else {
             if open_state(&directory.join(SNAPSHOT))?.is_some()
@@ -320,7 +321,7 @@ impl DisplayLease {
 
 #[cfg(test)]
 mod tests {
-    use super::{open_lock, rustdesk_record_matches, LOCK};
+    use super::{open_lock, verify_rustdesk_owner, LOCK, OWNER, RECORD};
     use std::{
         fs, process,
         time::{SystemTime, UNIX_EPOCH},
@@ -347,17 +348,53 @@ mod tests {
 
     #[test]
     fn shared_owner_record_uses_the_exact_rustdesk_format() {
-        assert!(rustdesk_record_matches(
-            b"matchdesk-display-owner-v1\nrustdesk\n"
+        assert!(verify_rustdesk_owner(&b"matchdesk-display-owner-v1\nrustdesk\n"[..]).is_ok());
+        assert!(verify_rustdesk_owner(&b"matchdesk-display-owner-v1\nsunshine\n"[..]).is_err());
+        assert!(verify_rustdesk_owner(&b"matchdesk-display-owner-v1\nrustdesk\r\n"[..]).is_err());
+        assert!(verify_rustdesk_owner(&b"matchdesk-display-owner-v1\nrustdesk\n\n"[..]).is_err());
+    }
+
+    #[test]
+    #[ignore = "requires the Sunshine Windows display owner fixture"]
+    fn sunshine_and_rustdesk_contend_for_the_same_lock_and_reject_foreign_owners() {
+        let fixture = std::env::var_os("MATCHDESK_SUNSHINE_OWNER_TEST_EXE")
+            .expect("Set MATCHDESK_SUNSHINE_OWNER_TEST_EXE to the Sunshine owner test executable");
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let directory = std::env::temp_dir().join(format!(
+            "matchdesk-display-interop-{}-{stamp}",
+            process::id()
         ));
-        assert!(!rustdesk_record_matches(
+        fs::create_dir(&directory).unwrap();
+        let claim = || {
+            process::Command::new(&fixture)
+                .arg("--claim")
+                .arg(&directory)
+                .status()
+                .unwrap()
+                .code()
+        };
+        let held = open_lock(&directory).unwrap();
+        assert_eq!(claim(), Some(1));
+        drop(held);
+        assert_eq!(claim(), Some(0));
+
+        let owner = directory.join(OWNER);
+        let held = open_lock(&directory).unwrap();
+        assert!(verify_rustdesk_owner(fs::File::open(&owner).unwrap()).is_err());
+        assert_eq!(
+            fs::read(&owner).unwrap(),
             b"matchdesk-display-owner-v1\nsunshine\n"
-        ));
-        assert!(!rustdesk_record_matches(
-            b"matchdesk-display-owner-v1\nrustdesk\r\n"
-        ));
-        assert!(!rustdesk_record_matches(
-            b"matchdesk-display-owner-v1\nrustdesk\n\n"
-        ));
+        );
+        fs::write(&owner, RECORD).unwrap();
+        drop(held);
+
+        assert_eq!(claim(), Some(1));
+        assert_eq!(fs::read(&owner).unwrap(), RECORD);
+        fs::remove_file(owner).unwrap();
+        fs::remove_file(directory.join(LOCK)).unwrap();
+        fs::remove_dir(directory).unwrap();
     }
 }
