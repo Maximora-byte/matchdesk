@@ -163,21 +163,34 @@ import CryptoKit
       }
       let streamProfile = self.embeddedStreamProfile(arguments["streamProfile"])
       let openFilesTitle = arguments["openFilesTitle"] as? String
+      let resumeAppId = arguments["resumeAppId"] as? String
+      let resumeCertificateDigest = arguments["resumeCertificateDigest"] as? String
+      if arguments["resumeAppId"] != nil || arguments["resumeCertificateDigest"] != nil {
+        guard resumeAppId?.range(of: "^[0-9]{1,10}$", options: .regularExpression) != nil,
+              resumeCertificateDigest?.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil else {
+          result(FlutterError(code: "invalid_resume", message: "The previous stream identity is unavailable.", details: nil))
+          return
+        }
+      }
       let didPresent = {
         if openFilesTitle == nil { result(nil) }
       }
-      let didExit: (Data?) -> Void = { certificate in
-        if openFilesTitle != nil {
-          let fingerprint = certificate.map {
-            SHA256.hash(data: $0).map { String(format: "%02x", $0) }.joined()
-          }
-          result(fingerprint)
+      let didExit: (Data?, String?) -> Void = { certificate, appId in
+        guard openFilesTitle != nil else { return }
+        guard let certificate else {
+          result(nil)
+          return
         }
+        let fingerprint = SHA256.hash(data: certificate).map { String(format: "%02x", $0) }.joined()
+        var handoff = ["certificateDigest": fingerprint]
+        handoff["appId"] = appId
+        result(handoff)
       }
       if arguments["useTailnet"] as? Bool == true {
 #if MOONLIGHT_TAILNET
         self.openTailnetMoonlight(from: controller, peer: host, streamProfile: streamProfile,
-                                  openFilesTitle: openFilesTitle, didPresent: didPresent,
+                                  openFilesTitle: openFilesTitle, resumeAppId: resumeAppId,
+                                  resumeCertificateDigest: resumeCertificateDigest, didPresent: didPresent,
                                   didExit: didExit, result: result)
 #else
         result(FlutterError(code: "tailnet_unavailable", message: "This build does not include in-app Tailscale.", details: nil))
@@ -186,6 +199,7 @@ import CryptoKit
       }
       if let error = MoonlightBridge.present(from: controller, address: address, loopbackOnly: false,
                                              streamProfile: streamProfile, openFilesTitle: openFilesTitle,
+                                             resumeAppId: resumeAppId, resumeCertificateDigest: resumeCertificateDigest,
                                              onExit: didExit, completion: didPresent) {
         result(FlutterError(code: "presentation_unavailable", message: error.localizedDescription, details: nil))
       }
@@ -196,7 +210,8 @@ import CryptoKit
 #if MOONLIGHT_TAILNET
   private func openTailnetMoonlight(from controller: FlutterViewController, peer: String,
                                    streamProfile: [String: NSNumber]?, openFilesTitle: String?,
-                                   didPresent: @escaping () -> Void, didExit: @escaping (Data?) -> Void,
+                                   resumeAppId: String?, resumeCertificateDigest: String?,
+                                   didPresent: @escaping () -> Void, didExit: @escaping (Data?, String?) -> Void,
                                    result: @escaping FlutterResult) {
     let tailnet = moonlightTailnet
     let sceneGeneration = tailnetSceneGeneration
@@ -214,13 +229,14 @@ import CryptoKit
           result(FlutterError(code: "window_unavailable", message: "Return to MatchDesk before opening game streaming.", details: nil))
           return
         }
-        let onExit: (Data?) -> Void = { [weak self] certificate in
+        let onExit: (Data?, String?) -> Void = { [weak self] certificate, appId in
           let isCurrentScene = self?.tailnetSceneGeneration == sceneGeneration
           if isCurrentScene { tailnet.closeForwarding() }
-          didExit(isCurrentScene ? certificate : nil)
+          didExit(isCurrentScene ? certificate : nil, isCurrentScene ? appId : nil)
         }
         if let error = MoonlightBridge.present(from: controller, address: address, loopbackOnly: true,
                                                streamProfile: streamProfile, openFilesTitle: openFilesTitle,
+                                               resumeAppId: resumeAppId, resumeCertificateDigest: resumeCertificateDigest,
                                                onExit: onExit, completion: didPresent) {
           tailnet.closeForwarding()
           result(FlutterError(code: "presentation_unavailable", message: error.localizedDescription, details: nil))

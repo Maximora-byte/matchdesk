@@ -1095,10 +1095,10 @@ index ace3da2..007526a 100644
  + (instancetype) requestForResponse:(id<Response>)response withUrlRequest:(NSURLRequest*)req fallbackError:(int)error fallbackRequest:(NSURLRequest*) fallbackReq;
  + (instancetype) requestForResponse:(id<Response>)response withUrlRequest:(NSURLRequest*)req;
 diff --git a/Limelight/Network/HttpResponse.h b/Limelight/Network/HttpResponse.h
-index 70478a5..5cdc589 100644
+index 70478a5..d097809 100644
 --- a/Limelight/Network/HttpResponse.h
 +++ b/Limelight/Network/HttpResponse.h
-@@ -22,6 +22,11 @@ static NSString* TAG_STATUS_MESSAGE = @"status_message";
+@@ -22,6 +22,13 @@ static NSString* TAG_STATUS_MESSAGE = @"status_message";
  @interface HttpResponse : NSObject <Response>
  
  - (void) populateWithData:(NSData*)data;
@@ -1106,12 +1106,14 @@ index 70478a5..5cdc589 100644
 +@property (nonatomic, readonly) BOOL matchDeskPrivacyStrict;
 +@property (nonatomic, readonly) NSString *matchDeskPrivateLaunchURL;
 +@property (nonatomic, readonly) NSString *matchDeskPrivateResumeURL;
++@property (nonatomic, readonly) NSString *matchDeskCurrentGame;
++@property (nonatomic, readonly) BOOL matchDeskResumeSucceeded;
 +
  - (void) parseData;
  - (NSString*) getStringTag:(NSString*)tag;
  - (BOOL) getIntTag:(NSString *)tag value:(NSInteger*)value;
 diff --git a/Limelight/Network/HttpResponse.m b/Limelight/Network/HttpResponse.m
-index 5cb398d..66f002e 100644
+index 5cb398d..6eea59f 100644
 --- a/Limelight/Network/HttpResponse.m
 +++ b/Limelight/Network/HttpResponse.m
 @@ -8,6 +8,7 @@
@@ -1122,7 +1124,7 @@ index 5cb398d..66f002e 100644
  #import <libxml2/libxml/xmlreader.h>
  
  @implementation HttpResponse {
-@@ -39,6 +40,10 @@
+@@ -39,6 +40,12 @@
  }
  
  - (void) parseData {
@@ -1130,15 +1132,22 @@ index 5cb398d..66f002e 100644
 +    _matchDeskPrivacyStrict = NO;
 +    _matchDeskPrivateLaunchURL = nil;
 +    _matchDeskPrivateResumeURL = nil;
++    _matchDeskCurrentGame = nil;
++    _matchDeskResumeSucceeded = NO;
      _elements = [[NSMutableDictionary alloc] init];
      xmlDocPtr docPtr = xmlParseMemory([self.data bytes], (int)[self.data length]);
      if (docPtr == NULL) {
-@@ -53,6 +58,16 @@
+@@ -53,6 +60,21 @@
          return;
      }
  
 +    _matchDeskPrivacyActive = MatchDeskPrivacyStateIsActive(node);
 +    _matchDeskPrivacyStrict = MatchDeskPrivacyPolicyIsStrict(node);
++    const xmlChar *currentGame = MatchDeskRootFieldText(node, BAD_CAST "currentgame");
++    if (currentGame != NULL) {
++        _matchDeskCurrentGame = [NSString stringWithUTF8String:(const char *)currentGame];
++    }
++    _matchDeskResumeSucceeded = MatchDeskRootFieldEquals(node, BAD_CAST "resume", BAD_CAST "1");
 +    const xmlChar *launchURL = MatchDeskPrivacySessionURL(node, BAD_CAST "gamesession");
 +    const xmlChar *resumeURL = MatchDeskPrivacySessionURL(node, BAD_CAST "resume");
 +    if (launchURL != NULL) {
@@ -1457,7 +1466,7 @@ index 0000000..f5ab15c
 +    return true;
 +}
 diff --git a/Limelight/Stream/StreamConfiguration.h b/Limelight/Stream/StreamConfiguration.h
-index e912b57..959e495 100644
+index e912b57..d8a8537 100644
 --- a/Limelight/Stream/StreamConfiguration.h
 +++ b/Limelight/Stream/StreamConfiguration.h
 @@ -6,9 +6,12 @@
@@ -1473,7 +1482,7 @@ index e912b57..959e495 100644
  @property unsigned short httpsPort;
  @property NSString* appVersion;
  @property NSString* gfeVersion;
-@@ -31,5 +34,11 @@
+@@ -31,5 +34,12 @@
  @property BOOL multiController;
  @property BOOL useFramePacing;
  @property NSData* serverCert;
@@ -1482,6 +1491,7 @@ index e912b57..959e495 100644
 +@property (nonatomic, copy) NSDictionary *matchDeskTouchProfile;
 +@property (nonatomic) BOOL matchDeskSwapCommandControl;
 +@property (nonatomic) BOOL matchDeskRequirePrivacy;
++@property (nonatomic) BOOL matchDeskResumeOnly;
 +- (NSInteger)matchDeskLayoutWithDefault:(NSInteger)defaultLayout;
  
  @end
@@ -1507,14 +1517,15 @@ index 4d308cd..8b38fb2 100644
 +}
  @end
 diff --git a/Limelight/Stream/StreamManager.h b/Limelight/Stream/StreamManager.h
-index 277d6fe..cbec4f2 100644
+index 277d6fe..e10ce0e 100644
 --- a/Limelight/Stream/StreamManager.h
 +++ b/Limelight/Stream/StreamManager.h
-@@ -11,9 +11,12 @@
+@@ -11,9 +11,13 @@
  
  @interface StreamManager : NSOperation
  
 +@property (atomic, readonly) BOOL matchDeskPrivacyConfirmed;
++@property (atomic, readonly) BOOL matchDeskAdmissionPaired;
 +
  - (id) initWithConfig:(StreamConfiguration*)config renderView:(UIView*)view connectionCallbacks:(id<ConnectionCallbacks>)callback;
  
@@ -1524,7 +1535,7 @@ index 277d6fe..cbec4f2 100644
  - (NSString*) getStatsOverlayText;
  
 diff --git a/Limelight/Stream/StreamManager.m b/Limelight/Stream/StreamManager.m
-index e776fee..1aaec3f 100644
+index e776fee..aee72f1 100644
 --- a/Limelight/Stream/StreamManager.m
 +++ b/Limelight/Stream/StreamManager.m
 @@ -7,6 +7,7 @@
@@ -1535,7 +1546,7 @@ index e776fee..1aaec3f 100644
  #import "CryptoManager.h"
  #import "HttpManager.h"
  #import "Utils.h"
-@@ -17,14 +18,22 @@
+@@ -17,14 +18,23 @@
  #import "HttpRequest.h"
  #import "IdManager.h"
  
@@ -1546,6 +1557,7 @@ index e776fee..1aaec3f 100644
  
 +@interface StreamManager ()
 +@property (atomic, readwrite) BOOL matchDeskPrivacyConfirmed;
++@property (atomic, readwrite) BOOL matchDeskAdmissionPaired;
 +@end
 +
  @implementation StreamManager {
@@ -1559,11 +1571,12 @@ index e776fee..1aaec3f 100644
  }
  
  - (id) initWithConfig:(StreamConfiguration*)config renderView:(UIView*)view connectionCallbacks:(id<ConnectionCallbacks>)callbacks {
-@@ -38,14 +47,18 @@
+@@ -38,14 +48,23 @@
  }
  
  - (void)main {
 +    self.matchDeskPrivacyConfirmed = NO;
++    self.matchDeskAdmissionPaired = NO;
      [CryptoManager generateKeyPairUsingSSL];
      
 -    HttpManager* hMan = [[HttpManager alloc] initWithAddress:_config.host httpsPort:_config.httpsPort
@@ -1571,6 +1584,9 @@ index e776fee..1aaec3f 100644
 +    HttpManager* hMan = _config.loopbackHost != nil ? [[HttpManager alloc] initWithHost:_config.loopbackHost]
 +        : [[HttpManager alloc] initWithAddress:_config.host httpsPort:_config.httpsPort serverCert:_config.serverCert];
      
++    if (_config.matchDeskResumeOnly) {
++        [hMan setServerCert:_config.serverCert];
++    }
      ServerInfoResponse* serverInfoResp = [[ServerInfoResponse alloc] init];
 -    [hMan executeRequestSynchronously:[HttpRequest requestForResponse:serverInfoResp withUrlRequest:[hMan newServerInfoRequest:false]
 -                                       fallbackError:401 fallbackRequest:[hMan newHttpServerInfoRequest]]];
@@ -1578,11 +1594,12 @@ index e776fee..1aaec3f 100644
 +                                                      withUrlRequest:[hMan newServerInfoRequest:false]
 +                                                      fallbackError:401
 +                                                    fallbackRequest:[hMan newHttpServerInfoRequest]];
++    serverInfoRequest.matchDeskRequiresPairedHTTPS = _config.matchDeskResumeOnly;
 +    [hMan executeRequestSynchronously:serverInfoRequest];
      NSString* pairStatus = [serverInfoResp getStringTag:@"PairStatus"];
      NSString* appversion = [serverInfoResp getStringTag:@"appversion"];
      NSString* gfeVersion = [serverInfoResp getStringTag:@"GfeVersion"];
-@@ -65,6 +78,12 @@
+@@ -65,6 +84,21 @@
          return;
      }
      
@@ -1592,10 +1609,19 @@ index e776fee..1aaec3f 100644
 +        return;
 +    }
 +
++    BOOL appRunning = [serverState hasSuffix:@"_SERVER_BUSY"];
++    BOOL sameRunningApp = appRunning &&
++        [serverInfoResp.matchDeskCurrentGame isEqualToString:_config.appID];
++    if (_config.matchDeskResumeOnly &&
++        (!serverInfoRequest.matchDeskPairedHTTPSResponse || !sameRunningApp)) {
++        [_callbacks launchFailed:@"The previous app is no longer running on the original paired host."];
++        return;
++    }
++
      // Only perform this check on GFE (as indicated by MJOLNIR in state value)
      if ((_config.width > 4096 || _config.height > 4096) && [serverState containsString:@"MJOLNIR"]) {
          // Pascal added support for 8K HEVC encoding support. Maxwell 2 could encode HEVC but only up to 4K.
-@@ -81,24 +100,46 @@
+@@ -81,24 +115,48 @@
      _config.gfeVersion = gfeVersion;
      
      // resumeApp and launchApp handle calling launchFailed
@@ -1603,17 +1629,19 @@ index e776fee..1aaec3f 100644
 +        return;
 +    }
      NSString* sessionUrl;
+-    if ([serverState hasSuffix:@"_SERVER_BUSY"]) {
 +    BOOL privacyConfirmed = NO;
-     if ([serverState hasSuffix:@"_SERVER_BUSY"]) {
++    BOOL pairedAdmission = NO;
++    if (appRunning) {
          // App already running, resume it
 -        if (![self resumeApp:hMan receiveSessionUrl:&sessionUrl]) {
-+        if (![self resumeApp:hMan receiveSessionUrl:&sessionUrl privacyConfirmed:&privacyConfirmed]) {
++        if (![self resumeApp:hMan receiveSessionUrl:&sessionUrl privacyConfirmed:&privacyConfirmed pairedAdmission:&pairedAdmission]) {
              return;
          }
      } else {
          // Start app
 -        if (![self launchApp:hMan receiveSessionUrl:&sessionUrl]) {
-+        if (![self launchApp:hMan receiveSessionUrl:&sessionUrl privacyConfirmed:&privacyConfirmed]) {
++        if (![self launchApp:hMan receiveSessionUrl:&sessionUrl privacyConfirmed:&privacyConfirmed pairedAdmission:&pairedAdmission]) {
              return;
          }
      }
@@ -1642,17 +1670,19 @@ index e776fee..1aaec3f 100644
 +            return;
 +        }
 +        self.matchDeskPrivacyConfirmed = privacyConfirmed;
++        self.matchDeskAdmissionPaired = pairedAdmission && (!appRunning || sameRunningApp);
          VideoDecoderRenderer* renderer = [[VideoDecoderRenderer alloc] initWithView:self->_renderView callbacks:self->_callbacks streamAspectRatio:(float)self->_config.width / (float)self->_config.height useFramePacing:self->_config.useFramePacing];
          self->_connection = [[Connection alloc] initWithConfig:self->_config renderer:renderer connectionCallbacks:self->_callbacks];
          NSOperationQueue* opQueue = [[NSOperationQueue alloc] init];
-@@ -108,12 +149,48 @@
+@@ -108,12 +166,50 @@
  
  - (void) stopStream
  {
 -    [_connection terminate];
 +    [self stopStreamWithCompletion:nil];
-+}
-+
+ }
+ 
+-- (BOOL) launchApp:(HttpManager*)hMan receiveSessionUrl:(NSString**)sessionUrl {
 +- (void)stopStreamWithCompletion:(void (^)(void))completion {
 +    if (!NSThread.isMainThread) {
 +        dispatch_async(dispatch_get_main_queue(), ^{
@@ -1663,6 +1693,7 @@ index e776fee..1aaec3f 100644
 +
 +    [self cancel];
 +    self.matchDeskPrivacyConfirmed = NO;
++    self.matchDeskAdmissionPaired = NO;
 +    if (_stopping == nil) {
 +        dispatch_group_t stopping = dispatch_group_create();
 +        _stopping = stopping;
@@ -1684,10 +1715,10 @@ index e776fee..1aaec3f 100644
 +    if (completion != nil) {
 +        dispatch_group_notify(_stopping, dispatch_get_main_queue(), completion);
 +    }
- }
- 
--- (BOOL) launchApp:(HttpManager*)hMan receiveSessionUrl:(NSString**)sessionUrl {
-+- (BOOL) launchApp:(HttpManager*)hMan receiveSessionUrl:(NSString**)sessionUrl privacyConfirmed:(BOOL *)privacyConfirmed {
++}
++
++- (BOOL) launchApp:(HttpManager*)hMan receiveSessionUrl:(NSString**)sessionUrl
++                 privacyConfirmed:(BOOL *)privacyConfirmed pairedAdmission:(BOOL *)pairedAdmission {
      HttpResponse* launchResp = [[HttpResponse alloc] init];
 -    [hMan executeRequestSynchronously:[HttpRequest requestForResponse:launchResp withUrlRequest:[hMan newLaunchOrResumeRequest:@"launch" config:_config]]];
 +    HttpRequest *request = [HttpRequest requestForResponse:launchResp
@@ -1697,42 +1728,50 @@ index e776fee..1aaec3f 100644
      NSString *gameSession = [launchResp getStringTag:@"gamesession"];
      if (![launchResp isStatusOk]) {
          [_callbacks launchFailed:launchResp.statusMessage];
-@@ -125,13 +202,19 @@
+@@ -125,13 +221,21 @@
          return FALSE;
      }
      
 -    *sessionUrl = [launchResp getStringTag:@"sessionUrl0"];
 +    *sessionUrl = _config.matchDeskRequirePrivacy
 +        ? launchResp.matchDeskPrivateLaunchURL : [launchResp getStringTag:@"sessionUrl0"];
-+    *privacyConfirmed = request.matchDeskPairedHTTPSResponse && launchResp.matchDeskPrivacyActive &&
++    *pairedAdmission = request.matchDeskPairedHTTPSResponse;
++    *privacyConfirmed = *pairedAdmission && launchResp.matchDeskPrivacyActive &&
 +                        (!_config.matchDeskRequirePrivacy || *sessionUrl != nil);
      return TRUE;
  }
  
 -- (BOOL) resumeApp:(HttpManager*)hMan receiveSessionUrl:(NSString**)sessionUrl {
-+- (BOOL) resumeApp:(HttpManager*)hMan receiveSessionUrl:(NSString**)sessionUrl privacyConfirmed:(BOOL *)privacyConfirmed {
++- (BOOL) resumeApp:(HttpManager*)hMan receiveSessionUrl:(NSString**)sessionUrl
++                 privacyConfirmed:(BOOL *)privacyConfirmed pairedAdmission:(BOOL *)pairedAdmission {
      HttpResponse* resumeResp = [[HttpResponse alloc] init];
 -    [hMan executeRequestSynchronously:[HttpRequest requestForResponse:resumeResp withUrlRequest:[hMan newLaunchOrResumeRequest:@"resume" config:_config]]];
 +    HttpRequest *request = [HttpRequest requestForResponse:resumeResp
 +                                           withUrlRequest:[hMan newLaunchOrResumeRequest:@"resume" config:_config]];
-+    request.matchDeskRequiresPairedHTTPS = _config.matchDeskRequirePrivacy;
++    request.matchDeskRequiresPairedHTTPS = _config.matchDeskRequirePrivacy || _config.matchDeskResumeOnly;
 +    [hMan executeRequestSynchronously:request];
      NSString* resume = [resumeResp getStringTag:@"resume"];
      if (![resumeResp isStatusOk]) {
          [_callbacks launchFailed:resumeResp.statusMessage];
-@@ -143,7 +226,10 @@
+@@ -143,7 +247,16 @@
          return FALSE;
      }
      
 -    *sessionUrl = [resumeResp getStringTag:@"sessionUrl0"];
++    if (_config.matchDeskResumeOnly &&
++        (!request.matchDeskPairedHTTPSResponse || !resumeResp.matchDeskResumeSucceeded)) {
++        [_callbacks launchFailed:@"The original paired host did not resume the stream."];
++        return NO;
++    }
 +    *sessionUrl = _config.matchDeskRequirePrivacy
 +        ? resumeResp.matchDeskPrivateResumeURL : [resumeResp getStringTag:@"sessionUrl0"];
-+    *privacyConfirmed = request.matchDeskPairedHTTPSResponse && resumeResp.matchDeskPrivacyActive &&
++    *pairedAdmission = request.matchDeskPairedHTTPSResponse;
++    *privacyConfirmed = *pairedAdmission && resumeResp.matchDeskPrivacyActive &&
 +                        (!_config.matchDeskRequirePrivacy || *sessionUrl != nil);
      return TRUE;
  }
  
-@@ -178,13 +264,20 @@
+@@ -178,13 +291,20 @@
          hostProcessingString = @"";
      }
      
@@ -1800,7 +1839,7 @@ index 550ea60..872c4bc 100644
              if (completion) {
                  completion();
 diff --git a/Limelight/ViewControllers/MainFrameViewController.h b/Limelight/ViewControllers/MainFrameViewController.h
-index 5461ec9..6e7c8e7 100644
+index 5461ec9..9d219e7 100644
 --- a/Limelight/ViewControllers/MainFrameViewController.h
 +++ b/Limelight/ViewControllers/MainFrameViewController.h
 @@ -15,6 +15,8 @@
@@ -1812,13 +1851,16 @@ index 5461ec9..6e7c8e7 100644
  @interface MainFrameViewController : UICollectionViewController <DiscoveryCallback, PairCallback, HostCallback, AppCallback, AppAssetCallback, NSURLConnectionDelegate, SWRevealViewControllerDelegate>
  
  @property (weak, nonatomic) IBOutlet UIBarButtonItem *settingsButton;
-@@ -22,4 +24,12 @@
+@@ -22,4 +24,15 @@
  @property (weak, nonatomic) IBOutlet UIBarButtonItem *upButton;
  #endif
  
 +@property (nonatomic, copy) void (^embeddedExitHandler)(void);
 +@property (nonatomic, copy) NSString *matchDeskOpenFilesTitle;
 +@property (nonatomic, copy) NSData *matchDeskOpenFilesCertificate;
++@property (nonatomic, copy) NSString *matchDeskOpenFilesAppId;
++@property (nonatomic, copy) NSString *matchDeskResumeAppId;
++@property (nonatomic, copy) NSString *matchDeskResumeCertificateDigest;
 +@property (nonatomic, weak) StreamManager *embeddedLoopbackStream;
 +- (void)openEmbeddedHostWhenVisible:(NSString *)address loopbackOnly:(BOOL)loopbackOnly
 +                      streamProfile:(NSDictionary<NSString *, NSNumber *> *)streamProfile;
@@ -1826,18 +1868,21 @@ index 5461ec9..6e7c8e7 100644
 +
  @end
 diff --git a/Limelight/ViewControllers/MainFrameViewController.m b/Limelight/ViewControllers/MainFrameViewController.m
-index 169bb13..1c7877d 100644
+index 169bb13..7a9ff3e 100644
 --- a/Limelight/ViewControllers/MainFrameViewController.m
 +++ b/Limelight/ViewControllers/MainFrameViewController.m
-@@ -10,6 +10,7 @@
+@@ -8,8 +8,10 @@
+ @import ImageIO;
+ 
  #import "MainFrameViewController.h"
++#import <CommonCrypto/CommonDigest.h>
  #import "CryptoManager.h"
  #import "HttpManager.h"
 +#import "StreamManager.h"
  #import "Connection.h"
  #import "StreamManager.h"
  #import "Utils.h"
-@@ -53,16 +54,147 @@
+@@ -53,16 +55,184 @@
      NSArray* _sortedAppList;
      NSCache* _boxArtCache;
      bool _background;
@@ -1852,6 +1897,19 @@ index 169bb13..1c7877d 100644
  }
  static NSMutableSet* hostList;
  
++static BOOL matchDeskCertificateMatches(NSData *certificate, NSString *expected) {
++    if (certificate.length == 0 || expected.length != CC_SHA256_DIGEST_LENGTH * 2) {
++        return NO;
++    }
++    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
++    CC_SHA256(certificate.bytes, (CC_LONG)certificate.length, digest);
++    NSMutableString *fingerprint = [NSMutableString stringWithCapacity:CC_SHA256_DIGEST_LENGTH * 2];
++    for (NSUInteger i = 0; i < sizeof(digest); i++) {
++        [fingerprint appendFormat:@"%02x", (unsigned int)digest[i]];
++    }
++    return [fingerprint isEqualToString:expected];
++}
++
 +- (void)openEmbeddedHostWhenVisible:(NSString *)address loopbackOnly:(BOOL)loopbackOnly
 +                      streamProfile:(NSDictionary<NSString *, NSNumber *> *)streamProfile {
 +    _embeddedAddress = [address copy];
@@ -1947,6 +2005,30 @@ index 169bb13..1c7877d 100644
 +                [controller enableNavigation];
 +                controller->hostScrollView.userInteractionEnabled = YES;
 +                controller.collectionView.userInteractionEnabled = YES;
++                if (controller.matchDeskResumeAppId != nil) {
++                    NSData *certificate = [host.serverCert copy];
++                    if (host.state == StateOnline &&
++                        matchDeskCertificateMatches(certificate, controller.matchDeskResumeCertificateDigest)) {
++                        controller->_embeddedProfileHostUUID = [host.uuid copy];
++                        TemporaryApp *app = [[TemporaryApp alloc] init];
++                        app.host = host;
++                        app.id = controller.matchDeskResumeAppId;
++                        app.name = @"Previous stream";
++                        [controller prepareToStreamApp:app];
++                        controller->_streamConfig.host = address;
++                        controller->_streamConfig.serverCert = certificate;
++                        [controller performSegueWithIdentifier:@"createStreamFrame" sender:nil];
++                        return;
++                    }
++
++                    UIAlertController *failure = [UIAlertController alertControllerWithTitle:@"Could Not Resume Stream"
++                        message:@"The original paired Sunshine host could not be verified."
++                        preferredStyle:UIAlertControllerStyleAlert];
++                    [failure addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault
++                        handler:^(__kindof UIAlertAction *action) { [weakSelf returnToRustDesk]; }]];
++                    [[controller activeViewController] presentViewController:failure animated:YES completion:nil];
++                    return;
++                }
 +                if (host != nil && host.state == StateOnline) {
 +                    controller->_embeddedProfileHostUUID = [host.uuid copy];
 +                    if (!host.loopbackOnly) {
@@ -1985,7 +2067,7 @@ index 169bb13..1c7877d 100644
          self->_pairAlert = [UIAlertController alertControllerWithTitle:@"Pairing"
                                                                 message:[NSString stringWithFormat:@"Enter the following PIN on the host machine: %@\n\nIf your host PC is running Sunshine, navigate to the Sunshine web UI to enter the PIN.", PIN]
                                                          preferredStyle:UIAlertControllerStyleAlert];
-@@ -94,7 +226,7 @@ static NSMutableSet* hostList;
+@@ -94,7 +264,7 @@ static NSMutableSet* hostList;
  
  - (void)pairFailed:(NSString *)message {
      dispatch_async(dispatch_get_main_queue(), ^{
@@ -1994,7 +2076,7 @@ index 169bb13..1c7877d 100644
              [self->_pairAlert dismissViewControllerAnimated:YES completion:^{
                  [self displayPairingFailureDialog:message];
              }];
-@@ -105,8 +237,16 @@ static NSMutableSet* hostList;
+@@ -105,8 +275,16 @@ static NSMutableSet* hostList;
  
  - (void)pairSuccessful:(NSData*)serverCert {
      dispatch_async(dispatch_get_main_queue(), ^{
@@ -2011,7 +2093,7 @@ index 169bb13..1c7877d 100644
          
          [self->_pairAlert dismissViewControllerAnimated:YES completion:nil];
          self->_pairAlert = nil;
-@@ -124,7 +264,9 @@ static NSMutableSet* hostList;
+@@ -124,7 +302,9 @@ static NSMutableSet* hostList;
  
  - (void)enableUpButton {
  #if !TARGET_OS_TV
@@ -2022,7 +2104,7 @@ index 169bb13..1c7877d 100644
  #endif
  }
  
-@@ -132,6 +274,9 @@ static NSMutableSet* hostList;
+@@ -132,6 +312,9 @@ static NSMutableSet* hostList;
      if (_selectedHost != nil) {
          self.title = _selectedHost.name;
      }
@@ -2032,7 +2114,7 @@ index 169bb13..1c7877d 100644
      else if ([hostList count] == 0) {
          self.title = @"Searching for PCs on your network...";
      }
-@@ -146,7 +291,7 @@ static NSMutableSet* hostList;
+@@ -146,7 +329,7 @@ static NSMutableSet* hostList;
      // Capture the host here because it can change once we
      // leave the main thread
      TemporaryHost* host = _selectedHost;
@@ -2041,7 +2123,7 @@ index 169bb13..1c7877d 100644
          [self hideLoadingFrame: nil];
          return;
      }
-@@ -169,6 +314,9 @@ static NSMutableSet* hostList;
+@@ -169,6 +352,9 @@ static NSMutableSet* hostList;
          [self->_discMan pauseDiscoveryForHost:host];
          
          AppListResponse* appListResp = [ConnectionHelper getAppListForHost:host];
@@ -2051,7 +2133,7 @@ index 169bb13..1c7877d 100644
          
          [self->_discMan resumeDiscoveryForHost:host];
  
-@@ -326,11 +474,14 @@ static NSMutableSet* hostList;
+@@ -326,11 +512,14 @@ static NSMutableSet* hostList;
  }
  
  - (void) hostClicked:(TemporaryHost *)host view:(UIView *)view {
@@ -2067,7 +2149,7 @@ index 169bb13..1c7877d 100644
          [self hostLongClicked:host view:view];
          return;
      }
-@@ -436,7 +587,7 @@ static NSMutableSet* hostList;
+@@ -436,7 +625,7 @@ static NSMutableSet* hostList;
  }
  
  - (UIViewController*) activeViewController {
@@ -2076,7 +2158,7 @@ index 169bb13..1c7877d 100644
  
      while (topController.presentedViewController) {
          topController = topController.presentedViewController;
-@@ -446,6 +597,9 @@ static NSMutableSet* hostList;
+@@ -446,6 +635,9 @@ static NSMutableSet* hostList;
  }
  
  - (void)hostLongClicked:(TemporaryHost *)host view:(UIView *)view {
@@ -2086,7 +2168,7 @@ index 169bb13..1c7877d 100644
      Log(LOG_D, @"Long clicked host: %@", host.name);
      NSString* message;
      
-@@ -560,6 +714,9 @@ static NSMutableSet* hostList;
+@@ -560,6 +752,9 @@ static NSMutableSet* hostList;
  }
  
  - (void) addHostClicked {
@@ -2096,7 +2178,7 @@ index 169bb13..1c7877d 100644
      Log(LOG_D, @"Clicked add host");
      UIAlertController* alertController = [UIAlertController alertControllerWithTitle:@"Add Host Manually" message:@"If Moonlight doesn't find your local gaming PC automatically,\nenter the IP address of your PC" preferredStyle:UIAlertControllerStyleAlert];
      [alertController addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
-@@ -603,16 +760,30 @@ static NSMutableSet* hostList;
+@@ -603,16 +798,31 @@ static NSMutableSet* hostList;
  
  - (void) prepareToStreamApp:(TemporaryApp *)app {
      _streamConfig = [[StreamConfiguration alloc] init];
@@ -2109,6 +2191,7 @@ index 169bb13..1c7877d 100644
      _streamConfig.serverCert = app.host.serverCert;
 +    // Picking another app or host inside this embedded launch cannot lower its privacy requirement.
 +    _streamConfig.matchDeskRequirePrivacy = [_embeddedStreamProfile[@"requirePrivacy"] boolValue];
++    _streamConfig.matchDeskResumeOnly = self.matchDeskResumeAppId != nil;
 +    if (app.host.serverCert.length > 0 && [_embeddedProfileHostUUID isEqualToString:app.host.uuid]) {
 +        _streamConfig.matchDeskOpenFilesTitle = self.matchDeskOpenFilesTitle;
 +    }
@@ -2129,7 +2212,7 @@ index 169bb13..1c7877d 100644
      if (@available(iOS 10.3, *)) {
          // Don't stream more FPS than the display can show
          if (_streamConfig.frameRate > [UIScreen mainScreen].maximumFramesPerSecond) {
-@@ -621,8 +792,8 @@ static NSMutableSet* hostList;
+@@ -621,8 +831,8 @@ static NSMutableSet* hostList;
          }
      }
      
@@ -2140,7 +2223,7 @@ index 169bb13..1c7877d 100644
  #if TARGET_OS_TV
      // Don't allow streaming 4K on the Apple TV HD
      struct utsname systemInfo;
-@@ -634,7 +805,7 @@ static NSMutableSet* hostList;
+@@ -634,7 +844,7 @@ static NSMutableSet* hostList;
      }
  #endif
      
@@ -2149,7 +2232,7 @@ index 169bb13..1c7877d 100644
      _streamConfig.optimizeGameSettings = streamSettings.optimizeGames;
      _streamConfig.playAudioOnPC = streamSettings.playAudioOnPC;
      _streamConfig.useFramePacing = streamSettings.useFramePacing;
-@@ -642,6 +813,11 @@ static NSMutableSet* hostList;
+@@ -642,6 +852,11 @@ static NSMutableSet* hostList;
      
      // multiController must be set before calling getConnectedGamepadMask
      _streamConfig.multiController = streamSettings.multiController;
@@ -2161,7 +2244,7 @@ index 169bb13..1c7877d 100644
      _streamConfig.gamepadMask = [ControllerSupport getConnectedGamepadMask:_streamConfig];
      
      // Probe for supported channel configurations
-@@ -684,18 +860,19 @@ static NSMutableSet* hostList;
+@@ -684,18 +899,19 @@ static NSMutableSet* hostList;
      }
      
      // HEVC is supported if the user wants it (or it's required by the chosen resolution) and the SoC supports it
@@ -2184,7 +2267,7 @@ index 169bb13..1c7877d 100644
          VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1) && (AVPlayer.availableHDRModes & AVPlayerHDRModeHDR10) != 0) {
          _streamConfig.supportedVideoFormats |= VIDEO_FORMAT_AV1_MAIN10;
      }
-@@ -703,6 +880,9 @@ static NSMutableSet* hostList;
+@@ -703,6 +919,9 @@ static NSMutableSet* hostList;
  }
  
  - (void)appLongClicked:(TemporaryApp *)app view:(UIView *)view {
@@ -2194,7 +2277,7 @@ index 169bb13..1c7877d 100644
      Log(LOG_D, @"Long clicked app: %@", app.name);
      
      [_appManager stopRetrieving];
-@@ -839,6 +1019,9 @@ static NSMutableSet* hostList;
+@@ -839,6 +1058,9 @@ static NSMutableSet* hostList;
  }
  
  - (void) appClicked:(TemporaryApp *)app view:(UIView *)view {
@@ -2204,7 +2287,7 @@ index 169bb13..1c7877d 100644
      Log(LOG_D, @"Clicked app: %@", app.name);
      
      [_appManager stopRetrieving];
-@@ -895,7 +1078,7 @@ static NSMutableSet* hostList;
+@@ -895,7 +1117,7 @@ static NSMutableSet* hostList;
  }
  
  - (void) showLoadingFrame:(void (^)(void))completion {
@@ -2213,7 +2296,7 @@ index 169bb13..1c7877d 100644
  }
  
  - (void) hideLoadingFrame:(void (^)(void))completion {
-@@ -927,7 +1110,7 @@ static NSMutableSet* hostList;
+@@ -927,7 +1149,7 @@ static NSMutableSet* hostList;
      // Set the side bar button action. When it's tapped, it'll show the sidebar.
      [_settingsButton setTarget:self.revealViewController];
      [_settingsButton setAction:@selector(revealToggle:)];
@@ -2222,7 +2305,7 @@ index 169bb13..1c7877d 100644
      // Set the host name button action. When it's tapped, it'll show the host selection view.
      [_upButton setTarget:self];
      [_upButton setAction:@selector(showHostSelectionView)];
-@@ -994,16 +1177,13 @@ static NSMutableSet* hostList;
+@@ -994,16 +1216,13 @@ static NSMutableSet* hostList;
      [self.collectionView addGestureRecognizer:cellLongPress];
  #endif
      
@@ -2245,7 +2328,7 @@ index 169bb13..1c7877d 100644
  }
  
  #if TARGET_OS_TV
-@@ -1030,47 +1210,26 @@ static NSMutableSet* hostList;
+@@ -1030,47 +1249,26 @@ static NSMutableSet* hostList;
  
  -(void)beginForegroundRefresh
  {
@@ -2308,7 +2391,7 @@ index 169bb13..1c7877d 100644
          }
      }
  }
-@@ -1080,9 +1239,6 @@ static NSMutableSet* hostList;
+@@ -1080,9 +1278,6 @@ static NSMutableSet* hostList;
      _background = NO;
      
      [self beginForegroundRefresh];
@@ -2318,7 +2401,7 @@ index 169bb13..1c7877d 100644
  }
  
  -(void)handleEnterBackground
-@@ -1107,18 +1263,32 @@ static NSMutableSet* hostList;
+@@ -1107,18 +1302,32 @@ static NSMutableSet* hostList;
      [self.navigationController.navigationBar setShadowImage:fakeImage];
      [self.navigationController.navigationBar setBackgroundImage:fakeImage forBarPosition:UIBarPositionAny barMetrics:UIBarMetricsDefault];
      
@@ -2357,7 +2440,7 @@ index 169bb13..1c7877d 100644
  }
  
  - (void)viewWillAppear:(BOOL)animated
-@@ -1159,7 +1329,11 @@ static NSMutableSet* hostList;
+@@ -1159,7 +1368,11 @@ static NSMutableSet* hostList;
      DataManager* dataMan = [[DataManager alloc] init];
      NSArray* hosts = [dataMan getHosts];
      @synchronized(hostList) {
@@ -2370,7 +2453,7 @@ index 169bb13..1c7877d 100644
          
          // Initialize the non-persistent host state
          for (TemporaryHost* host in hostList) {
-@@ -1184,6 +1358,9 @@ static NSMutableSet* hostList;
+@@ -1184,6 +1397,9 @@ static NSMutableSet* hostList;
      // before our main thread dispatch happens.
      NSArray* hostsCopy = [NSArray arrayWithArray:hosts];
      dispatch_async(dispatch_get_main_queue(), ^{
@@ -2380,7 +2463,7 @@ index 169bb13..1c7877d 100644
          Log(LOG_D, @"New host list:");
          for (TemporaryHost* host in hostsCopy) {
              Log(LOG_D, @"Host: \n{\n\t name:%@ \n\t address:%@ \n\t localAddress:%@ \n\t externalAddress:%@ \n\t ipv6Address:%@ \n\t uuid:%@ \n\t mac:%@ \n\t pairState:%d \n\t online:%d \n\t activeAddress:%@ \n}", host.name, host.address, host.localAddress, host.externalAddress, host.ipv6Address, host.uuid, host.mac, host.pairState, host.state, host.activeAddress);
-@@ -1198,6 +1375,9 @@ static NSMutableSet* hostList;
+@@ -1198,6 +1414,9 @@ static NSMutableSet* hostList;
  
  - (void)updateHostShortcuts {
  #if !TARGET_OS_TV
@@ -2403,7 +2486,7 @@ index 1a79162..81586c2 100644
  @interface SettingsViewController : UIViewController
  @property (strong, nonatomic) IBOutlet UILabel *bitrateLabel;
 diff --git a/Limelight/ViewControllers/StreamFrameViewController.m b/Limelight/ViewControllers/StreamFrameViewController.m
-index a4c8f34..a07cb1f 100644
+index a4c8f34..544e740 100644
 --- a/Limelight/ViewControllers/StreamFrameViewController.m
 +++ b/Limelight/ViewControllers/StreamFrameViewController.m
 @@ -12,6 +12,7 @@
@@ -2631,7 +2714,7 @@ index a4c8f34..a07cb1f 100644
  
  #if 0
      // FIXME: This doesn't work reliably on iPad for some reason. Showing and hiding the keyboard
-@@ -209,6 +372,227 @@
+@@ -209,6 +372,230 @@
      [self.view addSubview:_stageLabel];
      [self.view addSubview:_spinner];
      [self.view addSubview:_tipLabel];
@@ -2787,6 +2870,9 @@ index a4c8f34..a07cb1f 100644
 +        return;
 +    }
 +    picker.matchDeskOpenFilesCertificate = self.streamConfig.serverCert;
++    if (_streamMan.matchDeskAdmissionPaired) {
++        picker.matchDeskOpenFilesAppId = self.streamConfig.appID;
++    }
 +    [self returnToRustDesk];
 +}
 +
@@ -2859,7 +2945,7 @@ index a4c8f34..a07cb1f 100644
  }
  
  - (UIView *)viewForZoomingInScrollView:(UIScrollView *)scrollView {
-@@ -216,8 +600,13 @@
+@@ -216,8 +603,13 @@
  }
  
  - (void)willMoveToParentViewController:(UIViewController *)parent {
@@ -2873,7 +2959,7 @@ index a4c8f34..a07cb1f 100644
          [_controllerSupport cleanup];
          [UIApplication sharedApplication].idleTimerDisabled = NO;
          [_streamMan stopStream];
-@@ -253,12 +642,31 @@
+@@ -253,12 +645,31 @@
  }
  #endif
  
@@ -2910,7 +2996,7 @@ index a4c8f34..a07cb1f 100644
  }
  
  - (void)updateOverlayText:(NSString*)text {
-@@ -287,6 +695,24 @@
+@@ -287,6 +698,24 @@
          [self.view addSubview:_overlayView];
      }
      
@@ -2935,11 +3021,11 @@ index a4c8f34..a07cb1f 100644
      if (text != nil) {
          // We set our bounds to the maximum width in order to work around a bug where
          // sizeToFit interacts badly with the UITextView's line breaks, causing the
-@@ -306,13 +732,46 @@
+@@ -306,13 +735,46 @@
  }
  
  - (void) returnToMainFrame {
-+    [self finishStreamReturningToRustDesk:NO];
++    [self finishStreamReturningToRustDesk:self.streamConfig.matchDeskResumeOnly];
 +}
 +
 +- (void)returnToRustDesk {
@@ -2983,7 +3069,7 @@ index a4c8f34..a07cb1f 100644
  }
  
  // This will fire if the user opens control center or gets a low battery message
-@@ -322,6 +781,10 @@
+@@ -322,6 +784,10 @@
      }
      
  #if !TARGET_OS_TV
@@ -2994,7 +3080,7 @@ index a4c8f34..a07cb1f 100644
      // Terminate the stream if the app is inactive for 60 seconds
      Log(LOG_I, @"Starting inactivity termination timer");
      _inactivityTimer = [NSTimer scheduledTimerWithTimeInterval:60
-@@ -341,6 +804,15 @@
+@@ -341,6 +807,15 @@
  }
  
  - (void)applicationDidBecomeActive:(NSNotification *)notification {
@@ -3010,7 +3096,7 @@ index a4c8f34..a07cb1f 100644
      // Stop the background timer, since we're foregrounded again
      if (_inactivityTimer != nil) {
          Log(LOG_I, @"Stopping inactivity timer after becoming active again");
-@@ -350,7 +822,7 @@
+@@ -350,7 +825,7 @@
  }
  
  // This fires when the home button is pressed
@@ -3019,7 +3105,7 @@ index a4c8f34..a07cb1f 100644
      Log(LOG_I, @"Terminating stream immediately for backgrounding");
  
      if (_inactivityTimer != nil) {
-@@ -370,6 +842,9 @@
+@@ -370,6 +845,9 @@
  - (void) connectionStarted {
      Log(LOG_I, @"Connection started");
      dispatch_async(dispatch_get_main_queue(), ^{
@@ -3029,7 +3115,7 @@ index a4c8f34..a07cb1f 100644
          // Leave the spinner spinning until it's obscured by
          // the first frame of video.
          self->_stageLabel.hidden = YES;
-@@ -379,24 +854,45 @@
+@@ -379,24 +857,45 @@
          
          [self->_controllerSupport connectionEstablished];
          
@@ -3082,7 +3168,7 @@ index a4c8f34..a07cb1f 100644
          [UIApplication sharedApplication].idleTimerDisabled = NO;
          
          NSString* title;
-@@ -464,6 +960,9 @@
+@@ -464,6 +963,9 @@
          [conTermAlert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
              [self returnToMainFrame];
          }]];
@@ -3092,7 +3178,7 @@ index a4c8f34..a07cb1f 100644
          [self presentViewController:conTermAlert animated:YES completion:nil];
      });
  
-@@ -476,6 +975,12 @@
+@@ -476,6 +978,12 @@
          NSString* lowerCase = [NSString stringWithFormat:@"%s in progress...", stageName];
          NSString* titleCase = [[[lowerCase substringToIndex:1] uppercaseString] stringByAppendingString:[lowerCase substringFromIndex:1]];
          [self->_stageLabel setText:titleCase];
@@ -3105,7 +3191,7 @@ index a4c8f34..a07cb1f 100644
          [self->_stageLabel sizeToFit];
          self->_stageLabel.center = CGPointMake(self.view.frame.size.width / 2, self->_stageLabel.center.y);
      });
-@@ -487,10 +992,14 @@
+@@ -487,10 +995,14 @@
  - (void) stageFailed:(const char*)stageName withError:(int)errorCode portTestFlags:(int)portTestFlags {
      Log(LOG_I, @"Stage %s failed: %d", stageName, errorCode);
      
@@ -3121,7 +3207,7 @@ index a4c8f34..a07cb1f 100644
          [UIApplication sharedApplication].idleTimerDisabled = NO;
          
          NSString* message = [NSString stringWithFormat:@"%s failed with error %d", stageName, errorCode];
-@@ -521,6 +1030,9 @@
+@@ -521,6 +1033,9 @@
      
      dispatch_async(dispatch_get_main_queue(), ^{
          // Allow the display to go to sleep now
@@ -3131,7 +3217,7 @@ index a4c8f34..a07cb1f 100644
          [UIApplication sharedApplication].idleTimerDisabled = NO;
          
          UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Connection Error"
-@@ -616,7 +1128,9 @@
+@@ -616,7 +1131,9 @@
  - (void) setHdrMode:(bool)enabled {
      Log(LOG_I, @"HDR is now: %s", enabled ? "active" : "inactive");
      dispatch_async(dispatch_get_main_queue(), ^{

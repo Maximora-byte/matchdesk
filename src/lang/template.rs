@@ -839,6 +839,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Invalid input", ""),
         ("Wake on LAN", ""),
         ("Streaming settings", ""),
+        ("Resume stream", ""),
         ("Office preset", ""),
         ("Game preset", ""),
         ("Apply these settings in Moonlight on Android.", ""),
