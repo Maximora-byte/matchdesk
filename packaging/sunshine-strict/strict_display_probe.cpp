@@ -1,8 +1,26 @@
 #include "matchdesk_strict_display.h"
+#include "matchdesk_trial_host.h"
 
 #include <iostream>
 
 int main(int argc, char *argv[]) {
+  if (argc == 2 && std::string_view(argv[1]) == "--check-paired-host") {
+#ifdef _WIN32
+    const auto scope = matchdesk_display_owner::secure_console_directory();
+    if (scope.empty()) {
+      std::cerr << "Paired host not proven: a secured LocalSystem scope on the physical console could not be verified.\n";
+      return 1;
+    }
+    if (matchdesk_trial_host::approved_service_running(scope)) {
+      std::cout << "Paired host permitted: the approved live service and console host were verified.\n";
+      return 0;
+    }
+    std::cerr << "Paired host not proven: the approved image, service, or live console capability did not match.\n";
+#else
+    std::cerr << "Paired host verification requires Windows.\n";
+#endif
+    return 1;
+  }
   if (argc == 2 && std::string_view(argv[1]) == "--check-managed-host") {
     if (matchdesk_strict_display::managed_host_clear()) {
       std::cout << "No known RustDesk or MatchDesk host was detected.\n";
