@@ -1,0 +1,21 @@
+diff --git a/server_http.hpp b/server_http.hpp
+index baace86..b65764d 100644
+--- a/server_http.hpp
++++ b/server_http.hpp
+@@ -293,6 +293,16 @@ namespace SimpleWeb {
+         return 0;
+       }
+ 
++      /// Visit this request's socket while its connection is still alive.
++      template <class Visitor>
++      bool visit_socket(Visitor &&visitor) const {
++        if(auto active = connection.lock()) {
++          visitor(*active->socket);
++          return true;
++        }
++        return false;
++      }
++
+       /// Returns query keys with percent-decoded values.
+       CaseInsensitiveMultimap parse_query_string() const noexcept {
+         return SimpleWeb::QueryString::parse(query_string);
