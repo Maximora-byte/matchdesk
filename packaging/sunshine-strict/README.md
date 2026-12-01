@@ -12,7 +12,10 @@
 在 Windows 的 Visual Studio x64 开发者命令提示符，可以从本目录构建单独的只读探测器和测试。
 
 ~~~powershell
-cl /nologo /std:c++20 /EHsc /W4 strict_display_probe.cpp user32.lib advapi32.lib
+$lib = 'C:\path\to\Sunshine\third-party\libdisplaydevice'
+cl /nologo /std:c++20 /EHsc /W4 /I "$lib\src\common\include" strict_display_probe.cpp `
+  "$lib\src\common\file_settings_persistence.cpp" "$lib\src\common\logging.cpp" `
+  user32.lib advapi32.lib bcrypt.lib shell32.lib ole32.lib uuid.lib
 cl /nologo /std:c++20 /EHsc /W4 strict_display_tests.cpp user32.lib advapi32.lib
 .\strict_display_tests.exe
 ~~~
@@ -72,6 +75,8 @@ matchdesk-display-owner-v1-trial
 
 只能存在一个 `MatchDesk` 或 `RustDesk` 服务，服务命令为 `"<作用域绝对路径>\MatchDesk.exe" --service`。Sunshine 每次检查运行的 LocalSystem 服务及其当前物理控制台中的同映像直接子进程，核对批准后的创建时间以及由匹配的 RustDesk 主机写出的实时能力记录 `console.host`。另行启动的同名程序、旧进程、哈希或权限不符、以及缺失的实时记录都会关闭配对入口。候选预检的输出用于比对文件身份，批准文件和实时能力记录必须各自成立。验收中应覆盖两个协议都连接、任一持锁时另一方改屏被拒绝、释放后切换控制，以及两种后端各自的崩溃恢复。
 
+候选产物还包含只读的 `matchdesk-display-probe.exe`。在试验 Sunshine 使用的同一 LocalSystem 物理控制台中运行 `--check-paired-host`。返回 0 表示已验证批准映像、运行服务及实时主机能力。返回 1 会区分控制台作用域不可验证或实时配对未通过。它只读取状态，不更改显示拓扑。原有 `--check-managed-host` 对独立 Sunshine 主机保留，其结果用于检查已知的竞争服务和进程。
+
 ## 真机验收
 
 对受管理模式，先检查实体屏和虚拟屏可分别显示独立窗口。连接时现场确认实体屏熄灭，iPad 显示指定虚拟屏。分别测试正常退出、杀死 iPad 应用、握手中断、重启 Sunshine 服务和竞争连接。每次检查主屏、屏幕排列和输入恢复。
@@ -79,3 +84,9 @@ matchdesk-display-owner-v1-trial
 依次验证合规虚拟屏可从已配对客户端启动及恢复串流，错误显示 ID、活动实体屏、克隆显示、系统显示 API 不可用时两类请求都被拒绝。串流中重新启用实体显示器、断开并恢复虚拟屏、锁屏、切换用户以及重启显示驱动，需要分别观察主机屏幕、客户端、连接日志和输出停止时机。
 
 这套实现基于系统查询结果，查询与驱动配置之间没有硬件级原子边界。实际驱动、捕获与高帧率时的表现仍需在目标机器验证。测试通过前，实体显示器物理断开是对敏感画面更直接的隔离。
+
+## 串流端防窥确认
+
+已配对的 HTTPS `/serverinfo` 在主机配置严格防窥时返回 `MatchDeskPrivacyPolicy=strict`。这个字段用于识别主机配置。客户端可以在 HTTPS `/launch` 或 `/resume` 请求中携带 `matchDeskRequirePrivacy=1`。若主机未配置严格模式，会在启动应用和改变显示设置之前拒绝请求。
+
+通过最后一次虚拟输出检查、并获准启动或恢复的会话会收到 `MatchDeskPrivacyState=active`。客户端应在验证所配对的主机证书、并收到当前会话的成功确认后显示状态。严格模式的捕获路径继续在运行中检查拓扑。

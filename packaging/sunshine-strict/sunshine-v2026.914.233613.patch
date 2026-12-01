@@ -349,7 +349,7 @@ index f2020e6..464425b 100644
     * @brief Configure the display device using the provided configuration.
     *
 diff --git a/src/nvhttp.cpp b/src/nvhttp.cpp
-index 8e33cad..494717b 100644
+index 8e33cad..3fefde9 100644
 --- a/src/nvhttp.cpp
 +++ b/src/nvhttp.cpp
 @@ -25,6 +25,8 @@
@@ -361,7 +361,29 @@ index 8e33cad..494717b 100644
  #include "file_handler.h"
  #include "globals.h"
  #include "httpcommon.h"
-@@ -1321,6 +1323,57 @@ namespace nvhttp {
+@@ -1197,6 +1199,11 @@ namespace nvhttp {
+     return codec_mode_flags;
+   }
+ 
++  static bool strict_privacy_configured() {
++    const auto &mode = config::video.matchdesk_strict_display;
++    return mode == "required" || matchdesk_strict_display::managed(mode);
++  }
++
+   /**
+    * @brief Build the GameStream server-info response.
+    *
+@@ -1235,6 +1242,9 @@ namespace nvhttp {
+     // For HTTP requests, use a placeholder MAC address that Moonlight knows to ignore.
+     if constexpr (std::is_same_v<SunshineHTTPS, T>) {
+       tree.put("root.mac", platf::get_mac_address(net::addr_to_normalized_string(local_endpoint.address())));
++      if (pair_status && strict_privacy_configured()) {
++        tree.put("root.MatchDeskPrivacyPolicy", "strict");
++      }
+     } else {
+       tree.put("root.mac", "00:00:00:00:00:00");
+     }
+@@ -1321,6 +1331,76 @@ namespace nvhttp {
      }
    }
  
@@ -372,23 +394,42 @@ index 8e33cad..494717b 100644
 +    return true;
 +  }
 +
-+  static bool reject_unverified_display(pt::ptree &tree, const char *session_field) {
++  static bool reject_unverified_display(pt::ptree &tree, const char *session_field, bool *confirmed = nullptr) {
++    if (confirmed) {
++      *confirmed = false;
++    }
 +    const auto &video = config::video;
-+    if (!matchdesk_strict_display::required(video.matchdesk_strict_display)) {
++    const auto mode = video.matchdesk_strict_display;
++    if (!matchdesk_strict_display::required(mode)) {
 +      return false;
 +    }
-+    if (matchdesk_strict_display::managed(video.matchdesk_strict_display) && !matchdesk_trial_host::managed_host_allowed()) {
++    if (matchdesk_strict_display::managed(mode) && !matchdesk_trial_host::managed_host_allowed()) {
 +      return reject_display(tree, session_field, "Managed display privacy requires a host without a RustDesk or MatchDesk service or process");
 +    }
-+    const bool valid = matchdesk_strict_display::managed(video.matchdesk_strict_display) ||
++    const bool valid = matchdesk_strict_display::managed(mode) ||
 +                       matchdesk_strict_display::valid_profile(
-+                         video.matchdesk_strict_display, video.dd.configuration_option == config::video_t::dd_t::config_option_e::disabled,
++                         mode, video.dd.configuration_option == config::video_t::dd_t::config_option_e::disabled,
 +                         video.capture, video.output_name, video.matchdesk_strict_monitor_path);
-+    if (valid && matchdesk_strict_display::can_capture(video.matchdesk_strict_display, video.matchdesk_strict_monitor_path,
++    if (valid && matchdesk_strict_display::can_capture(mode, video.matchdesk_strict_monitor_path,
 +                                                       display_device::map_output_name(video.output_name))) {
++      if (confirmed) {
++        *confirmed = true;
++      }
 +      return false;
 +    }
 +    return reject_display(tree, session_field, "Strict display privacy requires the approved virtual output to be the only active target");
++  }
++
++  static bool reject_unconfirmed_privacy(pt::ptree &tree, const char *session_field, bool requested, bool available) {
++    return requested && !available &&
++           reject_display(tree, session_field, "The requested strict display privacy could not be confirmed");
++  }
++
++  static void accept_verified_session(pt::ptree &tree, const char *session_field, bool privacy_confirmed) {
++    tree.put(session_field, 1);
++    if (privacy_confirmed) {
++      tree.put("root.MatchDeskPrivacyState", "active");
++    }
 +  }
 +
 +  static bool prepare_managed_display(pt::ptree &tree, const char *session_field,
@@ -419,7 +460,7 @@ index 8e33cad..494717b 100644
    /**
     * @brief Launch the requested application for a GameStream session.
     *
-@@ -1333,6 +1386,8 @@ namespace nvhttp {
+@@ -1333,6 +1413,8 @@ namespace nvhttp {
  
      pt::ptree tree;
      bool revert_display_configuration {false};
@@ -428,8 +469,14 @@ index 8e33cad..494717b 100644
      auto g = util::fail_guard([&]() {
        std::ostringstream data;
  
-@@ -1376,15 +1431,21 @@ namespace nvhttp {
+@@ -1374,17 +1456,27 @@ namespace nvhttp {
+       return;
+     }
  
++    const bool require_privacy = get_arg(args, "matchDeskRequirePrivacy", "0") == "1";
++    if (reject_unconfirmed_privacy(tree, "root.gamesession", require_privacy, strict_privacy_configured())) {
++      return;
++    }
      host_audio = util::from_view(get_arg(args, "localAudioPlayMode"));
      auto launch_session = make_launch_session(host_audio, args);
 +    if (managed) {
@@ -456,11 +503,13 @@ index 8e33cad..494717b 100644
  
        // Probe encoders again before streaming to ensure our chosen
        // encoder matches the active GPU (which could have changed
-@@ -1420,6 +1481,12 @@ namespace nvhttp {
+@@ -1420,6 +1512,14 @@ namespace nvhttp {
          return;
        }
      }
-+    if (reject_unverified_display(tree, "root.gamesession")) {
++    bool privacy_confirmed = false;
++    if (reject_unverified_display(tree, "root.gamesession", &privacy_confirmed) ||
++        reject_unconfirmed_privacy(tree, "root.gamesession", require_privacy, privacy_confirmed)) {
 +      if (appid > 0) {
 +        proc::proc.terminate();
 +      }
@@ -469,7 +518,16 @@ index 8e33cad..494717b 100644
  
      tree.put("root.<xmlattr>.status_code", 200);
      tree.put(
-@@ -1450,7 +1517,13 @@ namespace nvhttp {
+@@ -1431,7 +1531,7 @@ namespace nvhttp {
+         static_cast<int>(net::map_port(rtsp_stream::RTSP_SETUP_PORT))
+       )
+     );
+-    tree.put("root.gamesession", 1);
++    accept_verified_session(tree, "root.gamesession", privacy_confirmed);
+ 
+     rtsp_stream::launch_session_raise(launch_session);
+ 
+@@ -1450,7 +1550,13 @@ namespace nvhttp {
      print_req<SunshineHTTPS>(request);
  
      pt::ptree tree;
@@ -483,7 +541,19 @@ index 8e33cad..494717b 100644
        std::ostringstream data;
  
        if (tree.empty()) {
-@@ -1491,12 +1564,19 @@ namespace nvhttp {
+@@ -1483,6 +1589,11 @@ namespace nvhttp {
+       return;
+     }
+ 
++    const bool require_privacy = get_arg(args, "matchDeskRequirePrivacy", "0") == "1";
++    if (reject_unconfirmed_privacy(tree, "root.resume", require_privacy, strict_privacy_configured())) {
++      return;
++    }
++
+     // Newer Moonlight clients send localAudioPlayMode on /resume too,
+     // so we should use it if it's present in the args and there are
+     // no active sessions we could be interfering with.
+@@ -1491,12 +1602,19 @@ namespace nvhttp {
        host_audio = util::from_view(get_arg(args, "localAudioPlayMode"));
      }
      const auto launch_session = make_launch_session(host_audio, args);
@@ -507,18 +577,24 @@ index 8e33cad..494717b 100644
  
        // Probe encoders again before streaming to ensure our chosen
        // encoder matches the active GPU (which could have changed
-@@ -1522,6 +1602,9 @@ namespace nvhttp {
+@@ -1522,6 +1640,11 @@ namespace nvhttp {
        return;
      }
  
-+    if (reject_unverified_display(tree, "root.resume")) {
++    bool privacy_confirmed = false;
++    if (reject_unverified_display(tree, "root.resume", &privacy_confirmed) ||
++        reject_unconfirmed_privacy(tree, "root.resume", require_privacy, privacy_confirmed)) {
 +      return;
 +    }
      tree.put("root.<xmlattr>.status_code", 200);
      tree.put(
        "root.sessionUrl0",
-@@ -1535,6 +1618,7 @@ namespace nvhttp {
-     tree.put("root.resume", 1);
+@@ -1532,9 +1655,10 @@ namespace nvhttp {
+         static_cast<int>(net::map_port(rtsp_stream::RTSP_SETUP_PORT))
+       )
+     );
+-    tree.put("root.resume", 1);
++    accept_verified_session(tree, "root.resume", privacy_confirmed);
  
      rtsp_stream::launch_session_raise(launch_session);
 +    revert_display_configuration = false;
