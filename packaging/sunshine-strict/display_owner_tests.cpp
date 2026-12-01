@@ -74,6 +74,17 @@ int wmain(int argc, wchar_t *argv[]) {
   assert(recovery->clear_after_restore());
   recovery.reset();
 
+  auto live_after_restore = lease::open(scope, false);
+  assert(live_after_restore && live_after_restore->claim());
+  assert(live_after_restore->clear_after_restore());
+  if (run_child() != 0) {
+    return 42;  // An idle live producer must no longer reserve the physical display.
+  }
+  assert(!live_after_restore->claim());
+  recovery = lease::open(scope, false);
+  assert(recovery && recovery->has_record());
+  assert(recovery->clear_after_restore());
+
   assert(snapshot.store({1}));
   assert(!lease::open(scope, false));  // A snapshot without an owner is never replayed.
   assert(snapshot.clear());

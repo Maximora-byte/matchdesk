@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <string_view>
 #include <vector>
 
@@ -155,14 +156,17 @@ namespace matchdesk_display_owner {
     }
 
     ~lease() {
-      CloseHandle(handle_);
+      if (handle_ != INVALID_HANDLE_VALUE) {
+        CloseHandle(handle_);
+      }
     }
 
     lease(const lease &) = delete;
     lease &operator=(const lease &) = delete;
 
     bool claim() {
-      if (!snapshot_absent() || owned_ || !owner_record_.store({sunshine_record.begin(), sunshine_record.end()})) {
+      std::lock_guard lock(mutex_);
+      if (handle_ == INVALID_HANDLE_VALUE || !snapshot_absent() || owned_ || !owner_record_.store({sunshine_record.begin(), sunshine_record.end()})) {
         return false;
       }
       owned_ = true;
@@ -170,14 +174,18 @@ namespace matchdesk_display_owner {
     }
 
     bool clear_after_restore() {
-      if (owned_ && (!snapshot_absent() || !owner_record_.clear())) {
+      std::lock_guard lock(mutex_);
+      if (handle_ == INVALID_HANDLE_VALUE || !owned_ || !snapshot_absent() || !owner_record_.clear()) {
         return false;
       }
       owned_ = false;
+      CloseHandle(handle_);
+      handle_ = INVALID_HANDLE_VALUE;
       return true;
     }
 
     bool has_record() const {
+      std::lock_guard lock(mutex_);
       return owned_;
     }
 
@@ -219,6 +227,7 @@ namespace matchdesk_display_owner {
       return owned_;
     }
 
+    mutable std::mutex mutex_;
     HANDLE handle_;
     path owner_path_;
     path snapshot_path_;
