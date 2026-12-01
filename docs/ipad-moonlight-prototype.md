@@ -54,6 +54,8 @@ MatchDesk releases require user configuration for ID and relay connections. Rust
 
 ## Verify with one Windows host
 
+On Windows, run `scripts/check-ipad-prototype-host.ps1 -Address <host-LAN-IP>` to check for a RustDesk-owned direct-access listener and Sunshine discovery. Pass `-DirectAccessPort` if you changed the port.
+
 1. Clear the server fields on a test client, disconnect its WAN access and keep the LAN connected. Verify RustDesk desktop and file access using the IP address. Verify that entering an ID prompts for an ID server or host IP.
 2. Connect by ID using a test server you configured. Compare registration and relay logs with the settings on the Windows host. Stop that test server, check the connection error, and repeat LAN direct access.
 3. Open the Sunshine connection, confirm the PIN and verify video, audio and input. Close the stream, reopen it and confirm the pairing survives. Repeat with the ID server offline.
