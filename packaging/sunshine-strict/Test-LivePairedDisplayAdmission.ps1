@@ -5,7 +5,6 @@
 param(
     [Parameter(Mandatory)][string]$RustDeskArtifactDirectory,
     [Parameter(Mandatory)][string]$SunshineArtifactDirectory,
-    [Parameter(Mandatory)][string]$ProbeArtifactDirectory,
     [Parameter(Mandatory)][string]$StagingScripts
 )
 
@@ -15,11 +14,11 @@ if ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hos
     throw 'The live trial smoke test runs only on a disposable GitHub-hosted x64 Windows runner.'
 }
 
-$sourceCommit = '9cae1861086842919af75e0f6e624610d8e4ed5a'
-$expectedRustDeskSha = '90fbe84b4343b5f81356fb5133a59f291aad47b5b12046e88591951d40d43c04'
-$expectedSunshineSha = 'd06f0747d19ba4de97a94e6cb3ccd2d425fd9692bf77cc0ee21490be66345fb5'
-$expectedArchiveSha = '670b35075b23740f2464722f992be41f72ad440a101967553968024754e5d0d2'
-$expectedProbeSha = '8a92436a73e51b362dcbd2229902ddc8be5b063ef3b2548f8c24decd064cea6d'
+$sourceCommit = '10dd2843eb9c967191c85cd2ece7833bfd3a5fa3'
+$expectedRustDeskSha = '6562cd0d268b35c9a1a0ecfc2aa136ad94901dddd26d643f516fce90331d72a6'
+$expectedSunshineSha = '9789e1ae60de44ae84590a91cc27e5f5030eb064cf153dd6ce2ce389341e9a96'
+$expectedArchiveSha = 'bf8206ac1a1aea167156b2b0adc97f267ac82df6c3e5554d5d52c628343cfe5b'
+$expectedProbeSha = '89392127db6c5d0ca1bc9e699bd812eadaf50628c028e0431c7a0a37fa62ca83'
 $pair = & (Join-Path $StagingScripts 'Test-DisplayRecoveryTrialArtifacts.ps1') `
     -RustDeskArtifactDirectory $RustDeskArtifactDirectory -SunshineArtifactDirectory $SunshineArtifactDirectory `
     -ExpectedSourceCommit $sourceCommit | ConvertFrom-Json
@@ -27,9 +26,15 @@ if ($pair.serviceName -cne 'RustDesk' -or $pair.rustDeskSha256 -ine $expectedRus
         $pair.sunshineSha256 -ine $expectedSunshineSha -or $pair.sunshineArchiveSha256 -ine $expectedArchiveSha) {
     throw 'The candidate artifacts do not match the immutable verified pair.'
 }
-$probe = Join-Path $ProbeArtifactDirectory 'matchdesk-display-probe.exe'
+$sunshineManifest = Get-Content -LiteralPath (Join-Path $SunshineArtifactDirectory 'sunshine-candidate.json') -Raw | ConvertFrom-Json
+if ($sunshineManifest.sourceCommit -cne $sourceCommit -or
+        $sunshineManifest.probeFile -cne 'matchdesk-display-probe.exe' -or
+        $sunshineManifest.probeSha256 -cne $expectedProbeSha) {
+    throw 'The Sunshine manifest does not identify the same-source paired admission probe.'
+}
+$probe = Join-Path $SunshineArtifactDirectory $sunshineManifest.probeFile
 if ((Get-FileHash -LiteralPath $probe -Algorithm SHA256).Hash -ine $expectedProbeSha) {
-    throw 'The probe does not match the immutable hosted diagnostic binary.'
+    throw 'The probe does not match the immutable same-source diagnostic binary.'
 }
 
 $probeService = 'MatchDeskDisplayTrialConsole'
