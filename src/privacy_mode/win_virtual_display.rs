@@ -476,7 +476,7 @@ impl PrivacyMode for PrivacyModeImpl {
             .ok_or_else(|| {
                 hbb_common::anyhow::anyhow!("Privacy display recovery was not initialized")
             })?
-            .verify_private_layout()?;
+            .verify_private_layout(None)?;
 
         // OpenInputDesktop and block the others' input ?
         guard.conn_id = conn_id;
@@ -515,6 +515,23 @@ impl PrivacyMode for PrivacyModeImpl {
         }
 
         recovery.and(unhook)
+    }
+
+    fn resize_private_display(
+        &self,
+        name: &str,
+        width: i32,
+        height: i32,
+    ) -> Option<ResultType<()>> {
+        let recovery = self.recovery.as_ref()?;
+        Some((|| {
+            if width <= 0 || height <= 0 {
+                bail!("Invalid display resolution");
+            }
+            recovery.verify_private_layout(Some(name))?;
+            crate::platform::change_resolution_while_owned(name, width as _, height as _)?;
+            recovery.verify_private_layout(Some(name))
+        })())
     }
 
     #[inline]

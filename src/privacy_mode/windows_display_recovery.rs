@@ -603,12 +603,18 @@ impl DisplayRecovery {
         )
     }
 
-    pub(super) fn verify_private_layout(&self) -> ResultType<()> {
+    pub(super) fn verify_private_layout(&self, name: Option<&str>) -> ResultType<()> {
         self.verify_console()?;
         let expected = read_record::<PrivateTransition>(&self.transition)?;
         let current = Layout::capture()?;
         if !current.is_expected_private_output(expected.as_ref().map(|plan| &plan.private_output)) {
             bail!("Windows did not isolate the expected private display");
+        }
+        if let Some(name) = name {
+            let current_name = source_name(current.paths[0].output.source)?;
+            if !current_name.eq_ignore_ascii_case(name.trim_end_matches('\0')) {
+                bail!("The request does not target the private display");
+            }
         }
         Ok(())
     }

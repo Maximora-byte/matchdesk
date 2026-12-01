@@ -4834,18 +4834,27 @@ impl Connection {
                 if let Some(display) = displays.get(display_idx) {
                     let name = display.name();
                     #[cfg(windows)]
-                    if let Err(error) =
-                        display_service::change_windows_resolution(&name, r.width, r.height)
                     {
-                        let mut msg = Message::new();
-                        msg.set_message_box(MessageBox {
-                            msgtype: "nook-nocancel-hasclose".to_owned(),
-                            title: "Display resolution".to_owned(),
-                            text: error.to_string(),
-                            ..Default::default()
+                        let result = crate::privacy_mode::resize_owned_private_display(
+                            self.inner.id(),
+                            &name,
+                            r.width,
+                            r.height,
+                        )
+                        .unwrap_or_else(|| {
+                            display_service::change_windows_resolution(&name, r.width, r.height)
                         });
-                        log::warn!("Failed to change resolution of '{name}': {error}");
-                        self.inner.send(msg.into());
+                        if let Err(error) = result {
+                            let mut msg = Message::new();
+                            msg.set_message_box(MessageBox {
+                                msgtype: "nook-nocancel-hasclose".to_owned(),
+                                title: "Display resolution".to_owned(),
+                                text: error.to_string(),
+                                ..Default::default()
+                            });
+                            log::warn!("Failed to change resolution of '{name}': {error}");
+                            self.inner.send(msg.into());
+                        }
                     }
                     #[cfg(not(windows))]
                     {

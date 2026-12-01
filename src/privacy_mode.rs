@@ -71,6 +71,11 @@ pub trait PrivacyMode: Sync + Send {
 
     fn get_impl_key(&self) -> &str;
 
+    #[cfg(windows)]
+    fn resize_private_display(&self, _name: &str, _width: i32, _height: i32) -> Option<ResultType<()>> {
+        None
+    }
+
     #[inline]
     fn check_on_conn_id(&self, conn_id: i32) -> ResultType<bool> {
         let pre_conn_id = self.pre_conn_id();
@@ -323,6 +328,21 @@ pub(crate) fn close_other_remote_connections_for_privacy(owner_id: i32) {
             );
         }
     }
+}
+
+#[cfg(windows)]
+pub(crate) fn resize_owned_private_display(
+    conn_id: i32,
+    name: &str,
+    width: i32,
+    height: i32,
+) -> Option<ResultType<()>> {
+    let mode = PRIVACY_MODE.lock().unwrap();
+    let mode = mode.as_ref()?;
+    if conn_id == INVALID_PRIVACY_MODE_CONN_ID || mode.pre_conn_id() != conn_id {
+        return None;
+    }
+    mode.resize_private_display(name, width, height)
 }
 
 #[inline]
