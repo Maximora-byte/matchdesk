@@ -2,7 +2,15 @@
 
 #include <iostream>
 
-int main() {
+int main(int argc, char *argv[]) {
+  if (argc == 2 && std::string_view(argv[1]) == "--check-managed-host") {
+    if (matchdesk_strict_display::managed_host_clear()) {
+      std::cout << "No known RustDesk or MatchDesk host was detected.\n";
+      return 0;
+    }
+    std::cerr << "Managed privacy cannot rule out a competing RustDesk or MatchDesk host.\n";
+    return 1;
+  }
 #ifdef _WIN32
   if (const auto output = matchdesk_strict_display::read_single_virtual_output()) {
     std::string path;

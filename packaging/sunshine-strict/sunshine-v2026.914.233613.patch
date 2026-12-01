@@ -46,7 +46,7 @@ index 7861538..f7fb086 100644
      /**
       * @brief Display-device integration settings.
 diff --git a/src/nvhttp.cpp b/src/nvhttp.cpp
-index 8e33cad..0337dc4 100644
+index 8e33cad..e4594c7 100644
 --- a/src/nvhttp.cpp
 +++ b/src/nvhttp.cpp
 @@ -25,6 +25,7 @@
@@ -57,7 +57,7 @@ index 8e33cad..0337dc4 100644
  #include "file_handler.h"
  #include "globals.h"
  #include "httpcommon.h"
-@@ -1321,6 +1322,51 @@ namespace nvhttp {
+@@ -1321,6 +1322,57 @@ namespace nvhttp {
      }
    }
  
@@ -72,6 +72,9 @@ index 8e33cad..0337dc4 100644
 +    const auto &video = config::video;
 +    if (!matchdesk_strict_display::required(video.matchdesk_strict_display)) {
 +      return false;
++    }
++    if (matchdesk_strict_display::managed(video.matchdesk_strict_display) && !matchdesk_strict_display::managed_host_clear()) {
++      return reject_display(tree, session_field, "Managed display privacy requires a host without a RustDesk or MatchDesk service or process");
 +    }
 +    const bool valid = matchdesk_strict_display::managed(video.matchdesk_strict_display) ||
 +                       matchdesk_strict_display::valid_profile(
@@ -95,6 +98,9 @@ index 8e33cad..0337dc4 100644
 +    if (rtsp_stream::session_count() || rtsp_stream::launch_session_pending()) {
 +      return reject_display(tree, session_field, "Managed display privacy allows one session at a time");
 +    }
++    if (!matchdesk_strict_display::managed_host_clear()) {
++      return reject_display(tree, session_field, "Managed display privacy requires a host without a RustDesk or MatchDesk service or process");
++    }
 +    if (!matchdesk_strict_display::active_target_matches(video.matchdesk_strict_monitor_path,
 +                                                         display_device::map_output_name(video.output_name))) {
 +      return reject_display(tree, session_field, "The approved virtual output must already be active and independent");
@@ -109,7 +115,7 @@ index 8e33cad..0337dc4 100644
    /**
     * @brief Launch the requested application for a GameStream session.
     *
-@@ -1333,6 +1379,8 @@ namespace nvhttp {
+@@ -1333,6 +1385,8 @@ namespace nvhttp {
  
      pt::ptree tree;
      bool revert_display_configuration {false};
@@ -118,7 +124,7 @@ index 8e33cad..0337dc4 100644
      auto g = util::fail_guard([&]() {
        std::ostringstream data;
  
-@@ -1376,15 +1424,21 @@ namespace nvhttp {
+@@ -1376,15 +1430,21 @@ namespace nvhttp {
  
      host_audio = util::from_view(get_arg(args, "localAudioPlayMode"));
      auto launch_session = make_launch_session(host_audio, args);
@@ -146,7 +152,7 @@ index 8e33cad..0337dc4 100644
  
        // Probe encoders again before streaming to ensure our chosen
        // encoder matches the active GPU (which could have changed
-@@ -1420,6 +1474,12 @@ namespace nvhttp {
+@@ -1420,6 +1480,12 @@ namespace nvhttp {
          return;
        }
      }
@@ -159,7 +165,7 @@ index 8e33cad..0337dc4 100644
  
      tree.put("root.<xmlattr>.status_code", 200);
      tree.put(
-@@ -1450,7 +1510,13 @@ namespace nvhttp {
+@@ -1450,7 +1516,13 @@ namespace nvhttp {
      print_req<SunshineHTTPS>(request);
  
      pt::ptree tree;
@@ -173,7 +179,7 @@ index 8e33cad..0337dc4 100644
        std::ostringstream data;
  
        if (tree.empty()) {
-@@ -1491,12 +1557,19 @@ namespace nvhttp {
+@@ -1491,12 +1563,19 @@ namespace nvhttp {
        host_audio = util::from_view(get_arg(args, "localAudioPlayMode"));
      }
      const auto launch_session = make_launch_session(host_audio, args);
@@ -197,7 +203,7 @@ index 8e33cad..0337dc4 100644
  
        // Probe encoders again before streaming to ensure our chosen
        // encoder matches the active GPU (which could have changed
-@@ -1522,6 +1595,9 @@ namespace nvhttp {
+@@ -1522,6 +1601,9 @@ namespace nvhttp {
        return;
      }
  
@@ -207,7 +213,7 @@ index 8e33cad..0337dc4 100644
      tree.put("root.<xmlattr>.status_code", 200);
      tree.put(
        "root.sessionUrl0",
-@@ -1535,6 +1611,7 @@ namespace nvhttp {
+@@ -1535,6 +1617,7 @@ namespace nvhttp {
      tree.put("root.resume", 1);
  
      rtsp_stream::launch_session_raise(launch_session);
@@ -240,7 +246,7 @@ index 151b8a6..c71236c 100644
        if (hwdevice_type == mem_type_e::dxgi) {
          auto disp = std::make_shared<dxgi::display_ddup_vram_t>();
 diff --git a/src/rtsp.cpp b/src/rtsp.cpp
-index c7135dd..f92ebe7 100644
+index c7135dd..352bb49 100644
 --- a/src/rtsp.cpp
 +++ b/src/rtsp.cpp
 @@ -28,6 +28,8 @@ extern "C" {
@@ -290,7 +296,7 @@ index c7135dd..f92ebe7 100644
 +    if (managed) {
 +      display_lock.lock();
 +      auto pending = server->launch_event.view(0s);
-+      if (!pending || pending->id != session.id || server->session_count() != 0 ||
++      if (!pending || pending->id != session.id || server->session_count() != 0 || !matchdesk_strict_display::managed_host_clear() ||
 +          !matchdesk_strict_display::topology_ok(config::video.matchdesk_strict_display, config::video.matchdesk_strict_monitor_path)) {
 +        respond(sock, session, &option, 503, "Display privacy unavailable", req->sequenceNumber, {});
 +        return;
@@ -314,7 +320,7 @@ index 8fa8dd6..7b71ac9 100644
     * @brief Clear state for the specified launch session.
     * @param launch_session_id The ID of the session to clear.
 diff --git a/src/stream.cpp b/src/stream.cpp
-index 1291c9c..bea6030 100644
+index 1291c9c..c2fa2b7 100644
 --- a/src/stream.cpp
 +++ b/src/stream.cpp
 @@ -25,6 +25,7 @@ extern "C" {
@@ -348,15 +354,16 @@ index 1291c9c..bea6030 100644
    /**
     * @brief Run the broadcast control-channel worker thread.
     *
-@@ -1310,6 +1327,7 @@ namespace stream {
+@@ -1310,6 +1327,8 @@ namespace stream {
      // termination when we shut down.
      auto shutdown_event = mail::man->event<bool>(mail::shutdown);
      auto broadcast_shutdown_event = mail::man->event<bool>(mail::broadcast_shutdown);
 +    auto next_strict_check = std::chrono::steady_clock::time_point {};
++    auto next_host_check = std::chrono::steady_clock::time_point {};
      while (!shutdown_event->peek() && !broadcast_shutdown_event->peek()) {
        bool has_session_awaiting_peer = false;
  
-@@ -1317,6 +1335,10 @@ namespace stream {
+@@ -1317,6 +1336,17 @@ namespace stream {
          auto lg = server->_sessions.lock();
  
          auto now = std::chrono::steady_clock::now();
@@ -364,20 +371,31 @@ index 1291c9c..bea6030 100644
 +        if (check_strict_display) {
 +          next_strict_check = now + 150ms;
 +        }
++
++        bool managed_host_conflict = false;
++        if (matchdesk_strict_display::managed(config::video.matchdesk_strict_display) && now >= next_host_check &&
++            !server->_sessions->empty()) {
++          next_host_check = now + 1s;
++          managed_host_conflict = !matchdesk_strict_display::managed_host_clear();
++        }
  
          KITTY_WHILE_LOOP(auto pos = std::begin(*server->_sessions), pos != std::end(*server->_sessions), {
            // Don't perform additional session processing if we're shutting down
-@@ -1325,6 +1347,9 @@ namespace stream {
+@@ -1325,6 +1355,13 @@ namespace stream {
            }
  
            auto session = *pos;
++          if (managed_host_conflict && session->state.load(std::memory_order_relaxed) == session::state_e::RUNNING) {
++            BOOST_LOG(warning) << "Stopping managed display privacy because a RustDesk or MatchDesk host was detected or could not be ruled out";
++            session::stop(*session);
++          }
 +          if (check_strict_display) {
 +            strict_output_permitted(*session);
 +          }
  
            if (now > session->pingTimeout) {
              auto address = session->control.peer ? platf::from_sockaddr((sockaddr *) &session->control.peer->address.address) : session->control.expected_peer_address;
-@@ -1553,6 +1578,9 @@ namespace stream {
+@@ -1553,6 +1590,9 @@ namespace stream {
        frame_network_latency_logger.first_point_now();
  
        auto session = (session_t *) packet->channel_data;
@@ -387,7 +405,7 @@ index 1291c9c..bea6030 100644
        auto lowseq = session->video.lowseq;
  
        std::string_view payload {(char *) packet->data(), packet->data_size()};
-@@ -1787,6 +1815,9 @@ namespace stream {
+@@ -1787,6 +1827,9 @@ namespace stream {
                batch_info.block_offset = next_shard_to_send;
                batch_info.block_count = current_batch_size;
  
@@ -397,7 +415,7 @@ index 1291c9c..bea6030 100644
                frame_send_batch_latency_logger.first_point_now();
                // Use a batched send if it's supported on this platform
                if (!platf::send_batch(batch_info)) {
-@@ -1878,6 +1909,9 @@ namespace stream {
+@@ -1878,6 +1921,9 @@ namespace stream {
  
        TUPLE_2D_REF(channel_data, packet_data, *packet);
        auto session = (session_t *) channel_data;

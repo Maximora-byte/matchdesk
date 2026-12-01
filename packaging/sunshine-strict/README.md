@@ -11,8 +11,8 @@
 在 Windows 的 Visual Studio x64 开发者命令提示符，可以从本目录构建单独的只读探测器和测试。
 
 ~~~powershell
-cl /nologo /std:c++20 /EHsc /W4 strict_display_probe.cpp user32.lib
-cl /nologo /std:c++20 /EHsc /W4 strict_display_tests.cpp user32.lib
+cl /nologo /std:c++20 /EHsc /W4 strict_display_probe.cpp user32.lib advapi32.lib
+cl /nologo /std:c++20 /EHsc /W4 strict_display_tests.cpp user32.lib advapi32.lib
 .\strict_display_tests.exe
 ~~~
 
@@ -44,6 +44,10 @@ dd_config_revert_delay = 0
 ~~~
 
 受管理模式每次只允许一个待建立或正在运行的串流。Sunshine 切换布局前核对已批准的虚拟屏仍处于活动状态、GDI 捕获源一致且没有镜像到其他目标。切换后确认该虚拟屏是唯一活动目标，再允许启动。捕获和发送帧时沿用严格模式的检查。显示准备、编码器初始化或启动失败，以及 RTSP 握手超时，都会请求恢复原布局。已连接的会话断开时，Sunshine 根据断开恢复设置还原。服务重启后 Sunshine 使用保存在磁盘上的显示状态重试还原。
+
+受管理模式用于只有 Sunshine 的独立 Windows 测试主机。它会在变更显示布局前拒绝已注册的 RustDesk 或 MatchDesk 服务，包括已停止的服务，以及当前运行的已知同名程序。无法读取服务或进程状态时也会拒绝。已开始的会话定期复查，发现冲突会结束会话并请求恢复原布局。可以用 `strict_display_probe.exe --check-managed-host` 预检。
+
+该准入检查覆盖已知服务和可执行文件名。改名后的便携程序、Windows 显示设置和驱动热插拔仍可能改变布局，串流会继续依据显示拓扑检查停止输出。两套远控的共享所有权与崩溃恢复仍待实现。需要共享的版本应在变更前持久保存布局，只有记录的所有者可重放恢复，成功还原后才释放所有权。
 
 验收期间保留本机恢复入口。在串流结束后使用 RustDesk 隐私模式或其他显示布局工具。遇到持续恢复失败时，接回已断开的显示器，检查 Sunshine 日志，并在 Windows 显示设置里恢复布局。
 

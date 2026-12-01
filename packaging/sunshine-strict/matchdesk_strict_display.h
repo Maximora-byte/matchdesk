@@ -10,6 +10,7 @@
 #ifdef _WIN32
 #include <winsock2.h>
 #include <windows.h>
+#include <tlhelp32.h>
 #endif
 
 namespace matchdesk_strict_display {
@@ -100,6 +101,12 @@ namespace matchdesk_strict_display {
            valid_output_id(output_id) && valid_monitor_path(path);
   }
 
+  enum class host_observation { absent, present, unknown };
+
+  constexpr bool coexisting_host_permitted(host_observation service, host_observation process) {
+    return service == host_observation::absent && process == host_observation::absent;
+  }
+
   struct observation {
     bool query_ok;
     unsigned active_paths;
@@ -115,6 +122,59 @@ namespace matchdesk_strict_display {
   }
 
 #ifdef _WIN32
+  inline host_observation registered_desk_host() {
+    const auto manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+    if (!manager) {
+      return host_observation::unknown;
+    }
+    auto state = host_observation::absent;
+    for (const auto *name : {L"RustDesk", L"MatchDesk"}) {
+      const auto service = OpenServiceW(manager, name, SERVICE_QUERY_STATUS);
+      if (service) {
+        // A stopped service can start while the preview owns the display layout.
+        CloseServiceHandle(service);
+        state = host_observation::present;
+        break;
+      }
+      if (GetLastError() != ERROR_SERVICE_DOES_NOT_EXIST) {
+        state = host_observation::unknown;
+        break;
+      }
+    }
+    CloseServiceHandle(manager);
+    return state;
+  }
+
+  inline host_observation running_desk_process() {
+    const auto snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) {
+      return host_observation::unknown;
+    }
+    PROCESSENTRY32W process {};
+    process.dwSize = sizeof(process);
+    auto state = host_observation::unknown;
+    if (Process32FirstW(snapshot, &process)) {
+      do {
+        if (lstrcmpiW(process.szExeFile, L"RustDesk.exe") == 0 ||
+            lstrcmpiW(process.szExeFile, L"MatchDesk.exe") == 0) {
+          state = host_observation::present;
+          break;
+        }
+      } while (Process32NextW(snapshot, &process));
+      if (state != host_observation::present && GetLastError() == ERROR_NO_MORE_FILES) {
+        state = host_observation::absent;
+      }
+    }
+    CloseHandle(snapshot);
+    return state;
+  }
+
+  inline bool managed_host_clear() {
+    const auto service = registered_desk_host();
+    return coexisting_host_permitted(service,
+                                    service == host_observation::absent ? running_desk_process() : host_observation::unknown);
+  }
+
   inline bool matches(std::wstring_view actual, std::string_view expected) {
     const std::wstring wide(expected.begin(), expected.end());
     return !actual.empty() && !wide.empty() &&
@@ -211,6 +271,10 @@ namespace matchdesk_strict_display {
                              expected_source.empty() || matches(output->source.viewGdiDeviceName, expected_source)});
   }
 #else
+  inline bool managed_host_clear() {
+    return false;
+  }
+
   inline bool active_target_matches(std::string_view, std::string_view) {
     return false;
   }
