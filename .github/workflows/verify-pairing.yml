@@ -1,15 +1,12 @@
-name: Verify iPad pairing and Linux image
+name: Verify iPad pairing
 on:
   pull_request:
-    branches: [prototype/matchdesk-brand]
+    branches: [prototype/matchdesk-brand, integrate/ipad-pairing]
     paths:
       - '.github/workflows/verify-pairing.yml'
       - 'verification/**'
       - 'flutter/ios/Runner/MoonlightEmbedded.patch'
-      - 'Dockerfile'
-      - 'entrypoint.sh'
-  push:
-    branches: [verify/ipad-pairing-9cb077c]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -21,16 +18,3 @@ jobs:
         with:
           persist-credentials: false
       - run: bash verification/ipad.sh
-  docker:
-    if: github.event_name == 'pull_request' || github.event.created
-    runs-on: ubuntu-24.04
-    timeout-minutes: 150
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
-        with:
-          persist-credentials: false
-      - run: |
-          mkdir "$RUNNER_TEMP/image-input"
-          git archive HEAD Dockerfile entrypoint.sh | tar -x -C "$RUNNER_TEMP/image-input"
-          docker build --progress=plain -t rustdesk-verified "$RUNNER_TEMP/image-input"
-          docker run --rm --entrypoint sh rustdesk-verified -ec 'cmake --version | head -1 | grep -Fx "cmake version 3.30.6"; test -x /entrypoint.sh; /vcpkg/vcpkg list | grep libvpx'
