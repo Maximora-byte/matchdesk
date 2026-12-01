@@ -1095,21 +1095,23 @@ index ace3da2..007526a 100644
  + (instancetype) requestForResponse:(id<Response>)response withUrlRequest:(NSURLRequest*)req fallbackError:(int)error fallbackRequest:(NSURLRequest*) fallbackReq;
  + (instancetype) requestForResponse:(id<Response>)response withUrlRequest:(NSURLRequest*)req;
 diff --git a/Limelight/Network/HttpResponse.h b/Limelight/Network/HttpResponse.h
-index 70478a5..965e764 100644
+index 70478a5..5cdc589 100644
 --- a/Limelight/Network/HttpResponse.h
 +++ b/Limelight/Network/HttpResponse.h
-@@ -22,6 +22,9 @@ static NSString* TAG_STATUS_MESSAGE = @"status_message";
+@@ -22,6 +22,11 @@ static NSString* TAG_STATUS_MESSAGE = @"status_message";
  @interface HttpResponse : NSObject <Response>
  
  - (void) populateWithData:(NSData*)data;
 +@property (nonatomic, readonly) BOOL matchDeskPrivacyActive;
 +@property (nonatomic, readonly) BOOL matchDeskPrivacyStrict;
++@property (nonatomic, readonly) NSString *matchDeskPrivateLaunchURL;
++@property (nonatomic, readonly) NSString *matchDeskPrivateResumeURL;
 +
  - (void) parseData;
  - (NSString*) getStringTag:(NSString*)tag;
  - (BOOL) getIntTag:(NSString *)tag value:(NSInteger*)value;
 diff --git a/Limelight/Network/HttpResponse.m b/Limelight/Network/HttpResponse.m
-index 5cb398d..ced76d0 100644
+index 5cb398d..66f002e 100644
 --- a/Limelight/Network/HttpResponse.m
 +++ b/Limelight/Network/HttpResponse.m
 @@ -8,6 +8,7 @@
@@ -1120,21 +1122,31 @@ index 5cb398d..ced76d0 100644
  #import <libxml2/libxml/xmlreader.h>
  
  @implementation HttpResponse {
-@@ -39,6 +40,8 @@
+@@ -39,6 +40,10 @@
  }
  
  - (void) parseData {
 +    _matchDeskPrivacyActive = NO;
 +    _matchDeskPrivacyStrict = NO;
++    _matchDeskPrivateLaunchURL = nil;
++    _matchDeskPrivateResumeURL = nil;
      _elements = [[NSMutableDictionary alloc] init];
      xmlDocPtr docPtr = xmlParseMemory([self.data bytes], (int)[self.data length]);
      if (docPtr == NULL) {
-@@ -53,6 +56,8 @@
+@@ -53,6 +58,16 @@
          return;
      }
  
 +    _matchDeskPrivacyActive = MatchDeskPrivacyStateIsActive(node);
 +    _matchDeskPrivacyStrict = MatchDeskPrivacyPolicyIsStrict(node);
++    const xmlChar *launchURL = MatchDeskPrivacySessionURL(node, BAD_CAST "gamesession");
++    const xmlChar *resumeURL = MatchDeskPrivacySessionURL(node, BAD_CAST "resume");
++    if (launchURL != NULL) {
++        _matchDeskPrivateLaunchURL = [NSString stringWithUTF8String:(const char *)launchURL];
++    }
++    if (resumeURL != NULL) {
++        _matchDeskPrivateResumeURL = [NSString stringWithUTF8String:(const char *)resumeURL];
++    }
      xmlChar* statusStr = xmlGetProp(node, (const xmlChar*)[TAG_STATUS_CODE UTF8String]);
      if (statusStr != NULL) {
          int status = (int)[[NSString stringWithUTF8String:(const char*)statusStr] longLongValue];
@@ -1153,19 +1165,21 @@ index 1c50994..bc9a18d 100644
  - (void) searchForHosts;
 diff --git a/Limelight/Network/MatchDeskPrivacyState.h b/Limelight/Network/MatchDeskPrivacyState.h
 new file mode 100644
-index 0000000..28d6882
+index 0000000..c14029e
 --- /dev/null
 +++ b/Limelight/Network/MatchDeskPrivacyState.h
-@@ -0,0 +1,35 @@
+@@ -0,0 +1,92 @@
 +#pragma once
 +
 +#include <stdbool.h>
++#include <stdlib.h>
++#include <string.h>
 +#include <libxml/tree.h>
++#include <libxml/uri.h>
 +
-+static inline bool MatchDeskRootFieldEquals(xmlNodePtr root, const xmlChar *name,
-+                                           const xmlChar *expected) {
++static inline const xmlChar *MatchDeskRootFieldText(xmlNodePtr root, const xmlChar *name) {
 +    if (root == NULL || !xmlStrEqual(root->name, BAD_CAST "root")) {
-+        return false;
++        return NULL;
 +    }
 +
 +    xmlNodePtr state = NULL;
@@ -1173,7 +1187,7 @@ index 0000000..28d6882
 +        if (child->type == XML_ELEMENT_NODE && child->ns == NULL &&
 +            xmlStrEqual(child->name, name)) {
 +            if (state != NULL) {
-+                return false;
++                return NULL;
 +            }
 +            state = child;
 +        }
@@ -1181,8 +1195,13 @@ index 0000000..28d6882
 +
 +    xmlNodePtr value = state == NULL ? NULL : state->children;
 +    return value != NULL && value->next == NULL &&
-+           (value->type == XML_TEXT_NODE || value->type == XML_CDATA_SECTION_NODE) &&
-+           xmlStrEqual(value->content, expected);
++           (value->type == XML_TEXT_NODE || value->type == XML_CDATA_SECTION_NODE)
++        ? value->content : NULL;
++}
++
++static inline bool MatchDeskRootFieldEquals(xmlNodePtr root, const xmlChar *name,
++                                           const xmlChar *expected) {
++    return xmlStrEqual(MatchDeskRootFieldText(root, name), expected);
 +}
 +
 +static inline bool MatchDeskPrivacyStateIsActive(xmlNodePtr root) {
@@ -1191,6 +1210,56 @@ index 0000000..28d6882
 +
 +static inline bool MatchDeskPrivacyPolicyIsStrict(xmlNodePtr root) {
 +    return MatchDeskRootFieldEquals(root, BAD_CAST "MatchDeskPrivacyPolicy", BAD_CAST "strict");
++}
++
++static inline bool MatchDeskValidRTSPSessionURL(const char *url) {
++    // Connection's fixed URL buffer is 128 bytes, including the terminator.
++    if (url == NULL || strlen(url) >= 128 || strpbrk(url, " \t\r\n") != NULL) {
++        return false;
++    }
++
++    const char *authority;
++    if (strncmp(url, "rtsp://", 7) == 0) {
++        authority = url + 7;
++    } else if (strncmp(url, "rtspenc://", 10) == 0) {
++        authority = url + 10;
++    } else {
++        return false;
++    }
++    const char *authorityEnd = authority + strcspn(authority, "/?#");
++    const char *separator = strrchr(url, ':');
++    // common-c uses the last colon. Keep its authority and port parse unambiguous.
++    // Its SDP target also has an address buffer sized for a bracketed IPv6 address.
++    if (separator == NULL || separator <= authority || separator >= authorityEnd ||
++        separator - authority >= 48 || memchr(authority, '@', (size_t)(authorityEnd - authority)) != NULL) {
++        return false;
++    }
++
++    const char *portStart = separator + 1;
++    if (*portStart < '0' || *portStart > '9') {
++        return false;
++    }
++    char *portEnd = NULL;
++    unsigned long port = strtoul(portStart, &portEnd, 10);
++    if (portEnd != authorityEnd || port == 0 || port > 65535) {
++        return false;
++    }
++
++    xmlURIPtr uri = xmlParseURI(url);
++    bool valid = uri != NULL && uri->server != NULL && uri->server[0] != '\0' &&
++                 uri->user == NULL && uri->port == (int)port;
++    if (uri != NULL) {
++        xmlFreeURI(uri);
++    }
++    return valid;
++}
++
++static inline const xmlChar *MatchDeskPrivacySessionURL(xmlNodePtr root, const xmlChar *successTag) {
++    if (!MatchDeskPrivacyStateIsActive(root) || !MatchDeskRootFieldEquals(root, successTag, BAD_CAST "1")) {
++        return NULL;
++    }
++    const xmlChar *url = MatchDeskRootFieldText(root, BAD_CAST "sessionUrl0");
++    return MatchDeskValidRTSPSessionURL((const char *)url) ? url : NULL;
 +}
 diff --git a/Limelight/Network/ServerInfoResponse.m b/Limelight/Network/ServerInfoResponse.m
 index e210369..68251c9 100644
@@ -1455,7 +1524,7 @@ index 277d6fe..cbec4f2 100644
  - (NSString*) getStatsOverlayText;
  
 diff --git a/Limelight/Stream/StreamManager.m b/Limelight/Stream/StreamManager.m
-index e776fee..0d915a3 100644
+index e776fee..1aaec3f 100644
 --- a/Limelight/Stream/StreamManager.m
 +++ b/Limelight/Stream/StreamManager.m
 @@ -7,6 +7,7 @@
@@ -1551,7 +1620,7 @@ index e776fee..0d915a3 100644
      
 -    // Populate RTSP session URL from launch/resume response
 +    if (_config.matchDeskRequirePrivacy && !privacyConfirmed) {
-+        [_callbacks launchFailed:@"The host did not confirm privacy for this stream."];
++        [_callbacks launchFailed:@"The host did not return a valid privacy-confirmed stream."];
 +        return;
 +    }
 +
@@ -1628,11 +1697,15 @@ index e776fee..0d915a3 100644
      NSString *gameSession = [launchResp getStringTag:@"gamesession"];
      if (![launchResp isStatusOk]) {
          [_callbacks launchFailed:launchResp.statusMessage];
-@@ -126,12 +203,16 @@
+@@ -125,13 +202,19 @@
+         return FALSE;
      }
      
-     *sessionUrl = [launchResp getStringTag:@"sessionUrl0"];
-+    *privacyConfirmed = request.matchDeskPairedHTTPSResponse && launchResp.matchDeskPrivacyActive;
+-    *sessionUrl = [launchResp getStringTag:@"sessionUrl0"];
++    *sessionUrl = _config.matchDeskRequirePrivacy
++        ? launchResp.matchDeskPrivateLaunchURL : [launchResp getStringTag:@"sessionUrl0"];
++    *privacyConfirmed = request.matchDeskPairedHTTPSResponse && launchResp.matchDeskPrivacyActive &&
++                        (!_config.matchDeskRequirePrivacy || *sessionUrl != nil);
      return TRUE;
  }
  
@@ -1647,15 +1720,19 @@ index e776fee..0d915a3 100644
      NSString* resume = [resumeResp getStringTag:@"resume"];
      if (![resumeResp isStatusOk]) {
          [_callbacks launchFailed:resumeResp.statusMessage];
-@@ -144,6 +225,7 @@
+@@ -143,7 +226,10 @@
+         return FALSE;
      }
      
-     *sessionUrl = [resumeResp getStringTag:@"sessionUrl0"];
-+    *privacyConfirmed = request.matchDeskPairedHTTPSResponse && resumeResp.matchDeskPrivacyActive;
+-    *sessionUrl = [resumeResp getStringTag:@"sessionUrl0"];
++    *sessionUrl = _config.matchDeskRequirePrivacy
++        ? resumeResp.matchDeskPrivateResumeURL : [resumeResp getStringTag:@"sessionUrl0"];
++    *privacyConfirmed = request.matchDeskPairedHTTPSResponse && resumeResp.matchDeskPrivacyActive &&
++                        (!_config.matchDeskRequirePrivacy || *sessionUrl != nil);
      return TRUE;
  }
  
-@@ -178,13 +260,20 @@
+@@ -178,13 +264,20 @@
          hostProcessingString = @"";
      }
      
