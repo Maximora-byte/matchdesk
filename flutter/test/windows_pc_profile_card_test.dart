@@ -78,6 +78,79 @@ void main() {
     expect(find.text('Open desktop'), findsNothing);
   }, variant: ios);
 
+  testWidgets('LAN address opens desktop and files for the same device',
+      (tester) async {
+    String? saved;
+    final opened = <String>[];
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: WindowsPcProfileCard(
+          initialProfile: '',
+          saveProfile: (value) async => saved = value,
+          connectDesktop: (id) => opened.add('desktop:$id'),
+          connectFiles: (id) => opened.add('file:$id'),
+          translate: (name) => name,
+          streamingAvailable: false,
+        ),
+      ),
+    ));
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    final endpoint = find.byType(TextFormField).first;
+    await tester.enterText(endpoint, 'office.local:65536');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(saved, isNull);
+    await tester.enterText(endpoint, 'office.local:21118');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(saved!), {'peerId': 'office.local:21118', 'host': ''});
+    await tester.tap(find.text('Open desktop'));
+    await tester.tap(find.text('Transfer file'));
+    expect(opened, [
+      'desktop:office.local:21118',
+      'file:office.local:21118',
+    ]);
+  }, variant: ios);
+
+  for (final address in [
+    '192.168.1.20:25001',
+    'office.local:25002',
+    'fd00::',
+    '[::1]',
+    '[::1]:25003',
+    '::ffff:192.168.1.20',
+  ]) {
+    testWidgets('device card routes $address to desktop and files',
+        (tester) async {
+      final opened = <String>[];
+      String? saved;
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: WindowsPcProfileCard(
+            initialProfile: '',
+            saveProfile: (profile) async => saved = profile,
+            connectDesktop: (peer) => opened.add('desktop:$peer'),
+            connectFiles: (peer) => opened.add('files:$peer'),
+            translate: (name) => name,
+            streamingAvailable: false,
+          ),
+        ),
+      ));
+
+      await tester.tap(find.text('Add'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField).first, address);
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(saved, isNotNull);
+      expect(jsonDecode(saved!)['peerId'], address);
+      await tester.tap(find.text('Open desktop'));
+      await tester.tap(find.text('Transfer file'));
+      expect(opened, ['desktop:$address', 'files:$address']);
+    }, variant: ios);
+  }
+
   testWidgets('remote desktop stays available without the streaming engine',
       (tester) async {
     String? opened;

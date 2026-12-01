@@ -436,26 +436,21 @@ impl Client {
         if config::is_incoming_only() && !is_switch_sides_back(conn_type, &interface).await {
             bail!("Incoming only mode");
         }
-        // to-do: remember the port for each peer, so that we can retry easier
-        if hbb_common::is_ip_str(peer) {
+        let direct_addr = if let Some(address) =
+            crate::direct_access::ipv6_endpoint(peer, (RELAY_PORT + 1) as u16)
+        {
+            Some(address.to_string())
+        } else if hbb_common::is_ip_str(peer) {
+            Some(check_port(peer, RELAY_PORT + 1))
+        } else if hbb_common::is_domain_port_str(peer) {
+            Some(peer.to_owned())
+        } else {
+            None
+        };
+        if let Some(address) = direct_addr {
             return Ok((
                 (
-                    connect_tcp_local(check_port(peer, RELAY_PORT + 1), None, CONNECT_TIMEOUT)
-                        .await?,
-                    true,
-                    None,
-                    None,
-                    "TCP",
-                ),
-                (0, "".to_owned()),
-                false,
-            ));
-        }
-        // Allow connect to {domain}:{port}
-        if hbb_common::is_domain_port_str(peer) {
-            return Ok((
-                (
-                    connect_tcp_local(peer, None, CONNECT_TIMEOUT).await?,
+                    connect_tcp_local(address, None, CONNECT_TIMEOUT).await?,
                     true,
                     None,
                     None,
