@@ -837,6 +837,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Wake on LAN", "网络唤醒"),
         ("Streaming settings", "串流设置"),
         ("Leave stream and transfer files", "退出串流并传输文件"),
+        ("Confirm file transfer target", "确认文件传输目标"),
+        ("Confirm that both addresses belong to the same computer.", "请确认两个地址属于同一台电脑。"),
         ("Apply these settings in Moonlight on Android.", "请在 Android 上的 Moonlight 中手动应用这些设置。"),
         ("These settings apply when MatchDesk starts Moonlight.", "MatchDesk 启动 Moonlight 时会应用这些设置。"),
         ("Display mode", "显示模式"),

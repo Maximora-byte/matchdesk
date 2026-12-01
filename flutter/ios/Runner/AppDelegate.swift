@@ -3,6 +3,9 @@ import Flutter
 import AVFoundation
 #if MOONLIGHT_PROTOTYPE
 import CoreData
+#if MOONLIGHT_PROTOTYPE
+import CryptoKit
+#endif
 #endif
 
 @main
@@ -155,8 +158,13 @@ import CoreData
       let didPresent = {
         if openFilesTitle == nil { result(nil) }
       }
-      let didExit: (Bool) -> Void = { openFiles in
-        if openFilesTitle != nil { result(openFiles) }
+      let didExit: (Data?) -> Void = { certificate in
+        if openFilesTitle != nil {
+          let fingerprint = certificate.map {
+            SHA256.hash(data: $0).map { String(format: "%02x", $0) }.joined()
+          }
+          result(fingerprint)
+        }
       }
       if arguments["useTailnet"] as? Bool == true {
 #if MOONLIGHT_TAILNET
@@ -180,7 +188,7 @@ import CoreData
 #if MOONLIGHT_TAILNET
   private func openTailnetMoonlight(from controller: FlutterViewController, peer: String,
                                    streamProfile: [String: NSNumber]?, openFilesTitle: String?,
-                                   didPresent: @escaping () -> Void, didExit: @escaping (Bool) -> Void,
+                                   didPresent: @escaping () -> Void, didExit: @escaping (Data?) -> Void,
                                    result: @escaping FlutterResult) {
     let tailnet = moonlightTailnet
     let sceneGeneration = tailnetSceneGeneration
@@ -198,10 +206,10 @@ import CoreData
           result(FlutterError(code: "window_unavailable", message: "Return to MatchDesk before opening game streaming.", details: nil))
           return
         }
-        let onExit: (Bool) -> Void = { [weak self] openFiles in
+        let onExit: (Data?) -> Void = { [weak self] certificate in
           let isCurrentScene = self?.tailnetSceneGeneration == sceneGeneration
           if isCurrentScene { tailnet.closeForwarding() }
-          didExit(openFiles && isCurrentScene)
+          didExit(isCurrentScene ? certificate : nil)
         }
         if let error = MoonlightBridge.present(from: controller, address: address, loopbackOnly: true,
                                                streamProfile: streamProfile, openFilesTitle: openFilesTitle,
