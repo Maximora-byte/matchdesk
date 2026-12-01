@@ -232,6 +232,29 @@ void main() {
     });
   });
 
+  test('iOS requests host privacy only for the PC that requires it', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    final launches = <Object?>[];
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(embeddedChannel,
+        (call) async {
+      launches.add(call.arguments);
+      return null;
+    });
+
+    final required = MatchDeskStreamProfile.fromJson({'requirePrivacy': true});
+    await MatchDeskStreaming.open(host: 'protected.local', profile: required);
+    await MatchDeskStreaming.open(host: 'stock.local');
+
+    expect(required.toJson(), {'requirePrivacy': true});
+    expect(launches, [
+      {
+        'host': 'protected.local',
+        'streamProfile': {'requirePrivacy': true},
+      },
+      {'host': 'stock.local'},
+    ]);
+  });
+
   test('iOS keeps using the built-in Tailnet route when selected', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     MethodCall? launch;

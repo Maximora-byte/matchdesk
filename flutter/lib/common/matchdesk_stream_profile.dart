@@ -9,6 +9,7 @@ class MatchDeskStreamProfile {
     this.trackpad,
     this.swapButtons,
     this.hdr,
+    this.requirePrivacy = false,
   });
 
   static const office = MatchDeskStreamProfile(
@@ -45,6 +46,7 @@ class MatchDeskStreamProfile {
   final bool? trackpad;
   final bool? swapButtons;
   final bool? hdr;
+  final bool requirePrivacy;
 
   factory MatchDeskStreamProfile.fromJson(Object? value) {
     if (value is! Map<String, dynamic>) return const MatchDeskStreamProfile();
@@ -59,6 +61,7 @@ class MatchDeskStreamProfile {
       trackpad: _valid(value['trackpad'], const [true, false]),
       swapButtons: _valid(value['swapButtons'], const [true, false]),
       hdr: _valid(value['hdr'], const [true, false]),
+      requirePrivacy: value['requirePrivacy'] == true,
     );
   }
 
@@ -66,6 +69,7 @@ class MatchDeskStreamProfile {
       value is T && choices.contains(value) ? value : null;
 
   Map<String, Object> toJson() => {
+        if (requirePrivacy) 'requirePrivacy': true,
         if (resolution case final value?) 'resolution': value,
         if (swapCommandControl case final value?) 'swapCommandControl': value,
         if (fps case final value?) 'fps': value,
@@ -80,6 +84,7 @@ class MatchDeskStreamProfile {
   bool get hasOverrides => toJson().isNotEmpty;
 
   Map<String, Object> embeddedArguments() => {
+        if (requirePrivacy) 'requirePrivacy': true,
         if (swapCommandControl case final value?) 'swapCommandControl': value,
         if (swapButtons case final value?) 'swapButtons': value,
         if (_valid(resolution, resolutions) case final value?)

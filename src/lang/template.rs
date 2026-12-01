@@ -826,6 +826,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("install-directory-not-empty-tip", ""),
         ("Request approval", ""),
         ("Swap Command and Ctrl", ""),
+        ("Require host privacy", ""),
+        ("Start streaming only when Sunshine confirms privacy.", ""),
         ("Forever", ""),
         ("Pair in Moonlight", ""),
         ("Paste the copied host address in Moonlight.", ""),
