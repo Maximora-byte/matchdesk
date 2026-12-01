@@ -66,7 +66,7 @@ jobs:
           git fetch --depth=1 origin "$pin"
           git checkout --detach FETCH_HEAD
           git apply --whitespace=error "$code/sunshine-v2026.914.233613.patch"
-          cp "$code/matchdesk_strict_display.h" src/
+          cp "$code/matchdesk_strict_display.h" "$code/matchdesk_display_owner.h" src/
           g++ -std=c++20 -Wall -Wextra -Werror "$code/strict_display_tests.cpp" -o strict-display-tests.exe -luser32 -ladvapi32
           ./strict-display-tests.exe
           git -c core.longpaths=true submodule update --init --recursive --depth=1 --jobs=4
@@ -75,6 +75,10 @@ jobs:
           g++ -std=c++20 -Wall -Wextra -Werror -I"$lib/src/common/include" "$code/durable_persistence_tests.cpp" \
             "$lib/src/common/file_settings_persistence.cpp" "$lib/src/common/logging.cpp" -o durable-persistence-tests.exe
           ./durable-persistence-tests.exe
+          g++ -std=c++20 -Wall -Wextra -Werror -municode -I"$lib/src/common/include" "$code/display_owner_tests.cpp" \
+            "$lib/src/common/file_settings_persistence.cpp" "$lib/src/common/logging.cpp" -o display-owner-tests.exe \
+            -ladvapi32 -lole32 -lshell32 -luuid
+          ./display-owner-tests.exe
           cmake -B build-display-tests -G Ninja -S "$lib" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=ON -DBUILD_DOCS=OFF
           cmake --build build-display-tests --target test_libdisplaydevice --parallel 2
           ctest --test-dir build-display-tests -R ManagedTopology --output-on-failure --no-tests=error
