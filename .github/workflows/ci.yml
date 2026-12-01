@@ -10,19 +10,24 @@ env:
 on:
   workflow_dispatch:
   pull_request:
-    paths-ignore:
-      - "docs/**"
-      - "README.md"
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!README.md'
+      - '!.github/workflows/**'
+      - '.github/workflows/ci.yml'
   push:
-    branches:
-      - master
-    paths-ignore:
-      - ".github/**"
-      - "docs/**"
-      - "README.md"
-      - "res/**"
-      - "appimage/**"
-      - "flatpak/**"
+    branches: [prototype/matchdesk-brand]
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!README.md'
+      - '!.github/workflows/**'
+      - '.github/workflows/ci.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # ensure_cargo_fmt:
@@ -68,6 +73,7 @@ jobs:
   build:
     name: ${{ matrix.job.target }} (${{ matrix.job.os }})
     runs-on: ${{ matrix.job.os }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -82,7 +88,7 @@ jobs:
           # - { target: x86_64-pc-windows-gnu       , os: windows-2022                  }
           # - { target: x86_64-pc-windows-msvc      , os: windows-2022                  }
           # - { target: aarch64-pc-windows-msvc     , os: windows-11-arm                }
-          - { target: x86_64-unknown-linux-gnu    , os: ubuntu-24.04                  }
+          - { target: x86_64-unknown-linux-gnu, os: ubuntu-24.04, use-cross: false }
           # - { target: x86_64-unknown-linux-musl   , os: ubuntu-20.04, use-cross: true }
     steps:
     - name: Free Disk Space (Ubuntu)
@@ -144,11 +150,34 @@ jobs:
           # aarch64-unknown-linux-gnu) sudo apt-get -y update ; sudo apt-get -y install gcc-aarch64-linux-gnu ;;
         esac
 
-    - name: Setup vcpkg with Github Actions binary cache
-      uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
+    - name: Check out pinned vcpkg ports
+      uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
       with:
-        vcpkgDirectory: /opt/artifacts/vcpkg
-        vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
+        repository: microsoft/vcpkg
+        ref: ${{ env.VCPKG_COMMIT_ID }}
+        path: .ci-vcpkg
+        persist-credentials: false
+
+    - name: Install pinned Linux vcpkg tool
+      shell: bash
+      run: |
+        set -euo pipefail
+        root="$GITHUB_WORKSPACE/.ci-vcpkg"
+        source "$root/scripts/vcpkg-tool-metadata.txt"
+        url="https://github.com/microsoft/vcpkg-tool/releases/download/$VCPKG_TOOL_RELEASE_TAG/vcpkg-glibc"
+        for attempt in 1 2 3; do
+          # Obtain a fresh release-asset redirect on every attempt.
+          if curl --fail --location --silent --show-error --max-time 120 \
+              "$url?run=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$attempt" -o "$root/vcpkg"; then
+            break
+          fi
+          if [[ "$attempt" == 3 ]]; then exit 1; fi
+          sleep 3
+        done
+        printf '%s  %s\n' "$VCPKG_GLIBC_SHA" "$root/vcpkg" | sha512sum --check --status
+        chmod +x "$root/vcpkg"
+        "$root/vcpkg" version
+        echo "VCPKG_ROOT=$root" >> "$GITHUB_ENV"
 
     - name: Install vcpkg dependencies
       run: |
@@ -180,11 +209,6 @@ jobs:
         use-cross: ${{ matrix.job.use-cross }}
         command: build
         args: --locked --target=${{ matrix.job.target }}
-
-    - name: clean
-      shell: bash
-      run: |
-        cargo clean
 
     # - name: Strip debug information from executable
     #   id: strip
@@ -238,7 +262,6 @@ jobs:
             ;;
         esac;
 
-        #deprecated echo ::set-output name=CARGO_TEST_OPTIONS::${CARGO_TEST_OPTIONS}
         echo "CARGO_TEST_OPTIONS=${CARGO_TEST_OPTIONS}" >> $GITHUB_ENV
         echo "CARGO_TEST_OPTIONS=${CARGO_TEST_OPTIONS}" >> $GITHUB_OUTPUT
 
