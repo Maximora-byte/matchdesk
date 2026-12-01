@@ -89,6 +89,7 @@ try {
         if ($_.Exception.Message -notlike '*already contains MatchDesk.exe*') { throw }
     }
 
+    Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $sourceCommit = 'a' * 40
     $sharedManifest = [ordered]@{
