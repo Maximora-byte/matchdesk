@@ -175,9 +175,13 @@ $fixturePath = Join-Path $work 'app.ps1'
 @('param([string]$Marker)', '[IO.File]::WriteAllText($Marker, "started")', 'Start-Sleep -Seconds 30') |
     Set-Content -LiteralPath $fixturePath -Encoding ascii
 $appName = 'Paired admission fixture'
+$desktopName = 'Paired admission desktop'
 $ps = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
 $appCommand = '"{0}" -NoProfile -NonInteractive -File "{1}" -Marker "{2}"' -f $ps, $fixturePath, $appMarker
-@{ env = @{}; apps = @(@{ name = $appName; cmd = $appCommand; 'working-dir' = $work; 'auto-detach' = $false }) } |
+@{ env = @{}; apps = @(
+    @{ name = $appName; cmd = $appCommand; 'working-dir' = $work; 'auto-detach' = $false },
+    @{ name = $desktopName; cmd = '' }
+) } |
     ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $appPath -Encoding utf8NoBOM
 
 $basePort = 48089
@@ -252,7 +256,8 @@ try {
     }
     $apps = Get-SmokeXml $paired $https 'applist' @{ uniqueid = $identity }
     $appId = ($apps.root.App | Where-Object { $_.AppTitle -eq $appName } | Select-Object -First 1).ID
-    if (-not $appId) { throw 'The authenticated app list did not contain the fixture.' }
+    $desktopId = ($apps.root.App | Where-Object { $_.AppTitle -eq $desktopName } | Select-Object -First 1).ID
+    if (-not $appId -or -not $desktopId) { throw 'The authenticated app list did not contain both fixtures.' }
     $request = @{
         uniqueid = $identity; appid = $appId; mode = '640x480x30'; localAudioPlayMode = '0'
         rikey = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(16))
@@ -265,21 +270,26 @@ try {
     Write-SmokeSummary 'Fresh certificate pairing and pinned HTTPS succeeded. Strict-disabled serverinfo omitted privacy fields and explicit protected launch was refused before app start or display changes.'
 
     $request.Remove('matchDeskRequirePrivacy')
+    # The supported commandless Desktop entry creates an idle session without launching any process.
+    $request.appid = $desktopId
     $ordinary = Get-SmokeXml $paired $https 'launch' $request
     if ($null -ne $ordinary.root.MatchDeskPrivacyState) { throw 'An ordinary launch reported strict privacy confirmation.' }
     if ($ordinary.root.status_code -eq '200' -and $ordinary.root.gamesession -eq '1') {
-        $deadline = [DateTime]::UtcNow.AddSeconds(3)
-        while (-not (Test-Path -LiteralPath $appMarker) -and [DateTime]::UtcNow -lt $deadline) {
-            Start-Sleep -Milliseconds 150
+        $running = (Get-SmokeXml $paired $https 'serverinfo' @{ uniqueid = $identity }).root.currentgame
+        if ($running -ne $desktopId) {
+            throw 'Ordinary launch did not create the commandless Desktop session required to reach resume.'
         }
-        if (-not (Test-Path -LiteralPath $appMarker)) { throw 'Ordinary launch did not start the disposable fixture.' }
         $request.matchDeskRequirePrivacy = '1'
         Assert-PrivacyRefusal (Get-SmokeXml $paired $https 'resume' $request) 'resume'
-        if ([PairedAdmissionSmokeInterop]::Fingerprint() -cne $before) { throw 'A refused resume changed topology.' }
+        $stillRunning = (Get-SmokeXml $paired $https 'serverinfo' @{ uniqueid = $identity }).root.currentgame
+        if ($stillRunning -ne $desktopId -or (Test-Path -LiteralPath $appMarker) -or
+                [PairedAdmissionSmokeInterop]::Fingerprint() -cne $before) {
+            throw 'A refused resume changed the existing session, started the marker app, or changed topology.'
+        }
         $null = Get-SmokeXml $paired $https 'cancel' @{ uniqueid = $identity }
-        Write-SmokeSummary 'Ordinary launch completed without privacy confirmation. Explicit protected resume was refused with the harmless app running and unchanged display paths.'
+        Write-SmokeSummary 'Ordinary commandless Desktop launch completed without privacy confirmation. Explicit protected resume was refused without changing the active session or display paths.'
     } else {
-        Write-SmokeSummary "Ordinary launch returned $($ordinary.root.status_code) without privacy confirmation. Protected resume was not reached because the runner did not start the fixture: $($ordinary.root.status_message)"
+        Write-SmokeSummary "Ordinary Desktop launch returned $($ordinary.root.status_code) without privacy confirmation. Protected resume was not reached because the Desktop session did not start: $($ordinary.root.status_message)"
     }
 } finally {
     $exited = $true
