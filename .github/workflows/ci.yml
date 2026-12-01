@@ -156,6 +156,7 @@ jobs:
         repository: microsoft/vcpkg
         ref: ${{ env.VCPKG_COMMIT_ID }}
         path: .ci-vcpkg
+        fetch-depth: 0
         persist-credentials: false
 
     - name: Install pinned Linux vcpkg tool
