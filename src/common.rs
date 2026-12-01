@@ -3077,7 +3077,9 @@ pub fn get_control_permission(
 }
 
 pub fn is_direct_ip_access(peer: &str) -> bool {
-    hbb_common::is_ip_str(peer) || hbb_common::is_domain_port_str(peer)
+    crate::direct_access::ipv6_endpoint(peer, (config::RELAY_PORT + 1) as u16).is_some()
+        || hbb_common::is_ip_str(peer)
+        || hbb_common::is_domain_port_str(peer)
 }
 
 // Align the maximum length of the peer id to the maximum length of the peer id in the server.
