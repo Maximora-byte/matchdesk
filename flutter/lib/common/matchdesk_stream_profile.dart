@@ -1,13 +1,29 @@
 class MatchDeskStreamProfile {
   const MatchDeskStreamProfile({
     this.resolution,
+    this.swapCommandControl,
     this.fps,
     this.bitrate,
     this.codec,
     this.displayMode,
     this.trackpad,
     this.swapButtons,
+    this.hdr,
+    this.requirePrivacy = false,
   });
+
+  static const office = MatchDeskStreamProfile(
+    resolution: '1920x1080',
+    fps: 60,
+    bitrate: 20000,
+    hdr: false,
+  );
+  static const game = MatchDeskStreamProfile(
+    resolution: '1920x1080',
+    fps: 120,
+    bitrate: 40000,
+    hdr: false,
+  );
 
   static const resolutions = [
     '1280x720',
@@ -22,23 +38,30 @@ class MatchDeskStreamProfile {
   static const displayModes = ['fullscreen', 'windowed', 'borderless'];
 
   final String? resolution;
+  final bool? swapCommandControl;
   final int? fps;
   final int? bitrate;
   final String? codec;
   final String? displayMode;
   final bool? trackpad;
   final bool? swapButtons;
+  final bool? hdr;
+  final bool requirePrivacy;
 
   factory MatchDeskStreamProfile.fromJson(Object? value) {
     if (value is! Map<String, dynamic>) return const MatchDeskStreamProfile();
     return MatchDeskStreamProfile(
       resolution: _valid(value['resolution'], resolutions),
+      swapCommandControl:
+          _valid(value['swapCommandControl'], const [true, false]),
       fps: _valid(value['fps'], frameRates),
       bitrate: _valid(value['bitrate'], bitrates),
       codec: _valid(value['codec'], codecs),
       displayMode: _valid(value['displayMode'], displayModes),
       trackpad: _valid(value['trackpad'], const [true, false]),
       swapButtons: _valid(value['swapButtons'], const [true, false]),
+      hdr: _valid(value['hdr'], const [true, false]),
+      requirePrivacy: value['requirePrivacy'] == true,
     );
   }
 
@@ -46,22 +69,29 @@ class MatchDeskStreamProfile {
       value is T && choices.contains(value) ? value : null;
 
   Map<String, Object> toJson() => {
+        if (requirePrivacy) 'requirePrivacy': true,
         if (resolution case final value?) 'resolution': value,
+        if (swapCommandControl case final value?) 'swapCommandControl': value,
         if (fps case final value?) 'fps': value,
         if (bitrate case final value?) 'bitrate': value,
         if (codec case final value?) 'codec': value,
         if (displayMode case final value?) 'displayMode': value,
         if (trackpad case final value?) 'trackpad': value,
         if (swapButtons case final value?) 'swapButtons': value,
+        if (hdr case final value?) 'hdr': value,
       };
 
   bool get hasOverrides => toJson().isNotEmpty;
 
   Map<String, Object> embeddedArguments() => {
+        if (requirePrivacy) 'requirePrivacy': true,
+        if (swapCommandControl case final value?) 'swapCommandControl': value,
+        if (swapButtons case final value?) 'swapButtons': value,
         if (_valid(resolution, resolutions) case final value?)
           'resolution': value,
         if (_valid(fps, embeddedFrameRates) case final value?) 'fps': value,
         if (_valid(bitrate, bitrates) case final value?) 'bitrate': value,
+        if (hdr case final value?) 'hdr': value,
       };
 
   Map<String, Object> androidArguments() {

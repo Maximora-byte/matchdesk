@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -421,6 +422,84 @@ void main() {
     expect(streamCall?.method, 'open');
     expect(streamCall?.arguments, {'host': 'gaming-pc.local'});
     expect(connectedId, '123456789');
+  }, variant: ios);
+
+  testWidgets(
+      'stream file handoff confirms the saved endpoint and host identity',
+      (tester) async {
+    const certificate =
+        '3475ba1daacff2f92c8f5a6f8cf5fe26cc676daf3bbc7252d5b9b99f46604bb6';
+    const newCertificate =
+        '2550da82ee952ebbdde2eb0b72c51dcb0af2345962ed401d16158291df314876';
+    var result = Completer<String?>();
+    var storedProfile = '{"peerId":"office-rustdesk","host":"sunshine.local"}';
+    var serverIdentity = 'first-id-server';
+    final opened = <String>[];
+    final calls = <MethodCall>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(_channel, (call) async {
+      if (call.method != 'open') throw MissingPluginException();
+      calls.add(call);
+      return result.future;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(_channel, null));
+
+    Future<void> mount() => tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+            body: WindowsPcProfileCard(
+              initialProfile: storedProfile,
+              saveProfile: (profile) async => storedProfile = profile,
+              connectDesktop: (_) {},
+              connectFiles: opened.add,
+              readRustDeskIdentity: (_) async => serverIdentity,
+              translate: (name) => name,
+            ),
+          ),
+        ));
+
+    await mount();
+    await tester.tap(find.text('Game streaming'));
+    await tester.pump();
+    expect(opened, isEmpty);
+    expect(calls.single.arguments, {
+      'host': 'sunshine.local',
+      'openFilesTitle': 'Leave stream and transfer files',
+    });
+    result.complete(null);
+    await tester.pumpAndSettle();
+    expect(opened, isEmpty);
+
+    Future<void> requestFiles(String fingerprint) async {
+      result = Completer<String?>();
+      await tester.tap(find.text('Game streaming'));
+      await tester.pump();
+      result.complete(fingerprint);
+      await tester.pumpAndSettle();
+    }
+
+    await requestFiles(certificate);
+    expect(opened, isEmpty);
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    expect(opened, ['office-rustdesk']);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await mount();
+    await requestFiles(certificate);
+    expect(opened, ['office-rustdesk', 'office-rustdesk']);
+
+    serverIdentity = 'second-id-server';
+    await requestFiles(certificate);
+    expect(opened, ['office-rustdesk', 'office-rustdesk']);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    serverIdentity = 'first-id-server';
+
+    await requestFiles(newCertificate);
+    expect(opened, ['office-rustdesk', 'office-rustdesk']);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(opened, ['office-rustdesk', 'office-rustdesk']);
   }, variant: ios);
 
   testWidgets('stream launch failure displays the native recovery message',

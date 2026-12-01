@@ -93,6 +93,15 @@ jobs:
           "$RUNNER_TEMP/ipad-prototype-python/bin/python" -m pip install openstep-parser==2.0.3
           "$RUNNER_TEMP/ipad-prototype-python/bin/python" scripts/prepare-ipad-moonlight.py --tailnet --bundle-id "$IPAD_BUNDLE_ID"
 
+      - name: Test the Moonlight privacy response parser
+        run: |
+          sdk="$(xcrun --sdk macosx --show-sdk-path)"
+          xcrun --sdk macosx clang -std=c11 -Wall -Wextra -Werror \
+            -isysroot "$sdk" -I "$sdk/usr/include/libxml2" \
+            -I flutter/ios/.moonlight/vendor/Limelight/Network \
+            scripts/test-ipad-privacy-state.c -lxml2 -o "$RUNNER_TEMP/test-ipad-privacy-state"
+          "$RUNNER_TEMP/test-ipad-privacy-state"
+
       - name: Set up vcpkg
         uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2
         with:
