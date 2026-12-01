@@ -104,11 +104,11 @@ index bcc81bd..8e967e3 100644
 +            .m_persist_topology_before_change = managed
 +          }
 +        );
-+      } catch (const std::exception &error) {
++      } catch (const std::exception &exception) {
 +        if (!managed) {
 +          throw;
 +        }
-+        BOOST_LOG(error) << "Managed display recovery could not be loaded: " << error.what();
++        BOOST_LOG(error) << "Managed display recovery could not be loaded: " << exception.what();
 +        return nullptr;
 +      }
  #elif defined(__APPLE__)
