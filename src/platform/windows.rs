@@ -4432,13 +4432,9 @@ pub fn try_set_window_foreground(window: HWND) {
 }
 
 pub mod reg_display_settings {
-    use hbb_common::ResultType;
+    use hbb_common::{bail, ResultType};
     use serde_derive::{Deserialize, Serialize};
-    use std::collections::HashMap;
     use winreg::{enums::*, RegValue};
-    const REG_GRAPHICS_DRIVERS_PATH: &str = "SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers";
-    const REG_CONNECTIVITY_PATH: &str = "Connectivity";
-
     #[derive(Serialize, Deserialize, Debug)]
     pub struct RegRecovery {
         path: String,
@@ -4447,75 +4443,37 @@ pub mod reg_display_settings {
         new: (Vec<u8>, isize),
     }
 
-    pub fn read_reg_connectivity() -> ResultType<HashMap<String, HashMap<String, RegValue>>> {
-        let hklm = winreg::RegKey::predef(HKEY_LOCAL_MACHINE);
-        let reg_connectivity = hklm.open_subkey_with_flags(
-            format!("{}\\{}", REG_GRAPHICS_DRIVERS_PATH, REG_CONNECTIVITY_PATH),
-            KEY_READ,
-        )?;
-
-        let mut map_connectivity = HashMap::new();
-        for key in reg_connectivity.enum_keys() {
-            let key = key?;
-            let mut map_item = HashMap::new();
-            let reg_item = reg_connectivity.open_subkey_with_flags(&key, KEY_READ)?;
-            for value in reg_item.enum_values() {
-                let (name, value) = value?;
-                map_item.insert(name, value);
-            }
-            map_connectivity.insert(key, map_item);
+    pub fn restore_reg_connectivity(reg_recovery: RegRecovery) -> ResultType<()> {
+        const CONNECTIVITY: &str = "SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers\\Connectivity\\";
+        let key = reg_recovery.path.strip_prefix(CONNECTIVITY);
+        if reg_recovery.key != "Recent"
+            || !key.is_some_and(|key| !key.is_empty() && !key.contains(['\\', '/']))
+            || !(0..=11).contains(&reg_recovery.new.1)
+            || !(0..=11).contains(&reg_recovery.old.1)
+        {
+            bail!("Invalid legacy privacy display recovery record");
         }
-        Ok(map_connectivity)
-    }
-
-    pub fn diff_recent_connectivity(
-        map1: HashMap<String, HashMap<String, RegValue>>,
-        map2: HashMap<String, HashMap<String, RegValue>>,
-    ) -> Option<RegRecovery> {
-        for (subkey, map_item2) in map2 {
-            if let Some(map_item1) = map1.get(&subkey) {
-                let key = "Recent";
-                if let Some(value1) = map_item1.get(key) {
-                    if let Some(value2) = map_item2.get(key) {
-                        if value1 != value2 {
-                            return Some(RegRecovery {
-                                path: format!(
-                                    "{}\\{}\\{}",
-                                    REG_GRAPHICS_DRIVERS_PATH, REG_CONNECTIVITY_PATH, subkey
-                                ),
-                                key: key.to_owned(),
-                                old: (value1.bytes.clone(), value1.vtype.clone() as isize),
-                                new: (value2.bytes.clone(), value2.vtype.clone() as isize),
-                            });
-                        }
-                    }
-                }
-            }
-        }
-        None
-    }
-
-    pub fn restore_reg_connectivity(reg_recovery: RegRecovery, force: bool) -> ResultType<()> {
         let hklm = winreg::RegKey::predef(HKEY_LOCAL_MACHINE);
         let reg_item = hklm.open_subkey_with_flags(&reg_recovery.path, KEY_READ | KEY_WRITE)?;
-        if !force {
-            let cur_reg_value = reg_item.get_raw_value(&reg_recovery.key)?;
-            let new_reg_value = RegValue {
-                bytes: reg_recovery.new.0,
-                vtype: isize_to_reg_type(reg_recovery.new.1),
-            };
-            // Compare if the current value is the same as the new value.
-            // If they are not the same, the registry value has been changed by other processes.
-            // So we do not restore the registry value.
-            if cur_reg_value != new_reg_value {
-                return Ok(());
-            }
-        }
+        let current = reg_item.get_raw_value(&reg_recovery.key)?;
         let reg_value = RegValue {
             bytes: reg_recovery.old.0,
             vtype: isize_to_reg_type(reg_recovery.old.1),
         };
+        if current == reg_value {
+            return Ok(());
+        }
+        let expected = RegValue {
+            bytes: reg_recovery.new.0,
+            vtype: isize_to_reg_type(reg_recovery.new.1),
+        };
+        if current != expected {
+            bail!("The legacy display registry value changed since privacy mode");
+        }
         reg_item.set_raw_value(&reg_recovery.key, &reg_value)?;
+        if reg_item.get_raw_value(&reg_recovery.key)? != reg_value {
+            bail!("Windows did not restore the legacy display registry value");
+        }
         Ok(())
     }
 
