@@ -201,6 +201,35 @@ fn open_lock(directory: &Path) -> std::io::Result<File> {
         .open(directory.join(LOCK))
 }
 
+fn write_rustdesk_owner(directory: &Path) -> ResultType<()> {
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+    let temporary = directory.join(format!(
+        "console.owner.rustdesk-{}-{stamp}.tmp",
+        std::process::id()
+    ));
+    let owner = directory.join(OWNER);
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)?;
+    file.write_all(RECORD)?;
+    file.sync_all()?;
+    drop(file);
+    if unsafe {
+        MoveFileExW(
+            wide(&temporary).as_ptr(),
+            wide(&owner).as_ptr(),
+            MOVEFILE_WRITE_THROUGH,
+        )
+    } == FALSE
+    {
+        let error = Error::last_os_error();
+        fs::remove_file(&temporary)?;
+        return Err(error.into());
+    }
+    Ok(())
+}
+
 pub(super) struct DisplayLease {
     directory: PathBuf,
     _lock: File,
@@ -276,31 +305,7 @@ impl DisplayLease {
         if self.owned {
             bail!("RustDesk display recovery is already pending");
         }
-        let stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-        let temporary = self.directory.join(format!(
-            "console.owner.rustdesk-{}-{stamp}.tmp",
-            std::process::id()
-        ));
-        let owner = self.directory.join(OWNER);
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temporary)?;
-        file.write_all(RECORD)?;
-        file.sync_all()?;
-        drop(file);
-        if unsafe {
-            MoveFileExW(
-                wide(&temporary).as_ptr(),
-                wide(&owner).as_ptr(),
-                MOVEFILE_WRITE_THROUGH,
-            )
-        } == FALSE
-        {
-            let error = Error::last_os_error();
-            fs::remove_file(&temporary)?;
-            return Err(error.into());
-        }
+        write_rustdesk_owner(&self.directory)?;
         self.owned = true;
         Ok(())
     }
@@ -321,7 +326,7 @@ impl DisplayLease {
 
 #[cfg(test)]
 mod tests {
-    use super::{open_lock, verify_rustdesk_owner, LOCK, OWNER, RECORD};
+    use super::{open_lock, verify_rustdesk_owner, write_rustdesk_owner, LOCK, OWNER, RECORD};
     use std::{
         fs, process,
         time::{SystemTime, UNIX_EPOCH},
@@ -357,6 +362,11 @@ mod tests {
     #[test]
     #[ignore = "requires the Sunshine Windows display owner fixture"]
     fn sunshine_and_rustdesk_contend_for_the_same_lock_and_reject_foreign_owners() {
+        use std::{
+            io::{BufRead, BufReader, Write},
+            process::Stdio,
+        };
+
         let fixture = std::env::var_os("MATCHDESK_SUNSHINE_OWNER_TEST_EXE")
             .expect("Set MATCHDESK_SUNSHINE_OWNER_TEST_EXE to the Sunshine owner test executable");
         let stamp = SystemTime::now()
@@ -376,10 +386,26 @@ mod tests {
                 .unwrap()
                 .code()
         };
+
         let held = open_lock(&directory).unwrap();
         assert_eq!(claim(), Some(1));
         drop(held);
-        assert_eq!(claim(), Some(0));
+
+        let mut sunshine = process::Command::new(&fixture)
+            .arg("--hold")
+            .arg(&directory)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut ready = String::new();
+        BufReader::new(sunshine.stdout.take().unwrap())
+            .read_line(&mut ready)
+            .unwrap();
+        assert_eq!(ready.trim(), "HELD");
+        assert_eq!(open_lock(&directory).unwrap_err().raw_os_error(), Some(32));
+        sunshine.stdin.take().unwrap().write_all(b"\n").unwrap();
+        assert!(sunshine.wait().unwrap().success());
 
         let owner = directory.join(OWNER);
         let held = open_lock(&directory).unwrap();
@@ -388,7 +414,8 @@ mod tests {
             fs::read(&owner).unwrap(),
             b"matchdesk-display-owner-v1\nsunshine\n"
         );
-        fs::write(&owner, RECORD).unwrap();
+        fs::remove_file(&owner).unwrap();
+        write_rustdesk_owner(&directory).unwrap();
         drop(held);
 
         assert_eq!(claim(), Some(1));

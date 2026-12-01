@@ -5,6 +5,8 @@ on:
     paths:
       - 'src/privacy_mode.rs'
       - 'src/privacy_mode/win_virtual_display.rs'
+      - 'src/privacy_mode/windows_display_*.rs'
+      - 'packaging/windows-host/tests/display-owner-interop/**'
       - 'src/core_main.rs'
       - '.github/workflows/matchdesk-windows-privacy.yml'
   workflow_dispatch:
@@ -46,3 +48,48 @@ jobs:
           targets: x86_64-pc-windows-msvc
       - name: Check Windows host Rust
         run: cargo check --locked --lib --target x86_64-pc-windows-msvc
+
+  check-cross-language-display-owner:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          # Pin the actual Sunshine fixture and the protocol implementation.
+          ref: 8fd6e52ce6280f110a31bbf789f4d123911c083d
+          path: sunshine-owner-source
+          sparse-checkout: packaging/sunshine-strict
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        with:
+          toolchain: stable
+      - uses: msys2/setup-msys2@66cd2cce69caa17b53920067426061ca1de3a884 # v2.32.0
+        with:
+          msystem: UCRT64
+          install: git mingw-w64-ucrt-x86_64-gcc
+      - name: Compile the native Sunshine owner fixture
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          source="$(cygpath -u "$GITHUB_WORKSPACE")/sunshine-owner-source/packaging/sunshine-strict"
+          scratch="$(cygpath -u "$RUNNER_TEMP")"
+          lib="$scratch/libdisplaydevice"
+          fixture="$scratch/matchdesk-display-owner-tests.exe"
+          git init "$lib"
+          git -C "$lib" config core.autocrlf false
+          git -C "$lib" fetch --depth=1 https://github.com/LizardByte/libdisplaydevice.git 6e9722f89103320c948dc1199066c9e17a69e88a
+          git -C "$lib" checkout --detach FETCH_HEAD
+          git -C "$lib" apply --whitespace=error "$source/libdisplaydevice-6e9722f-topology-recovery.patch"
+          g++ -std=c++20 -Wall -Wextra -Werror -municode -I"$lib/src/common/include" \
+            "$source/display_owner_tests.cpp" "$lib/src/common/file_settings_persistence.cpp" \
+            "$lib/src/common/logging.cpp" -o "$fixture" -ladvapi32 -lole32 -lshell32 -luuid
+          "$fixture"
+          echo "MATCHDESK_SUNSHINE_OWNER_TEST_EXE=$(cygpath -w "$fixture")" >> "$GITHUB_ENV"
+          cygpath -w /ucrt64/bin >> "$GITHUB_PATH"
+      - name: Check native Rust and Sunshine lock interoperability
+        run: |
+          cargo test --locked --manifest-path packaging/windows-host/tests/display-owner-interop/Cargo.toml -- --include-ignored
+          exit $LASTEXITCODE
