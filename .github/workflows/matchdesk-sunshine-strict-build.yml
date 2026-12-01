@@ -83,7 +83,7 @@ jobs:
           test "$(git -C "$web" rev-parse HEAD)" = "$SIMPLE_WEB_SERVER_SOURCE_COMMIT"
           git -C "$web" apply --whitespace=error "$code/simple-web-server-546895a-request-socket.patch"
           g++ -std=c++20 -Wall -Wextra -Werror -static -I"$web" "$code/request_socket_tests.cpp" \
-            -o request-socket-tests.exe -lssl -lcrypto -lws2_32 -lmswsock -lcrypt32 -luser32 -ladvapi32 -pthread
+            -o request-socket-tests.exe -lssl -lcrypto -lws2_32 -lmswsock -lcrypt32 -luser32 -ladvapi32 -lbcrypt -pthread
           ./request-socket-tests.exe
           lib=third-party/libdisplaydevice
           test "$(git -C "$lib" rev-parse HEAD)" = "$DISPLAY_DEVICE_SOURCE_COMMIT"
