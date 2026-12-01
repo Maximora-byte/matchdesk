@@ -456,6 +456,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Minimize", "最小化"),
         ("Maximize", "最大化"),
         ("Your Device", "你的设备"),
+        ("Online", "在线"),
+        ("Offline", "离线"),
         ("empty_recent_tip", "无最近会话，是时候开始新会话了！"),
         ("empty_favorite_tip", "还没有收藏的被控端？找一个人连接并将其添加到收藏吧！"),
         ("empty_lan_tip", "情况不妙，似乎未发现任何被控端！"),

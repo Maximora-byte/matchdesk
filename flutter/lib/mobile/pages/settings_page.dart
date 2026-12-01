@@ -746,8 +746,8 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
     final settings = SettingsList(
       lightTheme: settingsTheme,
       darkTheme: settingsTheme,
-      contentPadding: const EdgeInsets.fromLTRB(8, 8, 8, 24),
-      sections: [
+      contentPadding: EdgeInsets.fromLTRB(isAndroid ? 16 : 8, 8, isAndroid ? 16 : 8, 24),
+      sections: <AbstractSettingsSection>[
         customClientSection,
         if (!bind.isDisableAccount())
           SettingsSection(
@@ -1134,9 +1134,30 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
             )
           ],
         ),
-      ],
+      ].map((section) {
+        if (!isAndroid || section is! SettingsSection) return section;
+        return CustomSettingsSection(
+          child: Card(
+            margin: const EdgeInsets.only(bottom: 16),
+            elevation: 0,
+            color: colors.surface,
+            clipBehavior: Clip.antiAlias,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(color: colors.outlineVariant),
+            ),
+            child: section,
+          ),
+        );
+      }).toList(),
     );
-    return settings;
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 840),
+        child: settings,
+      ),
+    );
   }
 
   Future<bool> canStartOnBoot() async {

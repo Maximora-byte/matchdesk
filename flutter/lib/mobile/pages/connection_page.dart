@@ -19,6 +19,7 @@ import '../../consts.dart';
 import '../../models/model.dart';
 import '../../models/platform_model.dart';
 import '../widgets/matchdesk_wake_action.dart';
+import '../widgets/connection_workspace.dart';
 import '../widgets/windows_pc_profile_card.dart';
 import 'home_page.dart';
 
@@ -87,21 +88,17 @@ class _ConnectionPageState extends State<ConnectionPage> {
   @override
   Widget build(BuildContext context) {
     Provider.of<FfiModel>(context);
-    return CustomScrollView(
-      slivers: [
-        SliverList(
-            delegate: SliverChildListDelegate([
+    return ConnectionWorkspace(
+      connection: Column(
+        children: [
           if (!bind.isCustomClient() && !isIOS)
             Obx(() => _buildUpdateUI(stateGlobal.updateUrl.value)),
-          if (!isWeb && (isIOS || isAndroid)) _buildWindowsPcProfile(),
           _buildRemoteIDTextField(),
-        ])),
-        SliverFillRemaining(
-          hasScrollBody: true,
-          child: PeerTabPage(),
-        )
-      ],
-    ).marginOnly(top: 12, left: 14, right: 14);
+          if (!isWeb && (isIOS || isAndroid)) _buildWindowsPcProfile(),
+        ],
+      ),
+      peers: PeerTabPage(),
+    );
   }
 
   Widget _buildWindowsPcProfile() => FutureBuilder<bool>(
@@ -199,7 +196,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
     final entryField = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 78),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(2, 0, 2, 10),
+        padding: const EdgeInsets.only(bottom: 16),
         child: Ink(
           decoration: BoxDecoration(
             color: colors.surface,
@@ -329,7 +326,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
                                 ],
                               ),
                               child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(5),
+                                  borderRadius: BorderRadius.circular(16),
                                   child: Material(
                                       elevation: 4,
                                       child: ConstrainedBox(

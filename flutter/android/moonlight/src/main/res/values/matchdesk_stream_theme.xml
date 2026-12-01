@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="matchdesk_stream_canvas">#EFF2F5</color>
+    <color name="matchdesk_stream_surface">#FFFFFF</color>
+    <color name="matchdesk_stream_accent">#2355D8</color>
+    <color name="matchdesk_stream_outline">#CBD3DF</color>
+    <color name="matchdesk_stream_text">#182235</color>
+
+    <style name="MatchDeskStreamTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">@color/matchdesk_stream_accent</item>
+        <item name="android:windowBackground">@color/matchdesk_stream_canvas</item>
+    </style>
+</resources>

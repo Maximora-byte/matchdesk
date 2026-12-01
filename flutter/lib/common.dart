@@ -49,7 +49,6 @@ import 'package:flutter_hbb/native/common.dart'
 import 'package:flutter_hbb/utils/http_service.dart' as http;
 
 final globalKey = GlobalKey<NavigatorState>();
-final navigationBarKey = GlobalKey();
 
 final isAndroid = isAndroid_;
 final isIOS = isIOS_;
@@ -239,11 +238,11 @@ class ColorThemeExtension extends ThemeExtension<ColorThemeExtension> {
       highlight: Color.lerp(highlight, other.highlight, t),
       drag_indicator: Color.lerp(drag_indicator, other.drag_indicator, t),
       shadow: Color.lerp(shadow, other.shadow, t),
-      errorBannerBg: Color.lerp(shadow, other.errorBannerBg, t),
-      me: Color.lerp(shadow, other.me, t),
-      toastBg: Color.lerp(shadow, other.toastBg, t),
-      toastText: Color.lerp(shadow, other.toastText, t),
-      divider: Color.lerp(shadow, other.divider, t),
+      errorBannerBg: Color.lerp(errorBannerBg, other.errorBannerBg, t),
+      me: Color.lerp(me, other.me, t),
+      toastBg: Color.lerp(toastBg, other.toastBg, t),
+      toastText: Color.lerp(toastText, other.toastText, t),
+      divider: Color.lerp(divider, other.divider, t),
     );
   }
 }
@@ -251,7 +250,7 @@ class ColorThemeExtension extends ThemeExtension<ColorThemeExtension> {
 class MyTheme {
   MyTheme._();
 
-  static const Color grayBg = Color(0xFFF4F7FC);
+  static const Color grayBg = Color(0xFFEFF2F5);
   static const Color accent = matchDeskBlue;
   static const Color accent50 = Color(0x772355D8);
   static const Color accent80 = Color(0xAA2355D8);
@@ -263,15 +262,6 @@ class MyTheme {
   static const Color dark = Colors.black87;
   static const Color button = Color(0xFF2C8CFF);
   static const Color hoverBorder = Color(0xFF999999);
-
-  // ListTile
-  static const ListTileThemeData listTileTheme = ListTileThemeData(
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.all(
-        Radius.circular(5),
-      ),
-    ),
-  );
 
   static SwitchThemeData switchTheme() {
     return SwitchThemeData(
@@ -372,229 +362,130 @@ class MyTheme {
     }),
   );
 
-  static ThemeData lightTheme = ThemeData(
-    // https://stackoverflow.com/questions/77537315/after-upgrading-to-flutter-3-16-the-app-bar-background-color-button-size-and
-    useMaterial3: false,
-    brightness: Brightness.light,
-    hoverColor: Color.fromARGB(255, 224, 224, 224),
-    scaffoldBackgroundColor: grayBg,
-    dialogBackgroundColor: Colors.white,
-    appBarTheme: AppBarTheme(
-      shadowColor: Colors.transparent,
-    ),
-    dialogTheme: DialogTheme(
-      elevation: 15,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18.0),
-        side: BorderSide(
-          width: 1,
-          color: grayBg,
-        ),
+  static final ThemeData lightTheme = _buildTheme(const ColorScheme.light(
+    primary: accent,
+    secondary: accent,
+    surface: Colors.white,
+    onSurface: Color(0xFF1B2940),
+    onSurfaceVariant: Color(0xFF52627A),
+    primaryContainer: Color(0xFFE7EEFF),
+    onPrimaryContainer: Color(0xFF1D429F),
+    outlineVariant: Color(0xFFD3DBE5),
+    surfaceContainerHighest: grayBg,
+    background: grayBg,
+  ));
+
+  static final ThemeData darkTheme = _buildTheme(const ColorScheme.dark(
+    primary: Color(0xFFA9C2FF),
+    onPrimary: Color(0xFF14284F),
+    secondary: Color(0xFFA9C2FF),
+    surface: Color(0xFF192234),
+    onSurface: Color(0xFFEAF0FA),
+    onSurfaceVariant: Color(0xFFB7C6DD),
+    primaryContainer: Color(0xFF253B6D),
+    onPrimaryContainer: Color(0xFFDCE7FF),
+    outlineVariant: Color(0xFF394961),
+    surfaceContainerHighest: Color(0xFF202D43),
+    background: Color(0xFF101726),
+  ));
+
+  static ThemeData _buildTheme(ColorScheme colors) {
+    final darkMode = colors.brightness == Brightness.dark;
+    final desktop = isDesktop || isWebDesktop;
+    final panel = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(16),
+      side: BorderSide(color: colors.outlineVariant),
+    );
+    final control = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+    );
+    final fieldBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide(color: colors.outlineVariant),
+    );
+    return ThemeData(
+      useMaterial3: false,
+      colorScheme: colors,
+      brightness: colors.brightness,
+      scaffoldBackgroundColor: colors.background,
+      canvasColor: colors.surface,
+      cardColor: colors.surface,
+      cardTheme: CardTheme(color: colors.surface, elevation: 0, shape: panel),
+      dividerColor: colors.outlineVariant,
+      hintColor: colors.onSurfaceVariant,
+      hoverColor: colors.primary.withOpacity(0.08),
+      focusColor: colors.primary.withOpacity(0.16),
+      visualDensity: VisualDensity.adaptivePlatformDensity,
+      appBarTheme: AppBarTheme(
+        backgroundColor: colors.background,
+        foregroundColor: colors.onSurface,
+        shadowColor: Colors.transparent,
+        elevation: 0,
       ),
-    ),
-    scrollbarTheme: scrollbarTheme,
-    inputDecorationTheme: isDesktop
-        ? InputDecorationTheme(
-            fillColor: grayBg,
-            filled: true,
-            isDense: true,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-            ),
-          )
-        : null,
-    textTheme: const TextTheme(
-        titleLarge: TextStyle(fontSize: 19, color: Colors.black87),
-        titleSmall: TextStyle(fontSize: 14, color: Colors.black87),
-        bodySmall: TextStyle(fontSize: 12, color: Colors.black87, height: 1.25),
+      textTheme: TextTheme(
+        titleLarge: TextStyle(
+            fontSize: 20, fontWeight: FontWeight.w700, color: colors.onSurface),
+        titleSmall: TextStyle(
+            fontSize: 14, fontWeight: FontWeight.w600, color: colors.onSurface),
+        bodySmall: TextStyle(
+            fontSize: 12, height: 1.25, color: colors.onSurfaceVariant),
         bodyMedium:
-            TextStyle(fontSize: 14, color: Colors.black87, height: 1.25),
-        labelLarge: TextStyle(fontSize: 16.0, color: MyTheme.accent80)),
-    cardColor: grayBg,
-    hintColor: Color(0xFFAAAAAA),
-    visualDensity: VisualDensity.adaptivePlatformDensity,
-    tabBarTheme: const TabBarTheme(
-      labelColor: Colors.black87,
-    ),
-    tooltipTheme: tooltipTheme(),
-    splashColor: (isDesktop || isWebDesktop) ? Colors.transparent : null,
-    highlightColor: (isDesktop || isWebDesktop) ? Colors.transparent : null,
-    splashFactory: (isDesktop || isWebDesktop) ? NoSplash.splashFactory : null,
-    textButtonTheme: (isDesktop || isWebDesktop)
-        ? TextButtonThemeData(
-            style: TextButton.styleFrom(
-              splashFactory: NoSplash.splashFactory,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(18.0),
-              ),
-            ),
-          )
-        : mobileTextButtonTheme,
-    elevatedButtonTheme: ElevatedButtonThemeData(
-      style: ElevatedButton.styleFrom(
-        backgroundColor: MyTheme.accent,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(8.0),
-        ),
+            TextStyle(fontSize: 14, height: 1.25, color: colors.onSurface),
+        labelLarge: TextStyle(
+            fontSize: 15, fontWeight: FontWeight.w600, color: colors.primary),
       ),
-    ),
-    outlinedButtonTheme: OutlinedButtonThemeData(
-      style: OutlinedButton.styleFrom(
-        backgroundColor: grayBg,
-        foregroundColor: Colors.black87,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(8.0),
-        ),
+      dialogBackgroundColor: colors.surface,
+      dialogTheme: DialogTheme(
+          backgroundColor: colors.surface, elevation: 4, shape: panel),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: colors.surface,
+        shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       ),
-    ),
-    switchTheme: switchTheme(),
-    radioTheme: radioTheme(),
-    checkboxTheme: checkboxTheme,
-    listTileTheme: listTileTheme,
-    menuBarTheme: MenuBarThemeData(
-        style:
-            MenuStyle(backgroundColor: MaterialStatePropertyAll(Colors.white))),
-    colorScheme: const ColorScheme.light(
-      primary: accent,
-      secondary: accent,
-      onSurface: Color(0xFF1B2940),
-      onSurfaceVariant: Color(0xFF52627A),
-      primaryContainer: Color(0xFFE7EEFF),
-      onPrimaryContainer: Color(0xFF1D429F),
-      outlineVariant: Color(0xFFD7E0EE),
-      surfaceContainerHighest: grayBg,
-      background: grayBg,
-    ),
-    popupMenuTheme: PopupMenuThemeData(
-        color: Colors.white,
-        shape: RoundedRectangleBorder(
-          side: BorderSide(
-              color: (isDesktop || isWebDesktop)
-                  ? Color(0xFFECECEC)
-                  : Colors.transparent),
-          borderRadius: BorderRadius.all(Radius.circular(8.0)),
-        )),
-  ).copyWith(
-    extensions: <ThemeExtension<dynamic>>[
-      ColorThemeExtension.light,
-      TabbarTheme.light,
-    ],
-  );
-  static ThemeData darkTheme = ThemeData(
-    useMaterial3: false,
-    brightness: Brightness.dark,
-    hoverColor: Color.fromARGB(255, 45, 46, 53),
-    scaffoldBackgroundColor: Color(0xFF101726),
-    dialogBackgroundColor: Color(0xFF18191E),
-    appBarTheme: AppBarTheme(
-      shadowColor: Colors.transparent,
-    ),
-    dialogTheme: DialogTheme(
-      elevation: 15,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18.0),
-        side: BorderSide(
-          width: 1,
-          color: Color(0xFF24252B),
-        ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: colors.surfaceContainerHighest,
+        isDense: desktop,
+        border: fieldBorder,
       ),
-    ),
-    scrollbarTheme: scrollbarThemeDark,
-    inputDecorationTheme: (isDesktop || isWebDesktop)
-        ? InputDecorationTheme(
-            fillColor: Color(0xFF24252B),
-            filled: true,
-            isDense: true,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-            ),
-          )
-        : null,
-    textTheme: const TextTheme(
-      titleLarge: TextStyle(fontSize: 19),
-      titleSmall: TextStyle(fontSize: 14),
-      bodySmall: TextStyle(fontSize: 12, height: 1.25),
-      bodyMedium: TextStyle(fontSize: 14, height: 1.25),
-      labelLarge: TextStyle(
-        fontSize: 16.0,
-        fontWeight: FontWeight.bold,
-        color: accent80,
-      ),
-    ),
-    cardColor: Color(0xFF24252B),
-    visualDensity: VisualDensity.adaptivePlatformDensity,
-    tabBarTheme: const TabBarTheme(
-      labelColor: Colors.white70,
-    ),
-    tooltipTheme: tooltipTheme(),
-    splashColor: (isDesktop || isWebDesktop) ? Colors.transparent : null,
-    highlightColor: (isDesktop || isWebDesktop) ? Colors.transparent : null,
-    splashFactory: (isDesktop || isWebDesktop) ? NoSplash.splashFactory : null,
-    textButtonTheme: (isDesktop || isWebDesktop)
-        ? TextButtonThemeData(
-            style: TextButton.styleFrom(
-              splashFactory: NoSplash.splashFactory,
-              disabledForegroundColor: Colors.white70,
-              foregroundColor: Colors.white70,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(18.0),
-              ),
-            ),
-          )
-        : mobileTextButtonTheme,
-    elevatedButtonTheme: ElevatedButtonThemeData(
-      style: ElevatedButton.styleFrom(
-        backgroundColor: MyTheme.accent,
-        foregroundColor: Colors.white,
-        disabledForegroundColor: Colors.white70,
-        disabledBackgroundColor: Colors.white10,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(8.0),
-        ),
-      ),
-    ),
-    outlinedButtonTheme: OutlinedButtonThemeData(
-      style: OutlinedButton.styleFrom(
-        backgroundColor: Color(0xFF24252B),
-        side: BorderSide(color: Colors.white12, width: 0.5),
-        disabledForegroundColor: Colors.white70,
-        foregroundColor: Colors.white70,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(8.0),
-        ),
-      ),
-    ),
-    switchTheme: switchTheme(),
-    radioTheme: radioTheme(),
-    checkboxTheme: checkboxTheme,
-    listTileTheme: listTileTheme,
-    menuBarTheme: MenuBarThemeData(
-        style: MenuStyle(
-            backgroundColor: MaterialStatePropertyAll(Color(0xFF121212)))),
-    colorScheme: const ColorScheme.dark(
-      primary: Color(0xFFA9C2FF),
-      onPrimary: Color(0xFF14284F),
-      secondary: Color(0xFFA9C2FF),
-      surface: Color(0xFF192234),
-      onSurface: Color(0xFFEAF0FA),
-      onSurfaceVariant: Color(0xFFB7C6DD),
-      primaryContainer: Color(0xFF253B6D),
-      onPrimaryContainer: Color(0xFFDCE7FF),
-      outlineVariant: Color(0xFF394961),
-      surfaceContainerHighest: Color(0xFF202D43),
-      background: Color(0xFF101726),
-    ),
-    popupMenuTheme: PopupMenuThemeData(
-        shape: RoundedRectangleBorder(
-      side: BorderSide(color: Colors.white24),
-      borderRadius: BorderRadius.all(Radius.circular(8.0)),
-    )),
-  ).copyWith(
-    extensions: <ThemeExtension<dynamic>>[
-      ColorThemeExtension.dark,
-      TabbarTheme.dark,
-    ],
-  );
+      filledButtonTheme:
+          FilledButtonThemeData(style: FilledButton.styleFrom(shape: control)),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+          style: ElevatedButton.styleFrom(
+        backgroundColor: colors.primary,
+        foregroundColor: colors.onPrimary,
+        elevation: 0,
+        shape: control,
+      )),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(
+        foregroundColor: colors.primary,
+        shape: control,
+      )),
+      textButtonTheme: desktop
+          ? TextButtonThemeData(
+              style: TextButton.styleFrom(
+                  shape: control, splashFactory: NoSplash.splashFactory))
+          : mobileTextButtonTheme,
+      listTileTheme: ListTileThemeData(
+          shape: control, selectedTileColor: colors.primaryContainer),
+      scrollbarTheme: darkMode ? scrollbarThemeDark : scrollbarTheme,
+      tabBarTheme: TabBarTheme(labelColor: colors.onSurface),
+      tooltipTheme: tooltipTheme(),
+      splashFactory: desktop ? NoSplash.splashFactory : null,
+      switchTheme: switchTheme(),
+      radioTheme: radioTheme(),
+      checkboxTheme: checkboxTheme,
+      menuBarTheme: MenuBarThemeData(
+          style: MenuStyle(
+              backgroundColor: MaterialStatePropertyAll(colors.surface))),
+      popupMenuTheme: PopupMenuThemeData(color: colors.surface, shape: panel),
+      extensions: [
+        darkMode ? ColorThemeExtension.dark : ColorThemeExtension.light,
+        TabbarTheme.fromScheme(colors),
+      ],
+    );
+  }
 
   static ThemeMode getThemeModePreference() {
     return themeModeFromString(bind.mainGetLocalOption(key: kCommConfKeyTheme));
@@ -1720,7 +1611,7 @@ Future<bool> matchPeer(
 }
 
 /// Get the image for the current [platform].
-Widget getPlatformImage(String platform, {double size = 50}) {
+Widget getPlatformImage(String platform, {double size = 50, Color? tint}) {
   if (platform.isEmpty) {
     return Container(width: size, height: size);
   }
@@ -1732,7 +1623,8 @@ Widget getPlatformImage(String platform, {double size = 50}) {
   } else {
     platform = platform.toLowerCase();
   }
-  return SvgPicture.asset('assets/$platform.svg', height: size, width: size);
+  return SvgPicture.asset('assets/$platform.svg',
+      height: size, width: size, colorFilter: svgColor(tint));
 }
 
 class LastWindowPosition {

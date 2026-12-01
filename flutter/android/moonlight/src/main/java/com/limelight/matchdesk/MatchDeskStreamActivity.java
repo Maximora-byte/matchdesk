@@ -43,12 +43,8 @@ public final class MatchDeskStreamActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        status = new TextView(this);
-        int padding = Math.round(24 * getResources().getDisplayMetrics().density);
-        status.setPadding(padding, padding, padding, padding);
-        status.setTextSize(18);
-        status.setAccessibilityLiveRegion(TextView.ACCESSIBILITY_LIVE_REGION_POLITE);
-        setContentView(status);
+        setContentView(R.layout.matchdesk_stream_status);
+        status = findViewById(R.id.matchdesk_stream_message);
 
         try {
             Intent intent = getIntent();

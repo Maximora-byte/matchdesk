@@ -736,12 +736,12 @@ class _TerminalTabPageState extends State<TerminalTabPage> {
   @override
   Widget build(BuildContext context) {
     final child = Scaffold(
-        backgroundColor: Theme.of(context).cardColor,
+        backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
         body: DesktopTab(
           controller: tabController,
           onWindowCloseButton: handleWindowCloseButton,
           tail: _buildAddButton(),
-          selectedBorderColor: MyTheme.accent,
+          selectedBorderColor: Theme.of(context).colorScheme.primary,
           labelGetter: DesktopTab.tablabelGetter,
           tabMenuBuilder: (key) {
             final parsed = _parseTabKey(key);
@@ -756,7 +756,8 @@ class _TerminalTabPageState extends State<TerminalTabPage> {
             context,
             Container(
               decoration: BoxDecoration(
-                  border: Border.all(color: MyTheme.color(context).border!)),
+                  border: Border.all(
+                      color: Theme.of(context).colorScheme.outlineVariant)),
               child: child,
             ));
     return isMacOS || kUseCompatibleUiMode

@@ -52,4 +52,39 @@ void main() {
         greaterThan(tester.getBottomLeft(title).dy));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('device workspace scrolls while its close action stays visible',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(460, 360);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(MaterialApp(
+        home: Builder(
+      builder: (context) => TextButton(
+          onPressed: () => showDialog<void>(
+                context: context,
+                builder: (_) => DesktopDeviceWorkspaceDialog(
+                  closeLabel: 'Close',
+                  child: LayoutBuilder(
+                      builder: (context, constraints) => const SizedBox(
+                          height: 800,
+                          child: Align(
+                              alignment: Alignment.bottomCenter,
+                              child: Text('Last device')))),
+                ),
+              ),
+          child: const Text('Open')),
+    )));
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.drag(
+        find.byType(SingleChildScrollView), const Offset(0, -750));
+    await tester.pumpAndSettle();
+    expect(find.text('Last device').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DesktopDeviceWorkspaceDialog), findsNothing);
+  });
 }

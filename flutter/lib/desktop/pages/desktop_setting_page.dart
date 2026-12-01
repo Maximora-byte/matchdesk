@@ -31,7 +31,7 @@ import '../../common/widgets/login.dart';
 const double _kTabWidth = 200;
 const double _kTabHeight = 42;
 const double _kCardFixedWidth = 540;
-const double _kCardLeftMargin = 15;
+const double _kCardLeftMargin = 16;
 const double _kContentHMargin = 15;
 const double _kContentHSubMargin = _kContentHMargin + 33;
 const double _kCheckBoxLeftMargin = 10;
@@ -278,14 +278,18 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
     super.build(context);
     return Scaffold(
       backgroundColor: Theme.of(context).colorScheme.surface,
-      body: _buildBlock(
-        children: <Widget>[
+      body: LayoutBuilder(builder: (context, constraints) {
+        final compact = constraints.maxWidth < 780;
+        return _buildBlock(children: <Widget>[
           SizedBox(
-            width: _kTabWidth,
+            width: compact ? 64 : _kTabWidth,
             child: Column(
               children: [
-                _header(context),
-                Flexible(child: _listView(tabs: _settingTabs())),
+                if (!compact) _header(context),
+                if (compact && isWeb)
+                  BackButton(onPressed: () => Navigator.maybePop(context)),
+                Expanded(
+                    child: _listView(tabs: _settingTabs(), compact: compact)),
               ],
             ),
           ),
@@ -300,8 +304,8 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
               ),
             ),
           )
-        ],
-      ),
+        ]);
+      }),
     );
   }
 
@@ -330,68 +334,75 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
     );
   }
 
-  Widget _listView({required List<_TabInfo> tabs}) {
-    final scrollController = ScrollController();
+  Widget _listView({required List<_TabInfo> tabs, required bool compact}) {
     return ListView(
-      controller: scrollController,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      children: tabs.map((tab) => _listItem(tab: tab)).toList(),
+      padding: const EdgeInsets.all(8),
+      children:
+          tabs.map((tab) => _listItem(tab: tab, compact: compact)).toList(),
     );
   }
 
-  Widget _listItem({required _TabInfo tab}) {
+  Widget _listItem({required _TabInfo tab, required bool compact}) {
     return Obx(() {
       final selected = tab.key == selectedTab.value;
       final colors = Theme.of(context).colorScheme;
       final foreground =
           selected ? colors.onPrimaryContainer : colors.onSurfaceVariant;
-      const radius = BorderRadius.all(Radius.circular(10));
-      return Semantics(
-        selected: selected,
-        child: Material(
-          color: selected ? colors.primaryContainer : Colors.transparent,
-          borderRadius: radius,
-          child: InkWell(
-            borderRadius: radius,
-            onTap: () {
-              if (selectedTab.value != tab.key) {
-                int index = DesktopSettingPage.tabKeys.indexOf(tab.key);
-                if (index == -1) {
-                  return;
-                }
-                controller.jumpToPage(index);
-              }
-              selectedTab.value = tab.key;
-            },
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: _kTabHeight),
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                child: Row(children: [
-                  Icon(
-                    selected ? tab.selected : tab.unselected,
-                    color: foreground,
-                    size: 19,
+      const radius = BorderRadius.all(Radius.circular(16));
+      return Tooltip(
+          message: compact ? translate(tab.label) : '',
+          child: Semantics(
+            selected: selected,
+            child: Material(
+              color: selected ? colors.primaryContainer : Colors.transparent,
+              borderRadius: radius,
+              child: InkWell(
+                borderRadius: radius,
+                onTap: () {
+                  if (selectedTab.value != tab.key) {
+                    int index = DesktopSettingPage.tabKeys.indexOf(tab.key);
+                    if (index == -1) {
+                      return;
+                    }
+                    controller.jumpToPage(index);
+                  }
+                  selectedTab.value = tab.key;
+                },
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: _kTabHeight),
+                  child: Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    child: Row(
+                        mainAxisAlignment: compact
+                            ? MainAxisAlignment.center
+                            : MainAxisAlignment.start,
+                        children: [
+                          Icon(
+                            selected ? tab.selected : tab.unselected,
+                            color: foreground,
+                            size: 19,
+                          ),
+                          if (!compact) const SizedBox(width: 8),
+                          if (!compact)
+                            Expanded(
+                              child: Text(
+                                translate(tab.label),
+                                style: TextStyle(
+                                  color: foreground,
+                                  fontWeight: selected
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  fontSize: _kContentFontSize,
+                                ),
+                              ),
+                            ),
+                        ]),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      translate(tab.label),
-                      style: TextStyle(
-                        color: foreground,
-                        fontWeight:
-                            selected ? FontWeight.w700 : FontWeight.w500,
-                        fontSize: _kContentFontSize,
-                      ),
-                    ),
-                  ),
-                ]),
+                ),
               ),
             ),
-          ),
-        ),
-      );
+          ));
     });
   }
 }
@@ -2699,12 +2710,12 @@ Widget _Card(
                     )),
                     ...?title_suffix
                   ],
-                ).marginOnly(left: _kContentHMargin, top: 10, bottom: 10),
+                ).marginOnly(left: _kContentHMargin, top: 16, bottom: 8),
                 ...children
                     .map((e) => e.marginOnly(top: 4, right: _kContentHMargin)),
               ],
-            ).marginOnly(bottom: 10),
-          ).marginOnly(left: _kCardLeftMargin, top: 15),
+            ).marginOnly(bottom: 16),
+          ).marginOnly(left: _kCardLeftMargin, right: 16, top: 16),
         ),
       ),
     ],

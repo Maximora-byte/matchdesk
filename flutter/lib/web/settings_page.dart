@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_setting_page.dart';
 
 class WebSettingsPage extends StatelessWidget {
@@ -11,7 +12,8 @@ class WebSettingsPage extends StatelessWidget {
 
   Widget _buildDesktopButton(BuildContext context) {
     return IconButton(
-      icon: const Icon(Icons.more_vert),
+      tooltip: translate('Settings'),
+      icon: const Icon(Icons.settings_outlined),
       onPressed: () {
         Navigator.push(
           context,
