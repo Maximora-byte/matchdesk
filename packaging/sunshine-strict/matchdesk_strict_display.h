@@ -2,6 +2,8 @@
 
 #include <cstddef>
 #include <optional>
+#include <mutex>
+#include <vector>
 #include <string>
 #include <string_view>
 
@@ -14,6 +16,13 @@ namespace matchdesk_strict_display {
   constexpr bool required(std::string_view mode) {
     return mode != "disabled";
   }
+
+  constexpr bool managed(std::string_view mode) {
+    return mode == "managed";
+  }
+
+  // Serializes managed display ownership across the HTTPS and RTSP handshakes.
+  inline std::mutex launch_mutex;
 
   constexpr bool valid_output_id(std::string_view id) {
     if (id.size() != 38 || id.front() != '{' || id.back() != '}') {
@@ -85,6 +94,12 @@ namespace matchdesk_strict_display {
            valid_output_id(output_id) && valid_monitor_path(path);
   }
 
+  constexpr bool valid_managed_profile(std::string_view mode, bool ensure_only_display, bool revert_on_disconnect,
+                                        std::string_view capture, std::string_view output_id, std::string_view path) {
+    return managed(mode) && ensure_only_display && revert_on_disconnect && capture == "ddx" &&
+           valid_output_id(output_id) && valid_monitor_path(path);
+  }
+
   struct observation {
     bool query_ok;
     unsigned active_paths;
@@ -112,14 +127,8 @@ namespace matchdesk_strict_display {
     DISPLAYCONFIG_SOURCE_DEVICE_NAME source {};
   };
 
-  inline std::optional<active_output> read_single_virtual_output() {
-    // A one-path buffer makes extra active targets, including clone targets, a failure.
-    UINT32 paths = 1;
-    DISPLAYCONFIG_PATH_INFO path {};
-    DISPLAYCONFIG_MODE_INFO modes[4] {};
-    UINT32 mode_count = 4;
-    if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &paths, &path, &mode_count, modes, nullptr) != ERROR_SUCCESS ||
-        paths != 1 || !(path.flags & DISPLAYCONFIG_PATH_ACTIVE) || !path.targetInfo.targetAvailable ||
+  inline std::optional<active_output> read_virtual_output(const DISPLAYCONFIG_PATH_INFO &path) {
+    if (!(path.flags & DISPLAYCONFIG_PATH_ACTIVE) || !path.targetInfo.targetAvailable ||
         path.targetInfo.outputTechnology != DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INDIRECT_VIRTUAL) {
       return std::nullopt;
     }
@@ -146,6 +155,52 @@ namespace matchdesk_strict_display {
     return output;
   }
 
+  inline std::optional<active_output> read_single_virtual_output() {
+    // A one-path buffer makes extra active targets, including clone targets, a failure.
+    UINT32 paths = 1;
+    DISPLAYCONFIG_PATH_INFO path {};
+    DISPLAYCONFIG_MODE_INFO modes[4] {};
+    UINT32 mode_count = 4;
+    if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &paths, &path, &mode_count, modes, nullptr) != ERROR_SUCCESS || paths != 1) {
+      return std::nullopt;
+    }
+    return read_virtual_output(path);
+  }
+
+  inline bool active_target_matches(std::string_view expected_path, std::string_view expected_source) {
+    if (!valid_monitor_path(expected_path) || expected_source.empty()) {
+      return false;
+    }
+    UINT32 path_count = 0;
+    UINT32 mode_count = 0;
+    if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &path_count, &mode_count) != ERROR_SUCCESS || !path_count || !mode_count) {
+      return false;
+    }
+    std::vector<DISPLAYCONFIG_PATH_INFO> paths(path_count);
+    std::vector<DISPLAYCONFIG_MODE_INFO> modes(mode_count);
+    if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &path_count, paths.data(), &mode_count, modes.data(), nullptr) != ERROR_SUCCESS) {
+      return false;
+    }
+    for (UINT32 i = 0; i < path_count; ++i) {
+      const auto output = read_virtual_output(paths[i]);
+      if (!output || !matches(output->target.monitorDevicePath, expected_path) ||
+          !matches(output->source.viewGdiDeviceName, expected_source)) {
+        continue;
+      }
+      // An approved virtual display must already be independent of any cloned target.
+      const auto &source = paths[i].sourceInfo;
+      for (UINT32 j = 0; j < path_count; ++j) {
+        const auto &other = paths[j].sourceInfo;
+        if (j != i && source.id == other.id && source.adapterId.HighPart == other.adapterId.HighPart &&
+            source.adapterId.LowPart == other.adapterId.LowPart) {
+          return false;
+        }
+      }
+      return true;
+    }
+    return false;
+  }
+
   inline bool inspect(std::string_view expected_path, std::string_view expected_source = {}) {
     if (!valid_monitor_path(expected_path)) {
       return false;
@@ -156,16 +211,20 @@ namespace matchdesk_strict_display {
                              expected_source.empty() || matches(output->source.viewGdiDeviceName, expected_source)});
   }
 #else
+  inline bool active_target_matches(std::string_view, std::string_view) {
+    return false;
+  }
+
   inline bool inspect(std::string_view, std::string_view = {}) {
     return false;
   }
 #endif
 
   inline bool can_capture(std::string_view mode, std::string_view path, std::string_view source) {
-    return !required(mode) || (mode == "required" && !source.empty() && inspect(path, source));
+    return !required(mode) || ((mode == "required" || managed(mode)) && !source.empty() && inspect(path, source));
   }
 
   inline bool topology_ok(std::string_view mode, std::string_view path) {
-    return !required(mode) || (mode == "required" && inspect(path));
+    return !required(mode) || ((mode == "required" || managed(mode)) && inspect(path));
   }
 }  // namespace matchdesk_strict_display

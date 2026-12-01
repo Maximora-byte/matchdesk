@@ -1,6 +1,11 @@
 name: MatchDesk strict Sunshine build check
 
 on:
+  pull_request:
+    branches: [prototype/matchdesk-brand]
+    paths:
+      - 'packaging/sunshine-strict/**'
+      - '.github/workflows/matchdesk-sunshine-strict-build.yml'
   push:
     branches: [prototype/matchdesk-brand]
     paths:
@@ -64,6 +69,8 @@ jobs:
           git checkout --detach FETCH_HEAD
           git apply --whitespace=error "$code/sunshine-v2026.914.233613.patch"
           cp "$code/matchdesk_strict_display.h" src/
+          g++ -std=c++20 -Wall -Wextra -Werror "$code/strict_display_tests.cpp" -o strict-display-tests.exe -luser32
+          ./strict-display-tests.exe
           git submodule update --init --recursive --depth=1 --jobs=4
           uv sync --locked --no-python-downloads --no-install-project
           cmake -B build -G Ninja -S . -DCMAKE_BUILD_TYPE=Release -DSUNSHINE_ASSETS_DIR=assets \
