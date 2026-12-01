@@ -42,11 +42,18 @@ python3 scripts/prepare-ipad-moonlight.py --tailnet
 ```
 
 切换构建类型时，从未生成过 Xcode 工程的检出目录运行准备命令。此功能使用 App 内的 Tailnet 节点和回环转发，iPad 安装普通侧载 IPA 时无需添加系统 VPN 扩展。每次只转发一个前台 Moonlight 会话。Sunshine 使用非默认端口时，请先用原有局域网路由测试。
-## 同一 Windows 主机的验收
+## User-configured connections
 
-1. 在原型内确认使用你的上海 RustDesk ID、Relay 和公钥设置。把这台 Windows 的 RustDesk ID 填入电脑卡片。点击远程控制并确认会话画面，然后断开并回到连接页。
-2. Windows 上可用 `scripts/check-ipad-prototype-host.ps1` 检查 RustDesk 服务和 Sunshine 的 GameStream 端点。开发机的 portable Sunshine 使用单独配置运行，当前监听本地回环。真机配对前，需要为本机 Sunshine 管理页完成强凭据设置，并让 iPad 能经专用局域网或私网访问 GameStream。管理端口留在本机。
-3. 在同一电脑卡片填入该 Windows 的 Sunshine IP 或本地主机名。点游戏串流，在 Windows 的 Sunshine 管理页确认首次配对 PIN，选择 Desktop 或游戏，核实音视频和输入。
-4. 退出游戏画面，按原生页面的返回按钮回到 MatchDesk 连接页。重新进入远控和串流各一次，确认连接地址与配对状态保留。
+| Connection | Setup |
+| --- | --- |
+| RustDesk over LAN | Enable direct IP access on the Windows host and connect from the iPad using its LAN IP address. Include the port if the host uses a custom direct-access port. |
+| RustDesk by ID | In Network settings, enter the ID server and public key for the service you operate or use. Configure the relay on the Windows host or in your ID server's configuration. Enter the Windows RustDesk ID on the iPad. |
+| Moonlight | Enter a Sunshine address reachable through the iPad's LAN or private network. Confirm the first PIN in the Sunshine interface. Keep the Sunshine management port local. |
 
-RustDesk 服务器承载第一条连接。Moonlight 直连 Windows GameStream 服务，测试时用同一局域网或已建立的加密私网。
+MatchDesk releases require user configuration for ID and relay connections. RustDesk desktop and file sessions and Sunshine streams connect independently.
+
+## Verify with one Windows host
+
+1. Clear the server fields on a test client, disconnect its WAN access and keep the LAN connected. Verify RustDesk desktop and file access using the IP address. Verify that entering an ID prompts for an ID server or host IP.
+2. Connect by ID using a test server you configured. Compare registration and relay logs with the settings on the Windows host. Stop that test server, check the connection error, and repeat LAN direct access.
+3. Open the Sunshine connection, confirm the PIN and verify video, audio and input. Close the stream, reopen it and confirm the pairing survives. Repeat with the ID server offline.
