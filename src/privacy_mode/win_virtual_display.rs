@@ -1,6 +1,6 @@
 use super::{
-    windows_display_recovery, PrivacyMode, PrivacyModeState, INVALID_PRIVACY_MODE_CONN_ID,
-    NO_PHYSICAL_DISPLAYS,
+    windows_display_recovery::DisplayRecovery, PrivacyMode, PrivacyModeState,
+    INVALID_PRIVACY_MODE_CONN_ID, NO_PHYSICAL_DISPLAYS,
 };
 use crate::{platform::windows::reg_display_settings, virtual_display_manager};
 use hbb_common::{allow_err, bail, config::Config, log, ResultType};
@@ -45,7 +45,7 @@ pub struct PrivacyModeImpl {
     displays: Vec<Display>,
     virtual_displays: Vec<Display>,
     virtual_displays_added: Vec<u32>,
-    owns_recovery: bool,
+    recovery: Option<DisplayRecovery>,
 }
 
 struct TurnOnGuard<'a> {
@@ -85,7 +85,7 @@ impl PrivacyModeImpl {
             displays: Vec::new(),
             virtual_displays: Vec::new(),
             virtual_displays_added: Vec::new(),
-            owns_recovery: false,
+            recovery: None,
         }
     }
 
@@ -389,21 +389,18 @@ impl PrivacyModeImpl {
     }
 
     fn restore(&mut self) -> ResultType<()> {
-        if self.owns_recovery {
-            if !windows_display_recovery::restore(|| {
-                if !self.virtual_displays_added.is_empty() {
-                    virtual_display_manager::plug_out_monitor_indices(
-                        &self.virtual_displays_added,
-                        false,
-                        false,
-                    )?;
-                    self.virtual_displays_added.clear();
+        if let Some(recovery) = self.recovery.as_mut() {
+            let added = &mut self.virtual_displays_added;
+            if !recovery.restore(|| {
+                if !added.is_empty() {
+                    virtual_display_manager::plug_out_monitor_indices(added, false, false)?;
+                    added.clear();
                 }
                 Ok(())
             })? {
                 bail!("Privacy display recovery snapshot is missing");
             }
-            self.owns_recovery = false;
+            self.recovery = None;
         }
         self.displays.clear();
         self.virtual_displays.clear();
@@ -442,8 +439,7 @@ impl PrivacyMode for PrivacyModeImpl {
             bail!(NO_PHYSICAL_DISPLAYS);
         }
 
-        windows_display_recovery::begin()?;
-        self.owns_recovery = true;
+        self.recovery = Some(DisplayRecovery::begin()?);
         let is_async_mode = self.is_async_privacy_mode();
         let mut guard = TurnOnGuard {
             privacy_mode: self,
@@ -456,7 +452,10 @@ impl PrivacyMode for PrivacyModeImpl {
             bail!("No virtual displays.");
         }
 
-        windows_display_recovery::arm(&guard.virtual_displays[0].name)?;
+        let Some(recovery) = &guard.recovery else {
+            bail!("Privacy display recovery was not initialized");
+        };
+        recovery.arm(&guard.virtual_displays[0].name)?;
         let primary_display_name = guard.set_primary_display()?;
         guard.disable_physical_displays()?;
         Self::commit_change_display(CDS_RESET)?;
@@ -466,7 +465,13 @@ impl PrivacyMode for PrivacyModeImpl {
             1920,
             1080
         ));
-        windows_display_recovery::verify_private_layout()?;
+        guard
+            .recovery
+            .as_ref()
+            .ok_or_else(|| {
+                hbb_common::anyhow::anyhow!("Privacy display recovery was not initialized")
+            })?
+            .verify_private_layout()?;
 
         // OpenInputDesktop and block the others' input ?
         guard.conn_id = conn_id;
@@ -532,7 +537,7 @@ fn reset_config_reg_connectivity() {
 }
 
 pub fn restore_display_on_start() -> ResultType<()> {
-    if windows_display_recovery::restore(|| Ok(()))? {
+    if DisplayRecovery::restore_on_start()? {
         return Ok(());
     }
     restore_legacy_reg_connectivity()
