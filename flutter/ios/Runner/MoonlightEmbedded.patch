@@ -1063,7 +1063,7 @@ index 0000000..f5ab15c
 +    return true;
 +}
 diff --git a/Limelight/Stream/StreamConfiguration.h b/Limelight/Stream/StreamConfiguration.h
-index e912b57..b07a1c6 100644
+index e912b57..1ad88c5 100644
 --- a/Limelight/Stream/StreamConfiguration.h
 +++ b/Limelight/Stream/StreamConfiguration.h
 @@ -6,9 +6,12 @@
@@ -1079,10 +1079,11 @@ index e912b57..b07a1c6 100644
  @property unsigned short httpsPort;
  @property NSString* appVersion;
  @property NSString* gfeVersion;
-@@ -31,5 +34,8 @@
+@@ -31,5 +34,9 @@
  @property BOOL multiController;
  @property BOOL useFramePacing;
  @property NSData* serverCert;
++@property (nonatomic, copy) NSString *matchDeskOpenFilesTitle;
 +@property (nonatomic, copy) NSString *matchDeskTouchProfileKey;
 +@property (nonatomic, copy) NSDictionary *matchDeskTouchProfile;
 +- (NSInteger)matchDeskLayoutWithDefault:(NSInteger)defaultLayout;
@@ -1305,7 +1306,7 @@ index 550ea60..872c4bc 100644
              if (completion) {
                  completion();
 diff --git a/Limelight/ViewControllers/MainFrameViewController.h b/Limelight/ViewControllers/MainFrameViewController.h
-index 5461ec9..d63cbce 100644
+index 5461ec9..9a3dd23 100644
 --- a/Limelight/ViewControllers/MainFrameViewController.h
 +++ b/Limelight/ViewControllers/MainFrameViewController.h
 @@ -15,6 +15,8 @@
@@ -1317,11 +1318,13 @@ index 5461ec9..d63cbce 100644
  @interface MainFrameViewController : UICollectionViewController <DiscoveryCallback, PairCallback, HostCallback, AppCallback, AppAssetCallback, NSURLConnectionDelegate, SWRevealViewControllerDelegate>
  
  @property (weak, nonatomic) IBOutlet UIBarButtonItem *settingsButton;
-@@ -22,4 +24,10 @@
+@@ -22,4 +24,12 @@
  @property (weak, nonatomic) IBOutlet UIBarButtonItem *upButton;
  #endif
  
 +@property (nonatomic, copy) void (^embeddedExitHandler)(void);
++@property (nonatomic, copy) NSString *matchDeskOpenFilesTitle;
++@property (nonatomic) BOOL matchDeskOpenFilesRequested;
 +@property (nonatomic, weak) StreamManager *embeddedLoopbackStream;
 +- (void)openEmbeddedHostWhenVisible:(NSString *)address loopbackOnly:(BOOL)loopbackOnly
 +                      streamProfile:(NSDictionary<NSString *, NSNumber *> *)streamProfile;
@@ -1329,7 +1332,7 @@ index 5461ec9..d63cbce 100644
 +
  @end
 diff --git a/Limelight/ViewControllers/MainFrameViewController.m b/Limelight/ViewControllers/MainFrameViewController.m
-index 169bb13..3a704da 100644
+index 169bb13..b1000c8 100644
 --- a/Limelight/ViewControllers/MainFrameViewController.m
 +++ b/Limelight/ViewControllers/MainFrameViewController.m
 @@ -10,6 +10,7 @@
@@ -1599,7 +1602,7 @@ index 169bb13..3a704da 100644
      Log(LOG_D, @"Clicked add host");
      UIAlertController* alertController = [UIAlertController alertControllerWithTitle:@"Add Host Manually" message:@"If Moonlight doesn't find your local gaming PC automatically,\nenter the IP address of your PC" preferredStyle:UIAlertControllerStyleAlert];
      [alertController addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
-@@ -603,16 +760,25 @@ static NSMutableSet* hostList;
+@@ -603,16 +760,28 @@ static NSMutableSet* hostList;
  
  - (void) prepareToStreamApp:(TemporaryApp *)app {
      _streamConfig = [[StreamConfiguration alloc] init];
@@ -1610,6 +1613,9 @@ index 169bb13..3a704da 100644
      _streamConfig.appID = app.id;
      _streamConfig.appName = app.name;
      _streamConfig.serverCert = app.host.serverCert;
++    if (app.host.serverCert.length > 0 && [_embeddedProfileHostUUID isEqualToString:app.host.uuid]) {
++        _streamConfig.matchDeskOpenFilesTitle = self.matchDeskOpenFilesTitle;
++    }
 +    if (self.embeddedExitHandler != nil && app.host.uuid.length > 0 && app.id.length > 0) {
 +        _streamConfig.matchDeskTouchProfileKey = [NSString stringWithFormat:@"MatchDesk.Touch.%lu.%@.%@",
 +                (unsigned long)app.host.uuid.length, app.host.uuid, app.id];
@@ -1627,7 +1633,7 @@ index 169bb13..3a704da 100644
      if (@available(iOS 10.3, *)) {
          // Don't stream more FPS than the display can show
          if (_streamConfig.frameRate > [UIScreen mainScreen].maximumFramesPerSecond) {
-@@ -621,8 +787,8 @@ static NSMutableSet* hostList;
+@@ -621,8 +790,8 @@ static NSMutableSet* hostList;
          }
      }
      
@@ -1638,7 +1644,7 @@ index 169bb13..3a704da 100644
  #if TARGET_OS_TV
      // Don't allow streaming 4K on the Apple TV HD
      struct utsname systemInfo;
-@@ -634,7 +800,7 @@ static NSMutableSet* hostList;
+@@ -634,7 +803,7 @@ static NSMutableSet* hostList;
      }
  #endif
      
@@ -1647,7 +1653,7 @@ index 169bb13..3a704da 100644
      _streamConfig.optimizeGameSettings = streamSettings.optimizeGames;
      _streamConfig.playAudioOnPC = streamSettings.playAudioOnPC;
      _streamConfig.useFramePacing = streamSettings.useFramePacing;
-@@ -703,6 +869,9 @@ static NSMutableSet* hostList;
+@@ -703,6 +872,9 @@ static NSMutableSet* hostList;
  }
  
  - (void)appLongClicked:(TemporaryApp *)app view:(UIView *)view {
@@ -1657,7 +1663,7 @@ index 169bb13..3a704da 100644
      Log(LOG_D, @"Long clicked app: %@", app.name);
      
      [_appManager stopRetrieving];
-@@ -839,6 +1008,9 @@ static NSMutableSet* hostList;
+@@ -839,6 +1011,9 @@ static NSMutableSet* hostList;
  }
  
  - (void) appClicked:(TemporaryApp *)app view:(UIView *)view {
@@ -1667,7 +1673,7 @@ index 169bb13..3a704da 100644
      Log(LOG_D, @"Clicked app: %@", app.name);
      
      [_appManager stopRetrieving];
-@@ -895,7 +1067,7 @@ static NSMutableSet* hostList;
+@@ -895,7 +1070,7 @@ static NSMutableSet* hostList;
  }
  
  - (void) showLoadingFrame:(void (^)(void))completion {
@@ -1676,7 +1682,7 @@ index 169bb13..3a704da 100644
  }
  
  - (void) hideLoadingFrame:(void (^)(void))completion {
-@@ -927,7 +1099,7 @@ static NSMutableSet* hostList;
+@@ -927,7 +1102,7 @@ static NSMutableSet* hostList;
      // Set the side bar button action. When it's tapped, it'll show the sidebar.
      [_settingsButton setTarget:self.revealViewController];
      [_settingsButton setAction:@selector(revealToggle:)];
@@ -1685,7 +1691,7 @@ index 169bb13..3a704da 100644
      // Set the host name button action. When it's tapped, it'll show the host selection view.
      [_upButton setTarget:self];
      [_upButton setAction:@selector(showHostSelectionView)];
-@@ -994,16 +1166,13 @@ static NSMutableSet* hostList;
+@@ -994,16 +1169,13 @@ static NSMutableSet* hostList;
      [self.collectionView addGestureRecognizer:cellLongPress];
  #endif
      
@@ -1708,7 +1714,7 @@ index 169bb13..3a704da 100644
  }
  
  #if TARGET_OS_TV
-@@ -1030,47 +1199,26 @@ static NSMutableSet* hostList;
+@@ -1030,47 +1202,26 @@ static NSMutableSet* hostList;
  
  -(void)beginForegroundRefresh
  {
@@ -1771,7 +1777,7 @@ index 169bb13..3a704da 100644
          }
      }
  }
-@@ -1080,9 +1228,6 @@ static NSMutableSet* hostList;
+@@ -1080,9 +1231,6 @@ static NSMutableSet* hostList;
      _background = NO;
      
      [self beginForegroundRefresh];
@@ -1781,7 +1787,7 @@ index 169bb13..3a704da 100644
  }
  
  -(void)handleEnterBackground
-@@ -1107,18 +1252,32 @@ static NSMutableSet* hostList;
+@@ -1107,18 +1255,32 @@ static NSMutableSet* hostList;
      [self.navigationController.navigationBar setShadowImage:fakeImage];
      [self.navigationController.navigationBar setBackgroundImage:fakeImage forBarPosition:UIBarPositionAny barMetrics:UIBarMetricsDefault];
      
@@ -1820,7 +1826,7 @@ index 169bb13..3a704da 100644
  }
  
  - (void)viewWillAppear:(BOOL)animated
-@@ -1159,7 +1318,11 @@ static NSMutableSet* hostList;
+@@ -1159,7 +1321,11 @@ static NSMutableSet* hostList;
      DataManager* dataMan = [[DataManager alloc] init];
      NSArray* hosts = [dataMan getHosts];
      @synchronized(hostList) {
@@ -1833,7 +1839,7 @@ index 169bb13..3a704da 100644
          
          // Initialize the non-persistent host state
          for (TemporaryHost* host in hostList) {
-@@ -1184,6 +1347,9 @@ static NSMutableSet* hostList;
+@@ -1184,6 +1350,9 @@ static NSMutableSet* hostList;
      // before our main thread dispatch happens.
      NSArray* hostsCopy = [NSArray arrayWithArray:hosts];
      dispatch_async(dispatch_get_main_queue(), ^{
@@ -1843,7 +1849,7 @@ index 169bb13..3a704da 100644
          Log(LOG_D, @"New host list:");
          for (TemporaryHost* host in hostsCopy) {
              Log(LOG_D, @"Host: \n{\n\t name:%@ \n\t address:%@ \n\t localAddress:%@ \n\t externalAddress:%@ \n\t ipv6Address:%@ \n\t uuid:%@ \n\t mac:%@ \n\t pairState:%d \n\t online:%d \n\t activeAddress:%@ \n}", host.name, host.address, host.localAddress, host.externalAddress, host.ipv6Address, host.uuid, host.mac, host.pairState, host.state, host.activeAddress);
-@@ -1198,6 +1364,9 @@ static NSMutableSet* hostList;
+@@ -1198,6 +1367,9 @@ static NSMutableSet* hostList;
  
  - (void)updateHostShortcuts {
  #if !TARGET_OS_TV
@@ -1866,7 +1872,7 @@ index 1a79162..81586c2 100644
  @interface SettingsViewController : UIViewController
  @property (strong, nonatomic) IBOutlet UILabel *bitrateLabel;
 diff --git a/Limelight/ViewControllers/StreamFrameViewController.m b/Limelight/ViewControllers/StreamFrameViewController.m
-index a4c8f34..f61796d 100644
+index a4c8f34..5e2e7f7 100644
 --- a/Limelight/ViewControllers/StreamFrameViewController.m
 +++ b/Limelight/ViewControllers/StreamFrameViewController.m
 @@ -12,6 +12,7 @@
@@ -2093,7 +2099,7 @@ index a4c8f34..f61796d 100644
  
  #if 0
      // FIXME: This doesn't work reliably on iPad for some reason. Showing and hiding the keyboard
-@@ -209,6 +371,201 @@
+@@ -209,6 +371,217 @@
      [self.view addSubview:_stageLabel];
      [self.view addSubview:_spinner];
      [self.view addSubview:_tipLabel];
@@ -2233,6 +2239,15 @@ index a4c8f34..f61796d 100644
 +    UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, _matchDeskTouchEditor);
 +}
 +
++- (void)openMatchDeskFiles {
++    MainFrameViewController *picker = [self embeddedHostPicker];
++    if (_returningToMain || picker == nil) {
++        return;
++    }
++    picker.matchDeskOpenFilesRequested = YES;
++    [self returnToRustDesk];
++}
++
 +- (void)updateMatchDeskStreamMenu {
 +    __weak typeof(self) weakSelf = self;
 +    BOOL statsEnabled = _statsUpdateTimer != nil;
@@ -2243,6 +2258,13 @@ index a4c8f34..f61796d 100644
 +    }];
 +    stats.state = statsEnabled ? UIMenuElementStateOn : UIMenuElementStateOff;
 +    NSMutableArray<UIMenuElement *> *actions = [NSMutableArray arrayWithObject:stats];
++    NSString *openFilesTitle = self.streamConfig.matchDeskOpenFilesTitle;
++    if (openFilesTitle.length > 0) {
++        [actions addObject:[UIAction actionWithTitle:openFilesTitle
++                image:[UIImage systemImageNamed:@"folder"] identifier:nil handler:^(__kindof UIAction *action) {
++            [weakSelf openMatchDeskFiles];
++        }]];
++    }
 +
 +    NSString *profileKey = self.streamConfig.matchDeskTouchProfileKey;
 +    if (profileKey != nil && !_settings.absoluteTouchMode) {
@@ -2295,7 +2317,7 @@ index a4c8f34..f61796d 100644
  }
  
  - (UIView *)viewForZoomingInScrollView:(UIScrollView *)scrollView {
-@@ -216,8 +573,13 @@
+@@ -216,8 +589,13 @@
  }
  
  - (void)willMoveToParentViewController:(UIViewController *)parent {
@@ -2309,7 +2331,7 @@ index a4c8f34..f61796d 100644
          [_controllerSupport cleanup];
          [UIApplication sharedApplication].idleTimerDisabled = NO;
          [_streamMan stopStream];
-@@ -253,12 +615,31 @@
+@@ -253,12 +631,31 @@
  }
  #endif
  
@@ -2346,7 +2368,7 @@ index a4c8f34..f61796d 100644
  }
  
  - (void)updateOverlayText:(NSString*)text {
-@@ -287,6 +668,24 @@
+@@ -287,6 +684,24 @@
          [self.view addSubview:_overlayView];
      }
      
@@ -2371,7 +2393,7 @@ index a4c8f34..f61796d 100644
      if (text != nil) {
          // We set our bounds to the maximum width in order to work around a bug where
          // sizeToFit interacts badly with the UITextView's line breaks, causing the
-@@ -306,13 +705,42 @@
+@@ -306,13 +721,42 @@
  }
  
  - (void) returnToMainFrame {
@@ -2415,7 +2437,7 @@ index a4c8f34..f61796d 100644
  }
  
  // This will fire if the user opens control center or gets a low battery message
-@@ -322,6 +750,7 @@
+@@ -322,6 +766,7 @@
      }
      
  #if !TARGET_OS_TV
@@ -2423,7 +2445,7 @@ index a4c8f34..f61796d 100644
      // Terminate the stream if the app is inactive for 60 seconds
      Log(LOG_I, @"Starting inactivity termination timer");
      _inactivityTimer = [NSTimer scheduledTimerWithTimeInterval:60
-@@ -341,6 +770,12 @@
+@@ -341,6 +786,12 @@
  }
  
  - (void)applicationDidBecomeActive:(NSNotification *)notification {
@@ -2436,7 +2458,7 @@ index a4c8f34..f61796d 100644
      // Stop the background timer, since we're foregrounded again
      if (_inactivityTimer != nil) {
          Log(LOG_I, @"Stopping inactivity timer after becoming active again");
-@@ -350,7 +785,7 @@
+@@ -350,7 +801,7 @@
  }
  
  // This fires when the home button is pressed
@@ -2445,7 +2467,7 @@ index a4c8f34..f61796d 100644
      Log(LOG_I, @"Terminating stream immediately for backgrounding");
  
      if (_inactivityTimer != nil) {
-@@ -370,6 +805,9 @@
+@@ -370,6 +821,9 @@
  - (void) connectionStarted {
      Log(LOG_I, @"Connection started");
      dispatch_async(dispatch_get_main_queue(), ^{
@@ -2455,7 +2477,7 @@ index a4c8f34..f61796d 100644
          // Leave the spinner spinning until it's obscured by
          // the first frame of video.
          self->_stageLabel.hidden = YES;
-@@ -379,13 +817,24 @@
+@@ -379,13 +833,24 @@
          
          [self->_controllerSupport connectionEstablished];
          
@@ -2473,11 +2495,11 @@ index a4c8f34..f61796d 100644
 +                showStats = saved.boolValue;
 +            }
 +            self->_matchDeskStreamMenu.enabled = YES;
-+        }
+         }
 +#endif
 +        if (showStats) {
 +            [self setStatsOverlayEnabled:YES];
-         }
++        }
 +#if !TARGET_OS_TV
 +        if (self->_matchDeskStreamToolbar != nil) {
 +            [self updateMatchDeskStreamMenu];
@@ -2486,7 +2508,7 @@ index a4c8f34..f61796d 100644
      });
  }
  
-@@ -393,10 +842,14 @@
+@@ -393,10 +858,14 @@
      Log(LOG_I, @"Connection terminated: %d", errorCode);
      
      unsigned int portFlags = LiGetPortFlagsFromTerminationErrorCode(errorCode);
@@ -2502,7 +2524,7 @@ index a4c8f34..f61796d 100644
          [UIApplication sharedApplication].idleTimerDisabled = NO;
          
          NSString* title;
-@@ -464,6 +917,9 @@
+@@ -464,6 +933,9 @@
          [conTermAlert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
              [self returnToMainFrame];
          }]];
@@ -2512,7 +2534,7 @@ index a4c8f34..f61796d 100644
          [self presentViewController:conTermAlert animated:YES completion:nil];
      });
  
-@@ -476,6 +932,12 @@
+@@ -476,6 +948,12 @@
          NSString* lowerCase = [NSString stringWithFormat:@"%s in progress...", stageName];
          NSString* titleCase = [[[lowerCase substringToIndex:1] uppercaseString] stringByAppendingString:[lowerCase substringFromIndex:1]];
          [self->_stageLabel setText:titleCase];
@@ -2525,7 +2547,7 @@ index a4c8f34..f61796d 100644
          [self->_stageLabel sizeToFit];
          self->_stageLabel.center = CGPointMake(self.view.frame.size.width / 2, self->_stageLabel.center.y);
      });
-@@ -487,10 +949,14 @@
+@@ -487,10 +965,14 @@
  - (void) stageFailed:(const char*)stageName withError:(int)errorCode portTestFlags:(int)portTestFlags {
      Log(LOG_I, @"Stage %s failed: %d", stageName, errorCode);
      
@@ -2541,7 +2563,7 @@ index a4c8f34..f61796d 100644
          [UIApplication sharedApplication].idleTimerDisabled = NO;
          
          NSString* message = [NSString stringWithFormat:@"%s failed with error %d", stageName, errorCode];
-@@ -521,6 +987,9 @@
+@@ -521,6 +1003,9 @@
      
      dispatch_async(dispatch_get_main_queue(), ^{
          // Allow the display to go to sleep now
@@ -2551,7 +2573,7 @@ index a4c8f34..f61796d 100644
          [UIApplication sharedApplication].idleTimerDisabled = NO;
          
          UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Connection Error"
-@@ -616,7 +1085,9 @@
+@@ -616,7 +1101,9 @@
  - (void) setHdrMode:(bool)enabled {
      Log(LOG_I, @"HDR is now: %s", enabled ? "active" : "inactive");
      dispatch_async(dispatch_get_main_queue(), ^{

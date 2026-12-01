@@ -151,16 +151,26 @@ import CoreData
         return
       }
       let streamProfile = self.embeddedStreamProfile(arguments["streamProfile"])
+      let openFilesTitle = arguments["openFilesTitle"] as? String
+      let didPresent = {
+        if openFilesTitle == nil { result(nil) }
+      }
+      let didExit: (Bool) -> Void = { openFiles in
+        if openFilesTitle != nil { result(openFiles) }
+      }
       if arguments["useTailnet"] as? Bool == true {
 #if MOONLIGHT_TAILNET
-        self.openTailnetMoonlight(from: controller, peer: host, streamProfile: streamProfile, result: result)
+        self.openTailnetMoonlight(from: controller, peer: host, streamProfile: streamProfile,
+                                  openFilesTitle: openFilesTitle, didPresent: didPresent,
+                                  didExit: didExit, result: result)
 #else
         result(FlutterError(code: "tailnet_unavailable", message: "This build does not include in-app Tailscale.", details: nil))
 #endif
         return
       }
-      if let error = MoonlightBridge.present(from: controller, address: address, streamProfile: streamProfile,
-                                             completion: { result(nil) }) {
+      if let error = MoonlightBridge.present(from: controller, address: address, loopbackOnly: false,
+                                             streamProfile: streamProfile, openFilesTitle: openFilesTitle,
+                                             onExit: didExit, completion: didPresent) {
         result(FlutterError(code: "presentation_unavailable", message: error.localizedDescription, details: nil))
       }
     }
@@ -169,7 +179,9 @@ import CoreData
 
 #if MOONLIGHT_TAILNET
   private func openTailnetMoonlight(from controller: FlutterViewController, peer: String,
-                                   streamProfile: [String: NSNumber]?, result: @escaping FlutterResult) {
+                                   streamProfile: [String: NSNumber]?, openFilesTitle: String?,
+                                   didPresent: @escaping () -> Void, didExit: @escaping (Bool) -> Void,
+                                   result: @escaping FlutterResult) {
     let tailnet = moonlightTailnet
     let sceneGeneration = tailnetSceneGeneration
     tailnet.open(peer: peer) { [weak self, weak controller] outcome in
@@ -186,13 +198,14 @@ import CoreData
           result(FlutterError(code: "window_unavailable", message: "Return to MatchDesk before opening game streaming.", details: nil))
           return
         }
-        let onExit = { [weak self] in
-          if self?.tailnetSceneGeneration == sceneGeneration {
-            tailnet.closeForwarding()
-          }
+        let onExit: (Bool) -> Void = { [weak self] openFiles in
+          let isCurrentScene = self?.tailnetSceneGeneration == sceneGeneration
+          if isCurrentScene { tailnet.closeForwarding() }
+          didExit(openFiles && isCurrentScene)
         }
         if let error = MoonlightBridge.present(from: controller, address: address, loopbackOnly: true,
-                                               streamProfile: streamProfile, onExit: onExit, completion: { result(nil) }) {
+                                               streamProfile: streamProfile, openFilesTitle: openFilesTitle,
+                                               onExit: onExit, completion: didPresent) {
           tailnet.closeForwarding()
           result(FlutterError(code: "presentation_unavailable", message: error.localizedDescription, details: nil))
         }

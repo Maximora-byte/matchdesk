@@ -843,5 +843,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Borderless", "无边框"),
         ("Trackpad mode", "触控板模式"),
         ("Swap gamepad buttons", "交换手柄 AB、XY 键"),
+        ("Leave stream and transfer files", "退出串流并传输文件"),
     ].iter().cloned().collect();
 }
