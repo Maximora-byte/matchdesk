@@ -112,4 +112,5 @@ int wmain(int argc, wchar_t *argv[]) {
   assert(std::filesystem::remove(scope / L"console.lock"));
   assert(fake_lock_target.clear());
   assert(std::filesystem::remove(scope));
+  return 0;
 }
