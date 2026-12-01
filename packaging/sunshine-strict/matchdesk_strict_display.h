@@ -1,6 +1,10 @@
 #pragma once
 
+#include <algorithm>
+#include <atomic>
 #include <cstddef>
+#include <memory>
+#include <tuple>
 #include <optional>
 #include <mutex>
 #include <vector>
@@ -14,12 +18,20 @@
 #endif
 
 namespace matchdesk_strict_display {
+  constexpr bool extension(std::string_view mode) {
+    return mode == "extend";
+  }
+
   constexpr bool required(std::string_view mode) {
-    return mode != "disabled";
+    return mode != "disabled" && !extension(mode);
   }
 
   constexpr bool managed(std::string_view mode) {
-    return mode == "managed";
+    return mode == "managed" || extension(mode);
+  }
+
+  constexpr bool advertises_privacy(std::string_view mode) {
+    return mode == "required" || mode == "managed";
   }
 
   // Serializes managed display ownership across the HTTPS and RTSP handshakes.
@@ -95,10 +107,16 @@ namespace matchdesk_strict_display {
            valid_output_id(output_id) && valid_monitor_path(path);
   }
 
-  constexpr bool valid_managed_profile(std::string_view mode, bool ensure_only_display, bool revert_on_disconnect,
+  constexpr bool valid_managed_profile(std::string_view mode, bool matching_preparation, bool revert_on_disconnect,
                                         std::string_view capture, std::string_view output_id, std::string_view path) {
-    return managed(mode) && ensure_only_display && revert_on_disconnect && capture == "ddx" &&
+    return managed(mode) && matching_preparation && revert_on_disconnect && capture == "ddx" &&
            valid_output_id(output_id) && valid_monitor_path(path);
+  }
+
+  using physical_primary_outputs = std::vector<std::tuple<long, unsigned long, unsigned>>;
+
+  inline bool primary_outputs_retained(const physical_primary_outputs &before, const physical_primary_outputs &after) {
+    return !before.empty() && before == after;
   }
 
   enum class host_observation { absent, present, unknown };
@@ -227,38 +245,121 @@ namespace matchdesk_strict_display {
     return read_virtual_output(path);
   }
 
-  inline bool active_target_matches(std::string_view expected_path, std::string_view expected_source) {
-    if (!valid_monitor_path(expected_path) || expected_source.empty()) {
-      return false;
-    }
+  struct active_topology {
+    std::vector<DISPLAYCONFIG_PATH_INFO> paths;
+    std::vector<DISPLAYCONFIG_MODE_INFO> modes;
+  };
+
+  inline std::optional<active_topology> read_active_topology() {
     UINT32 path_count = 0;
     UINT32 mode_count = 0;
     if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &path_count, &mode_count) != ERROR_SUCCESS || !path_count || !mode_count) {
+      return std::nullopt;
+    }
+    active_topology topology {{}, {}};
+    topology.paths.resize(path_count);
+    topology.modes.resize(mode_count);
+    if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &path_count, topology.paths.data(), &mode_count, topology.modes.data(), nullptr) != ERROR_SUCCESS) {
+      return std::nullopt;
+    }
+    topology.paths.resize(path_count);
+    topology.modes.resize(mode_count);
+    return topology;
+  }
+
+  inline bool same_source(const DISPLAYCONFIG_PATH_SOURCE_INFO &left, const DISPLAYCONFIG_PATH_SOURCE_INFO &right) {
+    return left.id == right.id && left.adapterId.HighPart == right.adapterId.HighPart &&
+           left.adapterId.LowPart == right.adapterId.LowPart;
+  }
+
+  inline bool active_target_matches(const active_topology &topology, std::string_view expected_path, std::string_view expected_source) {
+    if (!valid_monitor_path(expected_path)) {
       return false;
     }
-    std::vector<DISPLAYCONFIG_PATH_INFO> paths(path_count);
-    std::vector<DISPLAYCONFIG_MODE_INFO> modes(mode_count);
-    if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &path_count, paths.data(), &mode_count, modes.data(), nullptr) != ERROR_SUCCESS) {
-      return false;
-    }
-    for (UINT32 i = 0; i < path_count; ++i) {
-      const auto output = read_virtual_output(paths[i]);
+    for (const auto &path : topology.paths) {
+      const auto output = read_virtual_output(path);
       if (!output || !matches(output->target.monitorDevicePath, expected_path) ||
-          !matches(output->source.viewGdiDeviceName, expected_source)) {
+          (!expected_source.empty() && !matches(output->source.viewGdiDeviceName, expected_source))) {
         continue;
       }
-      // An approved virtual display must already be independent of any cloned target.
-      const auto &source = paths[i].sourceInfo;
-      for (UINT32 j = 0; j < path_count; ++j) {
-        const auto &other = paths[j].sourceInfo;
-        if (j != i && source.id == other.id && source.adapterId.HighPart == other.adapterId.HighPart &&
-            source.adapterId.LowPart == other.adapterId.LowPart) {
-          return false;
-        }
-      }
-      return true;
+      // The chosen output must have a source of its own, independent of any cloned target.
+      return std::ranges::none_of(topology.paths, [&](const auto &other) {
+        return &path != &other && same_source(path.sourceInfo, other.sourceInfo);
+      });
     }
     return false;
+  }
+
+  inline bool active_target_matches(std::string_view expected_path, std::string_view expected_source) {
+    const auto topology = read_active_topology();
+    return topology && !expected_source.empty() && active_target_matches(*topology, expected_path, expected_source);
+  }
+
+  constexpr bool known_physical_output(DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY technology) {
+    switch (technology) {
+      case DISPLAYCONFIG_OUTPUT_TECHNOLOGY_HD15:
+      case DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DVI:
+      case DISPLAYCONFIG_OUTPUT_TECHNOLOGY_HDMI:
+      case DISPLAYCONFIG_OUTPUT_TECHNOLOGY_LVDS:
+      case DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EXTERNAL:
+      case DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED:
+      case DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL:
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  inline physical_primary_outputs read_physical_primaries(const active_topology &topology) {
+    physical_primary_outputs primary;
+    for (const auto &path : topology.paths) {
+      if (!(path.flags & DISPLAYCONFIG_PATH_ACTIVE) || !path.targetInfo.targetAvailable ||
+          !known_physical_output(path.targetInfo.outputTechnology) || path.sourceInfo.modeInfoIdx >= topology.modes.size()) {
+        continue;
+      }
+
+      const auto &mode = topology.modes[path.sourceInfo.modeInfoIdx];
+      if (mode.infoType == DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE && mode.id == path.sourceInfo.id &&
+          mode.adapterId.HighPart == path.sourceInfo.adapterId.HighPart &&
+          mode.adapterId.LowPart == path.sourceInfo.adapterId.LowPart &&
+          mode.sourceMode.position.x == 0 && mode.sourceMode.position.y == 0) {
+        const auto &target = path.targetInfo;
+        primary.emplace_back(target.adapterId.HighPart, target.adapterId.LowPart, target.id);
+      }
+    }
+    std::ranges::sort(primary);
+    return primary;
+  }
+
+  inline physical_primary_outputs physical_primaries() {
+    const auto topology = read_active_topology();
+    return topology ? read_physical_primaries(*topology) : physical_primary_outputs {};
+  }
+
+  // Only one managed display lease can be active. Read its primary outputs on capture/control threads.
+  inline std::atomic<std::shared_ptr<const physical_primary_outputs>> extension_primaries;
+
+  inline bool extension_matches(const physical_primary_outputs &primaries, std::string_view expected_path, std::string_view expected_source) {
+    const auto topology = read_active_topology();
+    return topology && primary_outputs_retained(primaries, read_physical_primaries(*topology)) &&
+           active_target_matches(*topology, expected_path, expected_source);
+  }
+
+  inline bool extension_ok(std::string_view expected_path, std::string_view expected_source = {}) {
+    const auto primaries = extension_primaries.load();
+    return primaries && extension_matches(*primaries, expected_path, expected_source);
+  }
+
+  inline bool start_extension_guard(physical_primary_outputs primaries, std::string_view expected_path, std::string_view expected_source) {
+    if (expected_source.empty() || !extension_matches(primaries, expected_path, expected_source)) {
+      return false;
+    }
+    extension_primaries.store(std::make_shared<const physical_primary_outputs>(std::move(primaries)));
+    return true;
+  }
+
+  inline void clear_extension_guard() {
+    extension_primaries.store(nullptr);
   }
 
   inline bool inspect(std::string_view expected_path, std::string_view expected_source = {}) {
@@ -282,13 +383,23 @@ namespace matchdesk_strict_display {
   inline bool inspect(std::string_view, std::string_view = {}) {
     return false;
   }
+
+  inline bool extension_ok(std::string_view, std::string_view = {}) {
+    return false;
+  }
 #endif
 
   inline bool can_capture(std::string_view mode, std::string_view path, std::string_view source) {
-    return !required(mode) || ((mode == "required" || managed(mode)) && !source.empty() && inspect(path, source));
+    if (extension(mode)) {
+      return !source.empty() && extension_ok(path, source);
+    }
+    return !required(mode) || (advertises_privacy(mode) && !source.empty() && inspect(path, source));
   }
 
   inline bool topology_ok(std::string_view mode, std::string_view path) {
-    return !required(mode) || ((mode == "required" || managed(mode)) && inspect(path));
+    if (extension(mode)) {
+      return extension_ok(path);
+    }
+    return !required(mode) || (advertises_privacy(mode) && inspect(path));
   }
 }  // namespace matchdesk_strict_display

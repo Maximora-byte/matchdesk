@@ -109,10 +109,10 @@ index 1a07202..f1b1d37 100644
      /**
       * @brief Comparator for strict equality.
 diff --git a/src/windows/settings_manager_apply.cpp b/src/windows/settings_manager_apply.cpp
-index d8ef53d..75daab8 100644
+index d8ef53d..9f1a91d 100644
 --- a/src/windows/settings_manager_apply.cpp
 +++ b/src/windows/settings_manager_apply.cpp
-@@ -25,6 +25,18 @@ namespace display_device {
+@@ -25,6 +25,19 @@ namespace display_device {
    }  // namespace
  
    SettingsManager::ApplyResult SettingsManager::applySettings(const SingleDisplayConfiguration &config) {
@@ -121,7 +121,8 @@ index d8ef53d..75daab8 100644
 +        DD_LOG(error) << "Display settings must be restored before preparing another managed display.";
 +        return ApplyResult::DevicePrepFailed;
 +      }
-+      if (config.m_device_prep != SingleDisplayConfiguration::DevicePreparation::EnsureOnlyDisplay ||
++      using DevicePrep = SingleDisplayConfiguration::DevicePreparation;
++      if ((config.m_device_prep != DevicePrep::EnsureOnlyDisplay && config.m_device_prep != DevicePrep::EnsureActive) ||
 +          config.m_resolution || config.m_refresh_rate || config.m_hdr_state) {
 +        DD_LOG(error) << "Managed display preparation may change topology only.";
 +        return ApplyResult::DevicePrepFailed;
@@ -131,7 +132,7 @@ index d8ef53d..75daab8 100644
      const auto api_access {m_dd_api->isApiAccessAvailable()};
      DD_LOG(info) << "Trying to apply display device settings. API is available: " << toJson(api_access);
  
-@@ -51,10 +63,10 @@ namespace display_device {
+@@ -51,10 +64,10 @@ namespace display_device {
      }};
  
      bool release_context {false};
@@ -144,7 +145,21 @@ index d8ef53d..75daab8 100644
          DD_LOG(error) << "Failed to revert back to topology in the topology guard!";
          if (release_context) {
            // We are currently in the topology for which the context was captured.
-@@ -190,6 +202,14 @@ namespace display_device {
+@@ -154,6 +167,13 @@ namespace display_device {
+       return std::nullopt;
+     }
+ 
++    if (m_workarounds.m_persist_topology_before_change &&
++        config.m_device_prep == SingleDisplayConfiguration::DevicePreparation::EnsureActive &&
++        stripped_initial_state->m_topology != topology_before_changes) {
++      DD_LOG(error) << "Managed extension cannot remove previously active outputs.";
++      return std::nullopt;
++    }
++
+     const auto &[new_topology, device_to_configure, additional_devices_to_configure] = win_utils::computeNewTopologyAndMetadata(config.m_device_prep, config.m_device_id, *stripped_initial_state);
+     const auto change_is_needed {!m_dd_api->isTopologyTheSame(topology_before_changes, new_topology)};
+     DD_LOG(info) << "Newly computed display device topology data:\n"
+@@ -190,6 +210,14 @@ namespace display_device {
          }
        }
  
@@ -160,7 +175,7 @@ index d8ef53d..75daab8 100644
        if (!m_dd_api->setTopology(new_topology)) {
          DD_LOG(error) << "Failed to apply new configuration, because a new topology could not be set!";
 diff --git a/tests/unit/windows/test_settings_manager_apply.cpp b/tests/unit/windows/test_settings_manager_apply.cpp
-index 624b5bc..1cd2dbc 100644
+index 624b5bc..c19df2c 100644
 --- a/tests/unit/windows/test_settings_manager_apply.cpp
 +++ b/tests/unit/windows/test_settings_manager_apply.cpp
 @@ -48,10 +48,11 @@ namespace {
@@ -177,7 +192,7 @@ index 624b5bc..1cd2dbc 100644
                                                                                                                                                                                   });
        }
  
-@@ -538,6 +539,46 @@ TEST_F_S_MOCKED(PrepareTopology, TopologyChangeFailed) {
+@@ -538,6 +539,66 @@ TEST_F_S_MOCKED(PrepareTopology, TopologyChangeFailed) {
    EXPECT_EQ(getImpl().applySettings({.m_device_id = "DeviceId1", .m_device_prep = DevicePrep::EnsureOnlyDisplay}), display_device::SettingsManager::ApplyResult::DevicePrepFailed);
  }
  
@@ -219,6 +234,26 @@ index 624b5bc..1cd2dbc 100644
 +  expectedIsTopologyTheSameCall(sequence, DEFAULT_CURRENT_TOPOLOGY, {{"DeviceId1"}});
 +  expectedHdrWorkaroundCalls(sequence);
 +  EXPECT_EQ(getImpl(true).applySettings({.m_device_id = "DeviceId1", .m_device_prep = DevicePrep::EnsureOnlyDisplay}), display_device::SettingsManager::ApplyResult::Ok);
++}
++
++TEST_F_S_MOCKED(ManagedTopology, ExtendsPreviouslyInactiveOutput) {
++  using DevicePrep = display_device::SingleDisplayConfiguration::DevicePreparation;
++  auto persistence_input {DEFAULT_PERSISTENCE_INPUT_BASE};
++  persistence_input.m_modified = {{{"DeviceId1", "DeviceId2"}, {"DeviceId3"}, {"DeviceId4"}}};
++
++  InSequence sequence;
++  expectedDefaultCallsUntilTopologyPrep(sequence);
++  expectedIsCapturedCall(sequence, false);
++  expectedDeviceEnumCall(sequence);
++  expectedIsTopologyTheSameCall(sequence, DEFAULT_CURRENT_TOPOLOGY, persistence_input.m_modified.m_topology);
++  expectedIsCapturedCall(sequence, false);
++  expectedIsTopologyTheSameCall(sequence, DEFAULT_CURRENT_TOPOLOGY, DEFAULT_CURRENT_TOPOLOGY);
++  expectedPersistenceCall(sequence, persistence_input);
++  expectedSetTopologyCall(sequence, persistence_input.m_modified.m_topology);
++  expectedIsTopologyTheSameCall(sequence, DEFAULT_CURRENT_TOPOLOGY, persistence_input.m_modified.m_topology);
++  expectedHdrWorkaroundCalls(sequence);
++
++  EXPECT_EQ(getImpl(true).applySettings({.m_device_id = "DeviceId4", .m_device_prep = DevicePrep::EnsureActive}), display_device::SettingsManager::ApplyResult::Ok);
 +}
 +
  TEST_F_S_MOCKED(PrepareTopology, AudioContextCaptured) {
