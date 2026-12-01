@@ -1,3 +1,15 @@
+diff --git a/cmake/compile_definitions/windows.cmake b/cmake/compile_definitions/windows.cmake
+index a7c18bd..eb2a951 100644
+--- a/cmake/compile_definitions/windows.cmake
++++ b/cmake/compile_definitions/windows.cmake
+@@ -89,6 +89,7 @@ set(OPENSSL_LIBRARIES
+ list(PREPEND PLATFORM_LIBRARIES
+         ${CURL_STATIC_LIBRARIES}
+         avrt
++        bcrypt
+         d3d11
+         D3DCompiler
+         dwmapi
 diff --git a/src/config.cpp b/src/config.cpp
 index e0e8647..c96337e 100644
 --- a/src/config.cpp
@@ -45,48 +57,387 @@ index 7861538..f7fb086 100644
  
      /**
       * @brief Display-device integration settings.
+diff --git a/src/display_device.cpp b/src/display_device.cpp
+index bcc81bd..251aecd 100644
+--- a/src/display_device.cpp
++++ b/src/display_device.cpp
+@@ -4,6 +4,9 @@
+  */
+ // header include
+ #include "display_device.h"
++#include "matchdesk_strict_display.h"
++#include "matchdesk_trial_host.h"
++#include "matchdesk_display_owner.h"
+ 
+ // standard includes
+ #include <algorithm>
+@@ -50,6 +53,10 @@ namespace display_device {
+       std::mutex mutex {};
+       std::chrono::milliseconds config_revert_delay {0};
+       std::unique_ptr<RetryScheduler<SettingsManagerInterface>> sm_instance {nullptr};
++#ifdef _WIN32
++      std::filesystem::path managed_scope;
++      std::shared_ptr<matchdesk_display_owner::lease> managed_owner;
++#endif
+     } DD_DATA;
+ 
+     /**
+@@ -653,18 +660,34 @@ namespace display_device {
+      * @param video_config User's video related configuration.
+      * @return An interface or nullptr if the OS does not support the interface.
+      */
+-    std::unique_ptr<SettingsManagerInterface> make_settings_manager([[maybe_unused]] const std::filesystem::path &persistence_filepath, [[maybe_unused]] const config::video_t &video_config) {
++    std::unique_ptr<SettingsManagerInterface> make_settings_manager(
++      [[maybe_unused]] const std::filesystem::path &persistence_filepath,
++      [[maybe_unused]] const config::video_t &video_config,
++      [[maybe_unused]] bool discovery_only = false
++    ) {
+ #ifdef _WIN32
+-      return std::make_unique<SettingsManager>(
+-        std::make_shared<WinDisplayDevice>(std::make_shared<WinApiLayer>()),
+-        std::make_shared<sunshine_audio_context_t>(),
+-        std::make_unique<PersistentState>(
+-          std::make_shared<FileSettingsPersistence>(persistence_filepath)
+-        ),
+-        WinWorkarounds {
+-          .m_hdr_blank_delay = video_config.dd.wa.hdr_toggle_delay != std::chrono::milliseconds::zero() ? std::make_optional(video_config.dd.wa.hdr_toggle_delay) : std::nullopt
++      const bool managed = matchdesk_strict_display::managed(video_config.matchdesk_strict_display);
++      try {
++        std::shared_ptr<SettingsPersistenceInterface> persistence;
++        if (!discovery_only) {
++          persistence = std::make_shared<FileSettingsPersistence>(persistence_filepath, managed);
+         }
+-      );
++        return std::make_unique<SettingsManager>(
++          std::make_shared<WinDisplayDevice>(std::make_shared<WinApiLayer>()),
++          std::make_shared<sunshine_audio_context_t>(),
++          std::make_unique<PersistentState>(std::move(persistence), managed),
++          WinWorkarounds {
++            .m_hdr_blank_delay = !managed && video_config.dd.wa.hdr_toggle_delay != std::chrono::milliseconds::zero() ? std::make_optional(video_config.dd.wa.hdr_toggle_delay) : std::nullopt,
++            .m_persist_topology_before_change = managed
++          }
++        );
++      } catch (const std::exception &exception) {
++        if (!managed) {
++          throw;
++        }
++        BOOST_LOG(error) << "Managed display recovery could not be loaded: " << exception.what();
++        return nullptr;
++      }
+ #elif defined(__APPLE__)
+       return std::make_unique<MacSettingsManager>(
+         std::make_shared<MacDisplayDevice>(std::make_shared<MacApiLayer>()),
+@@ -706,6 +729,12 @@ namespace display_device {
+         return;
+       }
+ 
++#ifdef _WIN32
++      if (!DD_DATA.managed_scope.empty() && !DD_DATA.managed_owner) {
++        return;
++      }
++#endif
++
+       // Note: by default the executor function is immediately executed in the calling thread. With delay, we want to avoid that.
+       SchedulerOptions scheduler_option {.m_sleep_durations = {DEFAULT_RETRY_INTERVAL}};
+       if (option == revert_option_e::try_indefinitely_with_delay && DD_DATA.config_revert_delay > std::chrono::milliseconds::zero()) {
+@@ -713,9 +742,38 @@ namespace display_device {
+         scheduler_option.m_execution = SchedulerOptions::Execution::ScheduledOnly;
+       }
+ 
+-      DD_DATA.sm_instance->schedule([try_once = (option == revert_option_e::try_once), tried_out_devices = StringSet {}](auto &settings_iface, auto &stop_token) mutable {
++      DD_DATA.sm_instance->schedule([
++#ifdef _WIN32
++        owner = DD_DATA.managed_owner,
++#endif
++        try_once = (option == revert_option_e::try_once), tried_out_devices = StringSet {}](auto &settings_iface, auto &stop_token) mutable {
++#ifdef _WIN32
++        if (owner && !owner->has_record()) {
++          stop_token.requestStop();
++          return;
++        }
++        if (owner && (!matchdesk_display_owner::system_on_console() || !matchdesk_trial_host::managed_host_allowed())) {
++          if (try_once) {
++            stop_token.requestStop();
++          }
++          return;
++        }
++#endif
++
++        const auto complete_recovery = [&]() {
++#ifdef _WIN32
++          if (owner && !owner->clear_after_restore()) {
++            BOOST_LOG(error) << "Could not clear the managed display owner after verified recovery";
++            return false;
++          }
++#endif
++          return true;
++        };
++        using enum SettingsManagerInterface::RevertResult;
+         if (try_once) {
+-          std::ignore = settings_iface.revertSettings();
++          if (settings_iface.revertSettings() == Ok) {
++            complete_recovery();
++          }
+           stop_token.requestStop();
+           return;
+         }
+@@ -741,9 +799,10 @@ namespace display_device {
+           return;
+         }
+ 
+-        using enum SettingsManagerInterface::RevertResult;
+         if (const auto result {settings_iface.revertSettings()}; result == Ok) {
+-          stop_token.requestStop();
++          if (complete_recovery()) {
++            stop_token.requestStop();
++          }
+           return;
+         } else if (result == ApiTemporarilyUnavailable) {
+           // Do nothing and retry next time
+@@ -766,9 +825,27 @@ namespace display_device {
+     DD_DATA.config_revert_delay = video_config.dd.config_revert_delay;
+     DD_DATA.sm_instance = nullptr;
+ 
+-    // If we fail to create settings manager, this means platform is not supported, and
+-    // we will need to provided error-free pass-trough in other methods
+-    if (auto settings_manager {make_settings_manager(persistence_filepath, video_config)}) {
++    auto recovery_path = persistence_filepath;
++    const bool managed = matchdesk_strict_display::managed(video_config.matchdesk_strict_display);
++    bool may_initialize = !managed;
++    bool discovery_only = managed;
++#ifdef _WIN32
++    DD_DATA.managed_owner.reset();
++    DD_DATA.managed_scope.clear();
++    if (managed && matchdesk_display_owner::inspect_file(persistence_filepath) == matchdesk_display_owner::file_state::absent) {
++      DD_DATA.managed_scope = matchdesk_display_owner::secure_console_directory();
++      may_initialize = !DD_DATA.managed_scope.empty();
++      if (auto owner = matchdesk_display_owner::lease::open(DD_DATA.managed_scope); owner && owner->has_record()) {
++        recovery_path = owner->snapshot_path();
++        DD_DATA.managed_owner = std::move(owner);
++        discovery_only = false;
++      }
++    }
++#endif
++    if (managed && !may_initialize) {
++      BOOST_LOG(error) << "Managed display preparation requires a secured LocalSystem console scope and no legacy recovery file";
++    }
++    if (auto settings_manager = may_initialize ? make_settings_manager(recovery_path, video_config, discovery_only) : nullptr) {
+       DD_DATA.sm_instance = std::make_unique<RetryScheduler<SettingsManagerInterface>>(std::move(settings_manager));
+ 
+       const auto available_devices {DD_DATA.sm_instance->execute([](auto &settings_iface) {
+@@ -797,6 +874,10 @@ namespace display_device {
+         }
+ 
+         DD_DATA.sm_instance = nullptr;
++#ifdef _WIN32
++        DD_DATA.managed_owner.reset();
++        DD_DATA.managed_scope.clear();
++#endif
+       }
+     };
+ 
+@@ -859,8 +940,81 @@ namespace display_device {
+     // want to revert active configuration in case we have any
+   }
+ 
++  bool managed_display_scope_ready() {
++#ifdef _WIN32
++    std::lock_guard lock {DD_DATA.mutex};
++    return DD_DATA.sm_instance && !DD_DATA.managed_scope.empty() && matchdesk_display_owner::system_on_console();
++#else
++    return false;
++#endif
++  }
++
++  bool configure_display_once(const config::video_t &video_config, const rtsp_stream::launch_session_t &session) {
++#ifdef _WIN32
++    const auto result = parse_configuration(video_config, session);
++    const auto *configuration = std::get_if<SingleDisplayConfiguration>(&result);
++    if (!configuration) {
++      return false;
++    }
++
++    std::lock_guard lock {DD_DATA.mutex};
++    if (DD_DATA.managed_scope.empty() || !matchdesk_display_owner::system_on_console() ||
++        !matchdesk_trial_host::managed_host_allowed() ||
++        (DD_DATA.managed_owner && DD_DATA.managed_owner->has_record())) {
++      return false;
++    }
++
++    auto owner = matchdesk_display_owner::lease::open(DD_DATA.managed_scope);
++    if (!owner) {
++      BOOST_LOG(error) << "The managed display console is occupied or its recovery files could not be verified";
++      return false;
++    }
++    const bool recovering = owner->has_record();
++    auto manager = make_settings_manager(owner->snapshot_path(), video_config);
++    if (!manager) {
++      return false;
++    }
++    if (!recovering) {
++      if (!matchdesk_trial_host::managed_host_allowed() ||
++          !matchdesk_strict_display::active_target_matches(video_config.matchdesk_strict_monitor_path,
++                                                           manager->getDisplayName(video_config.output_name))) {
++        BOOST_LOG(error) << "The approved virtual output must be active and independent before managed preparation";
++        return false;
++      }
++      if (!owner->claim()) {
++        BOOST_LOG(error) << "Could not persist managed display ownership";
++        return false;
++      }
++    }
++    DD_DATA.sm_instance = std::make_unique<RetryScheduler<SettingsManagerInterface>>(std::move(manager));
++    DD_DATA.managed_owner = std::move(owner);
++    if (recovering) {
++      revert_configuration_unlocked(revert_option_e::try_indefinitely);
++      return false;
++    }
++    return DD_DATA.sm_instance->execute([configuration](auto &settings_iface, auto &stop_token) {
++      const auto applied = settings_iface.applySettings(*configuration);
++      if (applied != SettingsManagerInterface::ApplyResult::Ok) {
++        BOOST_LOG(error) << "Managed display configuration failed: " << apply_result_name(applied);
++        return false;
++      }
++      stop_token.requestStop();
++      return true;
++    });
++#else
++    std::ignore = video_config;
++    std::ignore = session;
++    return false;
++#endif
++  }
++
+   void configure_display(const SingleDisplayConfiguration &config) {
+     std::lock_guard lock {DD_DATA.mutex};
++#ifdef _WIN32
++    if (!DD_DATA.managed_scope.empty()) {
++      return;
++    }
++#endif
+     if (!DD_DATA.sm_instance) {
+       // Platform is not supported, nothing to do.
+       return;
+@@ -897,6 +1051,12 @@ namespace display_device {
+ 
+   bool reset_persistence() {
+     std::lock_guard lock {DD_DATA.mutex};
++#ifdef _WIN32
++    if (!DD_DATA.managed_scope.empty()) {
++      BOOST_LOG(error) << "Managed display ownership can only be cleared after verified recovery";
++      return false;
++    }
++#endif
+     if (!DD_DATA.sm_instance) {
+       // Platform is not supported, assume success.
+       return true;
+diff --git a/src/display_device.h b/src/display_device.h
+index f2020e6..464425b 100644
+--- a/src/display_device.h
++++ b/src/display_device.h
+@@ -84,6 +84,12 @@ namespace display_device {
+    */
+   void configure_display(const config::video_t &video_config, const rtsp_stream::launch_session_t &session);
+ 
++  /// Check whether this process can use the managed display scope for the physical console.
++  [[nodiscard]] bool managed_display_scope_ready();
++
++  /// Apply a managed display configuration synchronously and report any failure.
++  [[nodiscard]] bool configure_display_once(const config::video_t &video_config, const rtsp_stream::launch_session_t &session);
++
+   /**
+    * @brief Configure the display device using the provided configuration.
+    *
 diff --git a/src/nvhttp.cpp b/src/nvhttp.cpp
-index 8e33cad..0e3201f 100644
+index 8e33cad..494717b 100644
 --- a/src/nvhttp.cpp
 +++ b/src/nvhttp.cpp
-@@ -25,6 +25,7 @@
+@@ -25,6 +25,8 @@
  // local includes
  #include "config.h"
  #include "display_device.h"
 +#include "matchdesk_strict_display.h"
++#include "matchdesk_trial_host.h"
  #include "file_handler.h"
  #include "globals.h"
  #include "httpcommon.h"
-@@ -1321,6 +1322,24 @@ namespace nvhttp {
+@@ -1321,6 +1323,57 @@ namespace nvhttp {
      }
    }
  
++  static bool reject_display(pt::ptree &tree, const char *session_field, const char *message) {
++    tree.put("root.<xmlattr>.status_code", 503);
++    tree.put("root.<xmlattr>.status_message", message);
++    tree.put(session_field, 0);
++    return true;
++  }
++
 +  static bool reject_unverified_display(pt::ptree &tree, const char *session_field) {
 +    const auto &video = config::video;
 +    if (!matchdesk_strict_display::required(video.matchdesk_strict_display)) {
 +      return false;
 +    }
-+    if (matchdesk_strict_display::valid_profile(
-+          video.matchdesk_strict_display, video.dd.configuration_option == config::video_t::dd_t::config_option_e::disabled,
-+          video.capture, video.output_name, video.matchdesk_strict_monitor_path) &&
-+        matchdesk_strict_display::can_capture(video.matchdesk_strict_display, video.matchdesk_strict_monitor_path,
-+                                              display_device::map_output_name(video.output_name))) {
++    if (matchdesk_strict_display::managed(video.matchdesk_strict_display) && !matchdesk_trial_host::managed_host_allowed()) {
++      return reject_display(tree, session_field, "Managed display privacy requires a host without a RustDesk or MatchDesk service or process");
++    }
++    const bool valid = matchdesk_strict_display::managed(video.matchdesk_strict_display) ||
++                       matchdesk_strict_display::valid_profile(
++                         video.matchdesk_strict_display, video.dd.configuration_option == config::video_t::dd_t::config_option_e::disabled,
++                         video.capture, video.output_name, video.matchdesk_strict_monitor_path);
++    if (valid && matchdesk_strict_display::can_capture(video.matchdesk_strict_display, video.matchdesk_strict_monitor_path,
++                                                       display_device::map_output_name(video.output_name))) {
 +      return false;
 +    }
-+    tree.put("root.<xmlattr>.status_code", 503);
-+    tree.put("root.<xmlattr>.status_message", "Strict display privacy requires the approved virtual output to be the only active target");
-+    tree.put(session_field, 0);
-+    return true;
++    return reject_display(tree, session_field, "Strict display privacy requires the approved virtual output to be the only active target");
++  }
++
++  static bool prepare_managed_display(pt::ptree &tree, const char *session_field,
++                                      const rtsp_stream::launch_session_t &session, bool &revert_on_failure) {
++    const auto &video = config::video;
++    if (!matchdesk_strict_display::valid_managed_profile(
++          video.matchdesk_strict_display, video.dd.configuration_option == config::video_t::dd_t::config_option_e::ensure_only_display,
++          video.dd.config_revert_on_disconnect, video.capture, video.output_name, video.matchdesk_strict_monitor_path)) {
++      return reject_display(tree, session_field, "Managed display privacy is misconfigured");
++    }
++    if (rtsp_stream::session_count() || rtsp_stream::launch_session_pending()) {
++      return reject_display(tree, session_field, "Managed display privacy allows one session at a time");
++    }
++    if (!matchdesk_trial_host::managed_host_allowed()) {
++      return reject_display(tree, session_field, "Managed display privacy requires a host without a RustDesk or MatchDesk service or process");
++    }
++    if (!display_device::managed_display_scope_ready()) {
++      return reject_display(tree, session_field, "Managed display privacy requires a secured LocalSystem console scope");
++    }
++    // Sunshine records the original layout before applying the requested topology.
++    revert_on_failure = true;
++    if (!display_device::configure_display_once(video, session)) {
++      return reject_display(tree, session_field, "Managed display preparation or recovery snapshot failed");
++    }
++    return reject_unverified_display(tree, session_field);
 +  }
 +
    /**
     * @brief Launch the requested application for a GameStream session.
     *
-@@ -1376,15 +1395,16 @@ namespace nvhttp {
+@@ -1333,6 +1386,8 @@ namespace nvhttp {
+ 
+     pt::ptree tree;
+     bool revert_display_configuration {false};
++    const bool managed = matchdesk_strict_display::managed(config::video.matchdesk_strict_display);
++    std::unique_lock display_lock {matchdesk_strict_display::launch_mutex, std::defer_lock};
+     auto g = util::fail_guard([&]() {
+       std::ostringstream data;
+ 
+@@ -1376,15 +1431,21 @@ namespace nvhttp {
  
      host_audio = util::from_view(get_arg(args, "localAudioPlayMode"));
      auto launch_session = make_launch_session(host_audio, args);
-+    if (reject_unverified_display(tree, "root.gamesession")) {
++    if (managed) {
++      display_lock.lock();
++      if (prepare_managed_display(tree, "root.gamesession", *launch_session, revert_display_configuration)) {
++        return;
++      }
++    } else if (reject_unverified_display(tree, "root.gamesession")) {
 +      return;
 +    }
  
@@ -105,7 +456,7 @@ index 8e33cad..0e3201f 100644
  
        // Probe encoders again before streaming to ensure our chosen
        // encoder matches the active GPU (which could have changed
-@@ -1420,6 +1440,12 @@ namespace nvhttp {
+@@ -1420,6 +1481,12 @@ namespace nvhttp {
          return;
        }
      }
@@ -118,11 +469,30 @@ index 8e33cad..0e3201f 100644
  
      tree.put("root.<xmlattr>.status_code", 200);
      tree.put(
-@@ -1491,12 +1517,14 @@ namespace nvhttp {
+@@ -1450,7 +1517,13 @@ namespace nvhttp {
+     print_req<SunshineHTTPS>(request);
+ 
+     pt::ptree tree;
++    bool revert_display_configuration = false;
++    const bool managed = matchdesk_strict_display::managed(config::video.matchdesk_strict_display);
++    std::unique_lock display_lock {matchdesk_strict_display::launch_mutex, std::defer_lock};
+     auto g = util::fail_guard([&]() {
++      if (revert_display_configuration) {
++        display_device::revert_configuration();
++      }
+       std::ostringstream data;
+ 
+       if (tree.empty()) {
+@@ -1491,12 +1564,19 @@ namespace nvhttp {
        host_audio = util::from_view(get_arg(args, "localAudioPlayMode"));
      }
      const auto launch_session = make_launch_session(host_audio, args);
-+    if (reject_unverified_display(tree, "root.resume")) {
++    if (managed) {
++      display_lock.lock();
++      if (prepare_managed_display(tree, "root.resume", *launch_session, revert_display_configuration)) {
++        return;
++      }
++    } else if (reject_unverified_display(tree, "root.resume")) {
 +      return;
 +    }
  
@@ -137,7 +507,7 @@ index 8e33cad..0e3201f 100644
  
        // Probe encoders again before streaming to ensure our chosen
        // encoder matches the active GPU (which could have changed
-@@ -1522,6 +1550,9 @@ namespace nvhttp {
+@@ -1522,6 +1602,9 @@ namespace nvhttp {
        return;
      }
  
@@ -147,6 +517,14 @@ index 8e33cad..0e3201f 100644
      tree.put("root.<xmlattr>.status_code", 200);
      tree.put(
        "root.sessionUrl0",
+@@ -1535,6 +1618,7 @@ namespace nvhttp {
+     tree.put("root.resume", 1);
+ 
+     rtsp_stream::launch_session_raise(launch_session);
++    revert_display_configuration = false;
+   }
+ 
+   /**
 diff --git a/src/platform/windows/display_base.cpp b/src/platform/windows/display_base.cpp
 index 151b8a6..c71236c 100644
 --- a/src/platform/windows/display_base.cpp
@@ -171,19 +549,95 @@ index 151b8a6..c71236c 100644
      if (config::video.capture == "ddx" || config::video.capture.empty()) {
        if (hwdevice_type == mem_type_e::dxgi) {
          auto disp = std::make_shared<dxgi::display_ddup_vram_t>();
+diff --git a/src/rtsp.cpp b/src/rtsp.cpp
+index c7135dd..0f947d8 100644
+--- a/src/rtsp.cpp
++++ b/src/rtsp.cpp
+@@ -28,6 +28,9 @@ extern "C" {
+ #include "logging.h"
+ #include "network.h"
+ #include "rtsp.h"
++#include "display_device.h"
++#include "matchdesk_strict_display.h"
++#include "matchdesk_trial_host.h"
+ #include "stream.h"
+ #include "sync.h"
+ #include "video.h"
+@@ -605,9 +608,17 @@ namespace rtsp_stream {
+       raised_timer.expires_after(config::stream.ping_timeout);
+       raised_timer.async_wait([this](const boost::system::error_code &ec) {
+         if (!ec) {
++          const bool managed = matchdesk_strict_display::managed(config::video.matchdesk_strict_display);
++          std::unique_lock display_lock {matchdesk_strict_display::launch_mutex, std::defer_lock};
++          if (managed) {
++            display_lock.lock();
++          }
+           auto discarded = launch_event.pop(0s);
+           if (discarded) {
+             BOOST_LOG(debug) << "Event timeout: "sv << discarded->unique_id;
++            if (managed && session_count() == 0) {
++              display_device::revert_configuration();
++            }
+           }
+         }
+       });
+@@ -746,6 +757,10 @@ namespace rtsp_stream {
+     server.session_raise(std::move(launch_session));
+   }
+ 
++  bool launch_session_pending() {
++    return bool(server.launch_event.view(0s));
++  }
++
+   void launch_session_clear(uint32_t launch_session_id) {
+     server.session_clear(launch_session_id);
+   }
+@@ -1299,6 +1314,18 @@ namespace rtsp_stream {
+       return;
+     }
+ 
++    const bool managed = matchdesk_strict_display::managed(config::video.matchdesk_strict_display);
++    std::unique_lock display_lock {matchdesk_strict_display::launch_mutex, std::defer_lock};
++    if (managed) {
++      display_lock.lock();
++      auto pending = server->launch_event.view(0s);
++      if (!pending || pending->id != session.id || server->session_count() != 0 || !matchdesk_trial_host::managed_host_allowed() ||
++          !matchdesk_strict_display::topology_ok(config::video.matchdesk_strict_display, config::video.matchdesk_strict_monitor_path)) {
++        respond(sock, session, &option, 503, "Display privacy unavailable", req->sequenceNumber, {});
++        return;
++      }
++    }
++
+     auto stream_session = stream::session::alloc(config, session);
+     server->insert(stream_session);
+ 
+diff --git a/src/rtsp.h b/src/rtsp.h
+index 8fa8dd6..7b71ac9 100644
+--- a/src/rtsp.h
++++ b/src/rtsp.h
+@@ -53,6 +53,8 @@ namespace rtsp_stream {
+    */
+   void launch_session_raise(std::shared_ptr<launch_session_t> launch_session);
+ 
++  bool launch_session_pending();
++
+   /**
+    * @brief Clear state for the specified launch session.
+    * @param launch_session_id The ID of the session to clear.
 diff --git a/src/stream.cpp b/src/stream.cpp
-index 1291c9c..bea6030 100644
+index 1291c9c..21d61b3 100644
 --- a/src/stream.cpp
 +++ b/src/stream.cpp
-@@ -25,6 +25,7 @@ extern "C" {
+@@ -25,6 +25,8 @@ extern "C" {
  // local includes
  #include "config.h"
  #include "display_device.h"
 +#include "matchdesk_strict_display.h"
++#include "matchdesk_trial_host.h"
  #include "globals.h"
  #include "input.h"
  #include "logging.h"
-@@ -1156,6 +1157,22 @@ namespace stream {
+@@ -1156,6 +1158,22 @@ namespace stream {
      return 0;
    }
  
@@ -206,15 +660,16 @@ index 1291c9c..bea6030 100644
    /**
     * @brief Run the broadcast control-channel worker thread.
     *
-@@ -1310,6 +1327,7 @@ namespace stream {
+@@ -1310,6 +1328,8 @@ namespace stream {
      // termination when we shut down.
      auto shutdown_event = mail::man->event<bool>(mail::shutdown);
      auto broadcast_shutdown_event = mail::man->event<bool>(mail::broadcast_shutdown);
 +    auto next_strict_check = std::chrono::steady_clock::time_point {};
++    auto next_host_check = std::chrono::steady_clock::time_point {};
      while (!shutdown_event->peek() && !broadcast_shutdown_event->peek()) {
        bool has_session_awaiting_peer = false;
  
-@@ -1317,6 +1335,10 @@ namespace stream {
+@@ -1317,6 +1337,17 @@ namespace stream {
          auto lg = server->_sessions.lock();
  
          auto now = std::chrono::steady_clock::now();
@@ -222,20 +677,31 @@ index 1291c9c..bea6030 100644
 +        if (check_strict_display) {
 +          next_strict_check = now + 150ms;
 +        }
++
++        bool managed_host_conflict = false;
++        if (matchdesk_strict_display::managed(config::video.matchdesk_strict_display) && now >= next_host_check &&
++            !server->_sessions->empty()) {
++          next_host_check = now + 1s;
++          managed_host_conflict = !matchdesk_trial_host::managed_host_allowed();
++        }
  
          KITTY_WHILE_LOOP(auto pos = std::begin(*server->_sessions), pos != std::end(*server->_sessions), {
            // Don't perform additional session processing if we're shutting down
-@@ -1325,6 +1347,9 @@ namespace stream {
+@@ -1325,6 +1356,13 @@ namespace stream {
            }
  
            auto session = *pos;
++          if (managed_host_conflict && session->state.load(std::memory_order_relaxed) == session::state_e::RUNNING) {
++            BOOST_LOG(warning) << "Stopping managed display privacy because a RustDesk or MatchDesk host was detected or could not be ruled out";
++            session::stop(*session);
++          }
 +          if (check_strict_display) {
 +            strict_output_permitted(*session);
 +          }
  
            if (now > session->pingTimeout) {
              auto address = session->control.peer ? platf::from_sockaddr((sockaddr *) &session->control.peer->address.address) : session->control.expected_peer_address;
-@@ -1553,6 +1578,9 @@ namespace stream {
+@@ -1553,6 +1591,9 @@ namespace stream {
        frame_network_latency_logger.first_point_now();
  
        auto session = (session_t *) packet->channel_data;
@@ -245,7 +711,7 @@ index 1291c9c..bea6030 100644
        auto lowseq = session->video.lowseq;
  
        std::string_view payload {(char *) packet->data(), packet->data_size()};
-@@ -1787,6 +1815,9 @@ namespace stream {
+@@ -1787,6 +1828,9 @@ namespace stream {
                batch_info.block_offset = next_shard_to_send;
                batch_info.block_count = current_batch_size;
  
@@ -255,7 +721,7 @@ index 1291c9c..bea6030 100644
                frame_send_batch_latency_logger.first_point_now();
                // Use a batched send if it's supported on this platform
                if (!platf::send_batch(batch_info)) {
-@@ -1878,6 +1909,9 @@ namespace stream {
+@@ -1878,6 +1922,9 @@ namespace stream {
  
        TUPLE_2D_REF(channel_data, packet_data, *packet);
        auto session = (session_t *) channel_data;

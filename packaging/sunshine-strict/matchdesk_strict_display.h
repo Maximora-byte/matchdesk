@@ -2,18 +2,28 @@
 
 #include <cstddef>
 #include <optional>
+#include <mutex>
+#include <vector>
 #include <string>
 #include <string_view>
 
 #ifdef _WIN32
 #include <winsock2.h>
 #include <windows.h>
+#include <tlhelp32.h>
 #endif
 
 namespace matchdesk_strict_display {
   constexpr bool required(std::string_view mode) {
     return mode != "disabled";
   }
+
+  constexpr bool managed(std::string_view mode) {
+    return mode == "managed";
+  }
+
+  // Serializes managed display ownership across the HTTPS and RTSP handshakes.
+  inline std::mutex launch_mutex;
 
   constexpr bool valid_output_id(std::string_view id) {
     if (id.size() != 38 || id.front() != '{' || id.back() != '}') {
@@ -85,6 +95,18 @@ namespace matchdesk_strict_display {
            valid_output_id(output_id) && valid_monitor_path(path);
   }
 
+  constexpr bool valid_managed_profile(std::string_view mode, bool ensure_only_display, bool revert_on_disconnect,
+                                        std::string_view capture, std::string_view output_id, std::string_view path) {
+    return managed(mode) && ensure_only_display && revert_on_disconnect && capture == "ddx" &&
+           valid_output_id(output_id) && valid_monitor_path(path);
+  }
+
+  enum class host_observation { absent, present, unknown };
+
+  constexpr bool coexisting_host_permitted(host_observation service, host_observation process) {
+    return service == host_observation::absent && process == host_observation::absent;
+  }
+
   struct observation {
     bool query_ok;
     unsigned active_paths;
@@ -100,6 +122,59 @@ namespace matchdesk_strict_display {
   }
 
 #ifdef _WIN32
+  inline host_observation registered_desk_host() {
+    const auto manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+    if (!manager) {
+      return host_observation::unknown;
+    }
+    auto state = host_observation::absent;
+    for (const auto *name : {L"RustDesk", L"MatchDesk"}) {
+      const auto service = OpenServiceW(manager, name, SERVICE_QUERY_STATUS);
+      if (service) {
+        // A stopped service can start while the preview owns the display layout.
+        CloseServiceHandle(service);
+        state = host_observation::present;
+        break;
+      }
+      if (GetLastError() != ERROR_SERVICE_DOES_NOT_EXIST) {
+        state = host_observation::unknown;
+        break;
+      }
+    }
+    CloseServiceHandle(manager);
+    return state;
+  }
+
+  inline host_observation running_desk_process() {
+    const auto snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) {
+      return host_observation::unknown;
+    }
+    PROCESSENTRY32W process {};
+    process.dwSize = sizeof(process);
+    auto state = host_observation::unknown;
+    if (Process32FirstW(snapshot, &process)) {
+      do {
+        if (lstrcmpiW(process.szExeFile, L"RustDesk.exe") == 0 ||
+            lstrcmpiW(process.szExeFile, L"MatchDesk.exe") == 0) {
+          state = host_observation::present;
+          break;
+        }
+      } while (Process32NextW(snapshot, &process));
+      if (state != host_observation::present && GetLastError() == ERROR_NO_MORE_FILES) {
+        state = host_observation::absent;
+      }
+    }
+    CloseHandle(snapshot);
+    return state;
+  }
+
+  inline bool managed_host_clear() {
+    const auto service = registered_desk_host();
+    return coexisting_host_permitted(service,
+                                    service == host_observation::absent ? running_desk_process() : host_observation::unknown);
+  }
+
   inline bool matches(std::wstring_view actual, std::string_view expected) {
     const std::wstring wide(expected.begin(), expected.end());
     return !actual.empty() && !wide.empty() &&
@@ -112,14 +187,8 @@ namespace matchdesk_strict_display {
     DISPLAYCONFIG_SOURCE_DEVICE_NAME source {};
   };
 
-  inline std::optional<active_output> read_single_virtual_output() {
-    // A one-path buffer makes extra active targets, including clone targets, a failure.
-    UINT32 paths = 1;
-    DISPLAYCONFIG_PATH_INFO path {};
-    DISPLAYCONFIG_MODE_INFO modes[4] {};
-    UINT32 mode_count = 4;
-    if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &paths, &path, &mode_count, modes, nullptr) != ERROR_SUCCESS ||
-        paths != 1 || !(path.flags & DISPLAYCONFIG_PATH_ACTIVE) || !path.targetInfo.targetAvailable ||
+  inline std::optional<active_output> read_virtual_output(const DISPLAYCONFIG_PATH_INFO &path) {
+    if (!(path.flags & DISPLAYCONFIG_PATH_ACTIVE) || !path.targetInfo.targetAvailable ||
         path.targetInfo.outputTechnology != DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INDIRECT_VIRTUAL) {
       return std::nullopt;
     }
@@ -146,6 +215,52 @@ namespace matchdesk_strict_display {
     return output;
   }
 
+  inline std::optional<active_output> read_single_virtual_output() {
+    // A one-path buffer makes extra active targets, including clone targets, a failure.
+    UINT32 paths = 1;
+    DISPLAYCONFIG_PATH_INFO path {};
+    DISPLAYCONFIG_MODE_INFO modes[4] {};
+    UINT32 mode_count = 4;
+    if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &paths, &path, &mode_count, modes, nullptr) != ERROR_SUCCESS || paths != 1) {
+      return std::nullopt;
+    }
+    return read_virtual_output(path);
+  }
+
+  inline bool active_target_matches(std::string_view expected_path, std::string_view expected_source) {
+    if (!valid_monitor_path(expected_path) || expected_source.empty()) {
+      return false;
+    }
+    UINT32 path_count = 0;
+    UINT32 mode_count = 0;
+    if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &path_count, &mode_count) != ERROR_SUCCESS || !path_count || !mode_count) {
+      return false;
+    }
+    std::vector<DISPLAYCONFIG_PATH_INFO> paths(path_count);
+    std::vector<DISPLAYCONFIG_MODE_INFO> modes(mode_count);
+    if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &path_count, paths.data(), &mode_count, modes.data(), nullptr) != ERROR_SUCCESS) {
+      return false;
+    }
+    for (UINT32 i = 0; i < path_count; ++i) {
+      const auto output = read_virtual_output(paths[i]);
+      if (!output || !matches(output->target.monitorDevicePath, expected_path) ||
+          !matches(output->source.viewGdiDeviceName, expected_source)) {
+        continue;
+      }
+      // An approved virtual display must already be independent of any cloned target.
+      const auto &source = paths[i].sourceInfo;
+      for (UINT32 j = 0; j < path_count; ++j) {
+        const auto &other = paths[j].sourceInfo;
+        if (j != i && source.id == other.id && source.adapterId.HighPart == other.adapterId.HighPart &&
+            source.adapterId.LowPart == other.adapterId.LowPart) {
+          return false;
+        }
+      }
+      return true;
+    }
+    return false;
+  }
+
   inline bool inspect(std::string_view expected_path, std::string_view expected_source = {}) {
     if (!valid_monitor_path(expected_path)) {
       return false;
@@ -156,16 +271,24 @@ namespace matchdesk_strict_display {
                              expected_source.empty() || matches(output->source.viewGdiDeviceName, expected_source)});
   }
 #else
+  inline bool managed_host_clear() {
+    return false;
+  }
+
+  inline bool active_target_matches(std::string_view, std::string_view) {
+    return false;
+  }
+
   inline bool inspect(std::string_view, std::string_view = {}) {
     return false;
   }
 #endif
 
   inline bool can_capture(std::string_view mode, std::string_view path, std::string_view source) {
-    return !required(mode) || (mode == "required" && !source.empty() && inspect(path, source));
+    return !required(mode) || ((mode == "required" || managed(mode)) && !source.empty() && inspect(path, source));
   }
 
   inline bool topology_ok(std::string_view mode, std::string_view path) {
-    return !required(mode) || (mode == "required" && inspect(path));
+    return !required(mode) || ((mode == "required" || managed(mode)) && inspect(path));
   }
 }  // namespace matchdesk_strict_display

@@ -18,6 +18,16 @@ int main() {
   constexpr auto id = "{01234567-89ab-cdef-0123-456789abcdef}";
   constexpr auto path = "\\\\?\\DISPLAY#VIRTUAL#1";
   assert(valid_profile("required", true, "ddx", id, path));
+  assert(valid_managed_profile("managed", true, true, "ddx", id, path));
+  assert(coexisting_host_permitted(host_observation::absent, host_observation::absent));
+  assert(!coexisting_host_permitted(host_observation::present, host_observation::absent));
+  assert(!coexisting_host_permitted(host_observation::absent, host_observation::present));
+  assert(!coexisting_host_permitted(host_observation::unknown, host_observation::absent));
+  assert(!coexisting_host_permitted(host_observation::absent, host_observation::unknown));
+  assert(!valid_managed_profile("managed", false, true, "ddx", id, path));
+  assert(!valid_managed_profile("managed", true, false, "ddx", id, path));
+  assert(!valid_managed_profile("required", true, true, "ddx", id, path));
+  assert(!valid_managed_profile("managed", true, true, "ddx", "", path));
   assert(decode_monitor_path("5c5c3f5c444953504c4159235649525455414c2331") == path);
   assert(decode_monitor_path("5c5c3f5c444953504c4159235649525455414c233z").empty());
   assert(decode_monitor_path(path).empty());

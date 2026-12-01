@@ -60,4 +60,26 @@ try {
     Remove-Item -LiteralPath $fixture
 }
 
+$fixture = [IO.Path]::GetTempFileName()
+try {
+    [IO.File]::WriteAllText($fixture, $original, $encoding)
+    $restartAttempts = [Collections.Generic.List[string]]::new()
+    $restart = {
+        $restartAttempts.Add([IO.File]::ReadAllText($fixture))
+        if ($restartAttempts.Count -eq 1) { throw 'Service failed to restart with this profile.' }
+    }
+    try {
+        Invoke-StreamDisplayProfileChange $fixture ([IO.File]::ReadAllBytes($fixture)) $original $extended $encoding $restart
+        throw 'A rolled-back profile must still report that applying it failed.'
+    } catch {
+        if ($_.Exception.Message -notmatch 'restored the previous configuration') { throw }
+    }
+    if ($restartAttempts.Count -ne 2 -or $restartAttempts[0] -cne $extended -or
+        $restartAttempts[1] -cne $original -or [IO.File]::ReadAllText($fixture) -cne $original) {
+        throw 'The old profile must be restored before restarting Sunshine again.'
+    }
+} finally {
+    Remove-Item -LiteralPath $fixture
+}
+
 Write-Output 'MatchDesk stream privacy configuration checks passed.'
