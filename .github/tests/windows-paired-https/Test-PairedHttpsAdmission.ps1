@@ -1,7 +1,10 @@
 #Requires -Version 7.4
 #Requires -RunAsAdministrator
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$ArtifactDirectory)
+param(
+    [Parameter(Mandatory)][ValidateSet('privacy-confirmation', 'request-identity')][string]$Candidate,
+    [Parameter(Mandatory)][string]$ArtifactDirectory
+)
 
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
@@ -25,13 +28,21 @@ try {
     return
 }
 
-$pin = 'e2bbab321131b8e1001290d280421b0b66d74d58'
+$verifyIdentity = $Candidate -ceq 'request-identity'
+if ($verifyIdentity) {
+    $sourceCommit = '464d349c686e2519cf6a8edef341daecf0eb643c'
+    $archiveHash = 'f85f729f8c84b07a7231bf93976c5821cc50f1aa9010847865152c2122b9964b'
+    $binaryHash = '9a693c6c5abdbe722a3e42f35275635435cefa429f1d702f974f0b7650d5d7bf'
+} else {
+    $sourceCommit = 'e2bbab321131b8e1001290d280421b0b66d74d58'
+    $archiveHash = '8cbafe9d691b81ee65224994e38cd28f51dcd227b40278268e416d57dec62844'
+    $binaryHash = 'cb842597e800823ee07c83ae81d3c1ac96c70fa2cd731847fef9fe5719c652eb'
+}
 $manifest = Get-Content -Raw -LiteralPath (Join-Path $ArtifactDirectory 'sunshine-candidate.json') | ConvertFrom-Json
-if ($manifest.sourceCommit -cne $pin -or $manifest.schemaVersion -ne 1 -or
+if ($manifest.sourceCommit -cne $sourceCommit -or $manifest.schemaVersion -ne 1 -or
         $manifest.ownerProtocol -cne 'matchdesk-display-owner-v1' -or $manifest.architecture -cne 'x64' -or
         $manifest.archiveFile -cne 'MatchDesk-Sunshine-Paired-Trial-x64.zip' -or $manifest.candidateFile -cne 'Sunshine/sunshine.exe' -or
-        $manifest.archiveSha256 -cne '8cbafe9d691b81ee65224994e38cd28f51dcd227b40278268e416d57dec62844' -or
-        $manifest.candidateSha256 -cne 'cb842597e800823ee07c83ae81d3c1ac96c70fa2cd731847fef9fe5719c652eb') {
+        $manifest.archiveSha256 -cne $archiveHash -or $manifest.candidateSha256 -cne $binaryHash) {
     throw 'Unexpected Sunshine candidate manifest.'
 }
 $archive = Join-Path $ArtifactDirectory $manifest.archiveFile
@@ -44,6 +55,7 @@ $binary = Join-Path $work $manifest.candidateFile
 if ((Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash -ine $manifest.candidateSha256) {
     throw 'Extracted Sunshine executable hash mismatch.'
 }
+Write-SmokeSummary "Verified $Candidate candidate and archive at $sourceCommit."
 $videoControllers = @(Get-CimInstance Win32_VideoController)
 $nvapi = @("$env:SystemRoot/System32/nvapi64.dll", (Join-Path (Split-Path -Parent $binary) 'nvapi64.dll'))
 if (($videoControllers | Where-Object { $_.Name -match 'NVIDIA' -or $_.AdapterCompatibility -match 'NVIDIA' }) -or
@@ -159,6 +171,51 @@ function Assert-PrivacyRefusal([xml]$Response, [string]$SessionField) {
     }
 }
 
+function Assert-DisabledAndRevokedClient($Server, $Transport, [string]$WebUi, [string]$GameStream,
+        [string]$UserName, [string]$Password, [hashtable]$Request) {
+    $admin = [PairedAdmissionSmokeInterop]::CreatePinnedClient($Server.Cert, $Transport)
+    try {
+        $basic = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("${UserName}:$Password"))
+        $admin.DefaultRequestHeaders.Authorization = [Net.Http.Headers.AuthenticationHeaderValue]::new('Basic', $basic)
+        $admin.DefaultRequestHeaders.Add('Origin', $WebUi)
+        $listed = $admin.GetStringAsync("$WebUi/api/clients/list").GetAwaiter().GetResult() | ConvertFrom-Json
+        $clients = @($listed.named_certs)
+        if (-not $listed.status -or $clients.Count -ne 1 -or -not $clients[0].enabled -or -not $clients[0].uuid) {
+            throw 'The temporary state must contain exactly one enabled synthetic client.'
+        }
+        $operations = @(
+            @{ Endpoint = 'update'; Body = @{ uuid = $clients[0].uuid; enabled = $false }; Name = 'Disabled' },
+            @{ Endpoint = 'unpair'; Body = @{ uuid = $clients[0].uuid }; Name = 'Revoked' }
+        )
+        foreach ($operation in $operations) {
+            $tokenReply = $admin.GetStringAsync("$WebUi/api/csrf-token").GetAwaiter().GetResult() | ConvertFrom-Json
+            if (-not $tokenReply.csrf_token) { throw 'The synthetic administrator did not get a CSRF token.' }
+            $null = $admin.DefaultRequestHeaders.Remove('X-CSRF-Token')
+            $admin.DefaultRequestHeaders.Add('X-CSRF-Token', $tokenReply.csrf_token)
+            $content = [Net.Http.StringContent]::new(($operation.Body | ConvertTo-Json -Compress), [Text.Encoding]::UTF8, 'application/json')
+            $response = $admin.PostAsync("$WebUi/api/clients/$($operation.Endpoint)", $content).GetAwaiter().GetResult()
+            try {
+                $updated = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
+                if (-not $response.IsSuccessStatusCode -or -not $updated.status) {
+                    throw "The official $($operation.Endpoint) operation did not succeed."
+                }
+            } finally {
+                $response.Dispose()
+                $content.Dispose()
+            }
+            $newConnection = [PairedAdmissionSmokeInterop]::CreatePinnedClient($Server.Cert, $Transport)
+            try {
+                $denied = Get-SmokeXml $newConnection $GameStream 'launch' $Request
+                if ($denied.root.status_code -ne '401' -or $denied.root.status_message -notmatch '^The client is not authorized\.' -or
+                        $null -ne $denied.root.MatchDeskPrivacyState) {
+                    throw "$($operation.Name) synthetic client did not receive an authorization refusal."
+                }
+            } finally { $newConnection.Dispose() }
+        }
+        Write-SmokeSummary 'Disabling and unpairing the same synthetic identity through the authenticated host API each denied a fresh launch request.'
+    } finally { $admin.Dispose() }
+}
+
 $server = New-SmokeCertificate -Subject 'MatchDesk loopback host' -Server $true
 $client = New-SmokeCertificate -Subject 'MatchDesk loopback client' -Server $false
 $serverCertPath = Join-Path $work 'host.pem'
@@ -191,14 +248,19 @@ if (Get-NetTCPConnection -State Listen -LocalPort $tcpPorts -ErrorAction Silentl
 }
 $http = "http://127.0.0.1:$basePort"
 $https = "https://127.0.0.1:$($basePort - 5)"
+$webUi = "https://127.0.0.1:$($basePort + 1)"
+$requiredListeners = @(($basePort - 5), $basePort)
+if ($verifyIdentity) { $requiredListeners += ($basePort + 1) }
 $config = Join-Path $work 'sunshine.conf'
+$adminName = 'matchdesk-smoke-admin'
+$adminPassword = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(16))
 @(
     'sunshine_name = MatchDesk Loopback Fixture', "port = $basePort", 'address_family = ipv4', 'bind_address = 127.0.0.1',
     'origin_web_ui_allowed = pc', 'upnp = disabled', 'system_tray = disabled', 'controller = disabled',
     'keyboard = disabled', 'mouse = disabled', 'encoder = software', 'matchdesk_strict_display = disabled',
     'dd_configuration_option = disabled',
     "cert = $serverCertPath", "pkey = $serverKeyPath", "file_apps = $appPath",
-    "file_state = $(Join-Path $work 'pairing.json')"
+    "file_state = $(Join-Path $work 'pairing.json')", "credentials_file = $(Join-Path $work 'credentials.json')"
 ) | Set-Content -LiteralPath $config -Encoding utf8NoBOM
 
 $plainHandler = [Net.Http.HttpClientHandler]::new()
@@ -223,6 +285,26 @@ try {
         RemoteAddress = @('0.0.0.0-126.255.255.255','128.0.0.0-255.255.255.255','::2-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff')
     }
     $null = New-NetFirewallRule @firewallOptions
+    if ($verifyIdentity) {
+        # The documented credentials command exits before display and network initialization.
+        $provisionArgs = @{
+            FilePath = $binary
+            ArgumentList = @(('"{0}"' -f $config), '--creds', $adminName, $adminPassword)
+            WorkingDirectory = Split-Path -Parent $binary
+            WindowStyle = 'Hidden'
+            PassThru = $true
+        }
+        $provision = Start-Process @provisionArgs
+        try {
+            if (-not $provision.WaitForExit(10000)) {
+                $provision.Kill()
+                throw 'Timed out creating disposable administrator credentials.'
+            }
+            if ($provision.ExitCode -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $work 'credentials.json'))) {
+                throw 'Could not create the disposable administrator credentials.'
+            }
+        } finally { $provision.Dispose() }
+    }
     $start = @{
         FilePath = $binary; ArgumentList = @('-0', ('"{0}"' -f $config))
         WorkingDirectory = Split-Path -Parent $binary; RedirectStandardInput = $pinPath
@@ -234,8 +316,8 @@ try {
     $deadline = [DateTime]::UtcNow.AddSeconds(25)
     while (-not $ready -and [DateTime]::UtcNow -lt $deadline -and -not $process.HasExited) {
         try {
-            $listeners = @(Get-NetTCPConnection -State Listen -LocalPort @(($basePort - 5), $basePort) -OwningProcess $process.Id -ErrorAction SilentlyContinue)
-            $ready = $listeners.Count -eq 2 -and ($listeners | Where-Object LocalAddress -ne '127.0.0.1').Count -eq 0 -and
+            $listeners = @(Get-NetTCPConnection -State Listen -LocalPort $requiredListeners -OwningProcess $process.Id -ErrorAction SilentlyContinue)
+            $ready = $listeners.Count -eq $requiredListeners.Count -and ($listeners | Where-Object LocalAddress -ne '127.0.0.1').Count -eq 0 -and
                 (Get-SmokeXml $plain $http 'serverinfo').root.status_code -eq '200'
         } catch { $ready = $false }
         if (-not $ready) { Start-Sleep -Milliseconds 350 }
@@ -286,10 +368,29 @@ try {
                 [PairedAdmissionSmokeInterop]::Fingerprint() -cne $before) {
             throw 'A refused resume changed the existing session, started the marker app, or changed topology.'
         }
+        if ($verifyIdentity) {
+            # The synthetic client never starts RTSP. Allow that reservation to expire first.
+            $request.Remove('matchDeskRequirePrivacy')
+            $deadline = [DateTime]::UtcNow.AddSeconds(15)
+            do {
+                $ordinaryResume = Get-SmokeXml $paired $https 'resume' $request
+                if ($ordinaryResume.root.status_message -cne 'Another streaming session is waiting to connect') { break }
+                Start-Sleep -Milliseconds 250
+            } while ([DateTime]::UtcNow -lt $deadline)
+            if ($ordinaryResume.root.status_code -ne '200' -or $ordinaryResume.root.resume -ne '1' -or
+                    $null -ne $ordinaryResume.root.MatchDeskPrivacyState) {
+                throw "The authorized ordinary resume did not succeed: $($ordinaryResume.OuterXml)"
+            }
+            Write-SmokeSummary 'The request-identity candidate accepted ordinary launch and ordinary resume for the PIN-paired client.'
+        }
         $null = Get-SmokeXml $paired $https 'cancel' @{ uniqueid = $identity }
         Write-SmokeSummary 'Ordinary commandless Desktop launch completed without privacy confirmation. Explicit protected resume was refused without changing the active session or display paths.'
     } else {
+        if ($verifyIdentity) { throw "The request-identity candidate rejected ordinary launch: $($ordinary.OuterXml)" }
         Write-SmokeSummary "Ordinary Desktop launch returned $($ordinary.root.status_code) without privacy confirmation. Protected resume was not reached because the Desktop session did not start: $($ordinary.root.status_message)"
+    }
+    if ($verifyIdentity) {
+        Assert-DisabledAndRevokedClient $server $clientTransport $webUi $https $adminName $adminPassword $request
     }
 } finally {
     $exited = $true
