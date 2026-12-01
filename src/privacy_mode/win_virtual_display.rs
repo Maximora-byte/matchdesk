@@ -526,10 +526,14 @@ impl PrivacyMode for PrivacyModeImpl {
         self.check_off_conn_id(conn_id)?;
         super::win_input::unhook()?;
         let _tmp_ignore_changed_holder = crate::display_service::temp_ignore_displays_changed();
-        self.restore();
-        // We need to force restore the registry connectivity.
-        // This is because the registry connection may be changed by `self.restore()`, but will not be fully restored.
-        restore_reg_connectivity(false, true)?;
+        if !self.displays.is_empty()
+            || !self.virtual_displays.is_empty()
+            || !self.virtual_displays_added.is_empty()
+        {
+            self.restore();
+        }
+        // Display restore may change the registry without fully restoring it.
+        let recovery = restore_reg_connectivity(false, true);
 
         if self.conn_id != INVALID_PRIVACY_MODE_CONN_ID {
             if let Some(state) = state {
@@ -540,10 +544,10 @@ impl PrivacyMode for PrivacyModeImpl {
                     1_000
                 ));
             }
-            self.conn_id = INVALID_PRIVACY_MODE_CONN_ID.to_owned();
+            self.conn_id = INVALID_PRIVACY_MODE_CONN_ID;
         }
 
-        Ok(())
+        recovery
     }
 
     #[inline]
