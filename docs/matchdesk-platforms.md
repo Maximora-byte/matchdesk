@@ -8,7 +8,8 @@ MatchDesk 的设备入口提供远控和游戏串流。远控沿用 RustDesk 协
 | --- | --- | --- |
 | iPadOS、iOS | MatchDesk 内连接 | 内置 Moonlight 与可选 Tailnet。同一设备卡片可以切换两种连接，iPhone 与 iPad 分别加载适配自己的串流界面。 |
 | Android | MatchDesk 内连接 | 内置预览可从设备卡片在 App 内配对和播放。兼容构建仍可调用外部 Moonlight。跨网时使用系统 Tailscale。 |
-| Windows、macOS、Linux | MatchDesk 内连接 | 从 MatchDesk 调用 Moonlight Qt 4.2.1 或更新版本配对或启动 Sunshine 的 `Desktop` 应用，沿用其已保存的设备状态。跨网时使用系统 Tailscale。 |
+| Windows | MatchDesk 内连接 | 统一预览随包提供 Moonlight Qt。在设备卡片配对并打开独立串流窗口，沿用当前用户的 Moonlight 设置。跨网时使用系统 Tailscale。 |
+| macOS、Linux | MatchDesk 内连接 | 从 MatchDesk 调用已安装的 Moonlight Qt 配对或启动 Sunshine 的 `Desktop` 应用。跨网时使用系统 Tailscale。 |
 | Web | 需单独的 RustDesk Web 运行代码 | 浏览器串流未实现。 |
 
 Windows、macOS、Linux 和 Android 的开发者预览由 **MatchDesk native client previews** 工作流生成。Windows 客户端预览是解压运行的程序目录。预览 Android APK 使用独立测试包名和 CI 调试签名，保留已安装的 RustDesk。更新测试 APK 可能需要相同签名，正式分发需自己的长期签名。iPhone 与 iPad 共用一个 IPA，沿用原型的应用标识，需签名后安装。

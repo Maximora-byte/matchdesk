@@ -96,6 +96,25 @@ void main() {
     );
   });
 
+  test('Windows prefers the bundled player and retains installed fallbacks',
+      () {
+    expect(
+      MatchDeskStreaming.windowsMoonlightExecutables(
+        r'D:\Portable Apps\Match ALL Desk\rustdesk.exe',
+        {
+          'ProgramW6432': r'C:\Program Files',
+          'ProgramFiles': r'C:\Program Files',
+          'ProgramFiles(x86)': r'C:\Program Files (x86)',
+        },
+      ),
+      [
+        r'D:\Portable Apps\Match ALL Desk\moonlight\Moonlight.exe',
+        r'C:\Program Files\Moonlight Game Streaming\Moonlight.exe',
+        r'C:\Program Files (x86)\Moonlight Game Streaming\Moonlight.exe',
+      ],
+    );
+  });
+
   test('desktop profile translates overrides without changing global settings',
       () {
     final profile = MatchDeskStreamProfile.fromJson({

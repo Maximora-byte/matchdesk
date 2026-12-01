@@ -104,8 +104,16 @@ class MatchDeskStreaming {
   }
 
   static Future<void> _launchDesktop(List<String> arguments) async {
+    final clientDirectory =
+        Platform.isWindows ? path.dirname(Platform.resolvedExecutable) : null;
+    final bundled = Platform.isWindows
+        ? _bundledWindowsMoonlight(Platform.resolvedExecutable)
+        : null;
     for (final executable in _desktopExecutables()) {
-      if (await _tryStart(executable, arguments)) return;
+      if (await _tryStart(executable, arguments,
+          workingDirectory: executable == bundled ? clientDirectory : null)) {
+        return;
+      }
     }
     if (Platform.isLinux) {
       ProcessResult? installation;
@@ -124,12 +132,13 @@ class MatchDeskStreaming {
     throw PlatformException(code: 'moonlight_not_installed');
   }
 
-  static Future<bool> _tryStart(
-      String executable, List<String> arguments) async {
+  static Future<bool> _tryStart(String executable, List<String> arguments,
+      {String? workingDirectory}) async {
     try {
       await Process.start(
         executable,
         arguments,
+        workingDirectory: workingDirectory,
         mode: ProcessStartMode.detached,
       );
       return true;
@@ -145,14 +154,8 @@ class MatchDeskStreaming {
   static Iterable<String> _desktopExecutables() sync* {
     final environment = Platform.environment;
     if (Platform.isWindows) {
-      final roots = {
-        environment['ProgramW6432'],
-        environment['ProgramFiles'],
-        environment['ProgramFiles(x86)'],
-      }.whereType<String>().where(path.isAbsolute);
-      for (final root in roots) {
-        yield path.join(root, 'Moonlight Game Streaming', 'Moonlight.exe');
-      }
+      yield* windowsMoonlightExecutables(
+          Platform.resolvedExecutable, environment);
     } else if (Platform.isMacOS) {
       const executable = 'Moonlight.app/Contents/MacOS/Moonlight';
       yield '/Applications/$executable';
@@ -165,4 +168,25 @@ class MatchDeskStreaming {
       yield 'moonlight-qt';
     }
   }
+
+  @visibleForTesting
+  static Iterable<String> windowsMoonlightExecutables(
+      String clientExecutable, Map<String, String> environment) sync* {
+    final windows = path.windows;
+    yield _bundledWindowsMoonlight(clientExecutable);
+    final roots = {
+      environment['ProgramW6432'],
+      environment['ProgramFiles'],
+      environment['ProgramFiles(x86)'],
+    }.whereType<String>().where(windows.isAbsolute);
+    for (final root in roots) {
+      yield windows.join(root, 'Moonlight Game Streaming', 'Moonlight.exe');
+    }
+  }
+
+  // Run from the client's directory so Moonlight uses the normal per-user
+  // settings instead of the portable.dat marker beside Moonlight.exe.
+  static String _bundledWindowsMoonlight(String clientExecutable) =>
+      path.windows.join(
+          path.windows.dirname(clientExecutable), 'moonlight', 'Moonlight.exe');
 }

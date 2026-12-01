@@ -8,7 +8,8 @@
 | --- | --- | --- |
 | iPhone、iPad | App 内 RustDesk 会话 | App 内 Moonlight。主机运行 Sunshine。可用内置 Tailnet，也可用局域网。 |
 | Android | App 内 RustDesk 会话 | 启用内置播放器的构建可在 Match ALL Desk 内配对、播放和应用设备档案。兼容构建沿用外部启动。 |
-| Windows、macOS、Linux | App 内 RustDesk 会话 | 从同一台设备启动 Moonlight Qt。启动时传入已保存的兼容参数。 |
+| Windows | App 内 RustDesk 会话 | 统一预览从设备卡片启动随包提供的 Moonlight Qt 播放窗口，传入已保存的串流档案。 |
+| macOS、Linux | App 内 RustDesk 会话 | 从同一台设备卡片启动已安装的 Moonlight Qt，传入已保存的兼容参数。 |
 
 移动版作为主控使用。Windows、macOS、Linux 主机负责无人值守。iPhone 和 iPad 使用内置 Tailnet 或局域网。Android 局域网串流使用系统网络，异地私网地址要求 Android 已接入对应网络。
 

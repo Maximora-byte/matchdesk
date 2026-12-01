@@ -2,7 +2,8 @@
 
 在远程电脑卡片打开「串流设置」。设置只保存在这台设备的档案里。保持「默认」时，继续采用 Moonlight 原来的设置。支持分辨率、帧率、码率、编解码、触控模式和手柄 AB／XY 交换。桌面另有全屏、无边框和窗口选项。
 
-- **Windows、macOS、Linux** 使用已安装的 Moonlight Qt。MatchDesk 在启动 Sunshine 的 `Desktop` 应用时传入当前档案的选项。配对和密钥由 Moonlight 保管。兼容范围以 Moonlight Qt 4.2.1 已接受的参数为基线，实际可用的编码和帧率还受设备影响。 [Qt 4.2.1 命令行源码](https://github.com/moonlight-stream/moonlight-qt/blob/v4.2.1/app/cli/commandlineparser.cpp)
+- **Windows 统一预览** 随 MatchDesk 提供 Moonlight Qt 6.2.0。设备卡片上的配对和串流会优先打开同一包内的播放器，并沿用当前 Windows 用户的 Moonlight 配对设置。串流在独立播放窗口中运行。
+- **macOS、Linux 和未附带播放器的 Windows 构建** 调用已安装的 Moonlight Qt。桌面端在启动 Sunshine 的 `Desktop` 应用时传入当前档案的选项，实际可用的编码和帧率受设备影响。 [Moonlight 命令行源码](https://github.com/moonlight-stream/moonlight-qt/blob/v6.2.0/app/cli/commandlineparser.cpp)
 - **Android 内置预览** 从设备卡片连接 Sunshine，首次输入配对 PIN 后在 App 内选应用和播放。它按会话应用分辨率、帧率、码率、编码、触控模式和手柄按键设置。使用异地私网地址前，需要让 Android 接入对应私网。兼容构建继续提供外部 Moonlight 和配置清单。
 - **iPhone、iPad** 继续使用已集成的 Moonlight 和原生会话控件。
 
