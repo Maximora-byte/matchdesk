@@ -6,7 +6,8 @@ param(
     [Parameter(Mandatory)][string]$RustDeskPath,
     [Parameter(Mandatory)][ValidatePattern('\A[0-9a-fA-F]{64}\z')][string]$RustDeskSha256,
     [Parameter(Mandatory)][string]$SunshinePath,
-    [Parameter(Mandatory)][ValidatePattern('\A[0-9a-fA-F]{64}\z')][string]$SunshineSha256
+    [Parameter(Mandatory)][ValidatePattern('\A[0-9a-fA-F]{64}\z')][string]$SunshineSha256,
+    [ValidateSet('RustDesk', 'MatchDesk')][string]$ServiceName = 'RustDesk'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -55,6 +56,7 @@ if ($PSCmdlet.ShouldProcess($scope, 'Stage the approved MatchDesk trial binary a
         -RustDeskSha256 $pair.rustDeskSha256 -UseAdministrativeOwner
     [pscustomobject]@{
         ownerProtocol = $pair.declaredOwnerProtocol
+        serviceName = $ServiceName
         candidatePath = $staged.image
         approvalPath = $staged.approval
         rustDeskSha256 = $staged.sha256

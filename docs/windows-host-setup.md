@@ -70,9 +70,9 @@ $trial = & .\packaging\windows-host\Stage-DisplayRecoveryTrial.ps1 `
 
 工具在受保护范围验证 ACL、取得显示锁并核对两个构建。它先暂存并重新哈希 RustDesk 镜像，再发布 `console.trial`。已有试验文件、待恢复记录或已注册的 RustDesk／MatchDesk 服务时会拒绝暂存。普通安装包的服务设置继续按现有流程处理。
 
-验收主机可以用输出的命令行注册手动启动的试验服务。服务启动后，配对 Sunshine 构建会验证现场运行的 LocalSystem 服务、控制台子进程和进程创建时间。再按照[严格 Sunshine 真机验收](../packaging/sunshine-strict/README.md#真机验收)测试显示接管和恢复。
+验收主机可以用输出的服务名和命令行注册手动启动的试验服务。仓库生成的原生 RustDesk 候选件默认使用 RustDesk 服务名。若兼容定制构建声明使用 MatchDesk，暂存时传入 `-ServiceName MatchDesk`。服务启动后，配对 Sunshine 构建会验证现场运行的 LocalSystem 服务、控制台子进程和进程创建时间。再按照[严格 Sunshine 真机验收](../packaging/sunshine-strict/README.md#真机验收)测试显示接管和恢复。
 
 ```powershell
-New-Service -Name MatchDesk -BinaryPathName $trial.serviceImageCommand -StartupType Manual
-Start-Service -Name MatchDesk
+New-Service -Name $trial.serviceName -BinaryPathName $trial.serviceImageCommand -StartupType Manual
+Start-Service -Name $trial.serviceName
 ```
