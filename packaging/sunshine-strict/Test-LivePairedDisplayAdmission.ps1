@@ -157,11 +157,17 @@ try {
         Stop-Service -Name $probeService -ErrorAction SilentlyContinue
         & "$env:SystemRoot/System32/sc.exe" delete $probeService | Out-Host
     }
-    # Retain the sandbox network block if a fixture child has not exited.
-    $remaining = Get-CimInstance -ClassName Win32_Process -Filter "Name = 'MatchDesk.exe'" -ErrorAction SilentlyContinue
-    if (-not $remaining) {
-        foreach ($name in $firewallNames) {
-            Remove-NetFirewallRule -Name $name -ErrorAction SilentlyContinue
+    # Retain the sandbox network block if process exit cannot be verified.
+    if ($firewallNames.Count -gt 0) {
+        try {
+            $remaining = Get-CimInstance -ClassName Win32_Process -Filter "Name = 'MatchDesk.exe'" -ErrorAction Stop
+            if (-not $remaining) {
+                foreach ($name in $firewallNames) {
+                    Remove-NetFirewallRule -Name $name -ErrorAction SilentlyContinue
+                }
+            }
+        } catch {
+            Write-Warning 'The trial process state could not be verified. The sandbox network block remains in place.'
         }
     }
 }
