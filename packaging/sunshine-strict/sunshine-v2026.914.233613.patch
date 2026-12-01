@@ -45,8 +45,99 @@ index 7861538..f7fb086 100644
  
      /**
       * @brief Display-device integration settings.
+diff --git a/src/display_device.cpp b/src/display_device.cpp
+index bcc81bd..7fdf36c 100644
+--- a/src/display_device.cpp
++++ b/src/display_device.cpp
+@@ -4,6 +4,7 @@
+  */
+ // header include
+ #include "display_device.h"
++#include "matchdesk_strict_display.h"
+ 
+ // standard includes
+ #include <algorithm>
+@@ -655,16 +656,26 @@ namespace display_device {
+      */
+     std::unique_ptr<SettingsManagerInterface> make_settings_manager([[maybe_unused]] const std::filesystem::path &persistence_filepath, [[maybe_unused]] const config::video_t &video_config) {
+ #ifdef _WIN32
+-      return std::make_unique<SettingsManager>(
+-        std::make_shared<WinDisplayDevice>(std::make_shared<WinApiLayer>()),
+-        std::make_shared<sunshine_audio_context_t>(),
+-        std::make_unique<PersistentState>(
+-          std::make_shared<FileSettingsPersistence>(persistence_filepath)
+-        ),
+-        WinWorkarounds {
+-          .m_hdr_blank_delay = video_config.dd.wa.hdr_toggle_delay != std::chrono::milliseconds::zero() ? std::make_optional(video_config.dd.wa.hdr_toggle_delay) : std::nullopt
++      const bool managed = matchdesk_strict_display::managed(video_config.matchdesk_strict_display);
++      try {
++        return std::make_unique<SettingsManager>(
++          std::make_shared<WinDisplayDevice>(std::make_shared<WinApiLayer>()),
++          std::make_shared<sunshine_audio_context_t>(),
++          std::make_unique<PersistentState>(
++            std::make_shared<FileSettingsPersistence>(persistence_filepath, managed), managed
++          ),
++          WinWorkarounds {
++            .m_hdr_blank_delay = !managed && video_config.dd.wa.hdr_toggle_delay != std::chrono::milliseconds::zero() ? std::make_optional(video_config.dd.wa.hdr_toggle_delay) : std::nullopt,
++            .m_persist_topology_before_change = managed
++          }
++        );
++      } catch (const std::exception &error) {
++        if (!managed) {
++          throw;
+         }
+-      );
++        BOOST_LOG(error) << "Managed display recovery could not be loaded: " << error.what();
++        return nullptr;
++      }
+ #elif defined(__APPLE__)
+       return std::make_unique<MacSettingsManager>(
+         std::make_shared<MacDisplayDevice>(std::make_shared<MacApiLayer>()),
+@@ -859,6 +870,28 @@ namespace display_device {
+     // want to revert active configuration in case we have any
+   }
+ 
++  bool configure_display_once(const config::video_t &video_config, const rtsp_stream::launch_session_t &session) {
++    const auto result = parse_configuration(video_config, session);
++    const auto *configuration = std::get_if<SingleDisplayConfiguration>(&result);
++    if (!configuration) {
++      return false;
++    }
++
++    std::lock_guard lock {DD_DATA.mutex};
++    if (!DD_DATA.sm_instance) {
++      return false;
++    }
++    return DD_DATA.sm_instance->execute([configuration](auto &settings_iface, auto &stop_token) {
++      const auto applied = settings_iface.applySettings(*configuration);
++      if (applied != SettingsManagerInterface::ApplyResult::Ok) {
++        BOOST_LOG(error) << "Managed display configuration failed: " << apply_result_name(applied);
++        return false;
++      }
++      stop_token.requestStop();
++      return true;
++    });
++  }
++
+   void configure_display(const SingleDisplayConfiguration &config) {
+     std::lock_guard lock {DD_DATA.mutex};
+     if (!DD_DATA.sm_instance) {
+diff --git a/src/display_device.h b/src/display_device.h
+index f2020e6..3a4cac2 100644
+--- a/src/display_device.h
++++ b/src/display_device.h
+@@ -84,6 +84,9 @@ namespace display_device {
+    */
+   void configure_display(const config::video_t &video_config, const rtsp_stream::launch_session_t &session);
+ 
++  /// Apply a managed display configuration synchronously and report any failure.
++  [[nodiscard]] bool configure_display_once(const config::video_t &video_config, const rtsp_stream::launch_session_t &session);
++
+   /**
+    * @brief Configure the display device using the provided configuration.
+    *
 diff --git a/src/nvhttp.cpp b/src/nvhttp.cpp
-index 8e33cad..e4594c7 100644
+index 8e33cad..5707c68 100644
 --- a/src/nvhttp.cpp
 +++ b/src/nvhttp.cpp
 @@ -25,6 +25,7 @@
@@ -57,7 +148,7 @@ index 8e33cad..e4594c7 100644
  #include "file_handler.h"
  #include "globals.h"
  #include "httpcommon.h"
-@@ -1321,6 +1322,57 @@ namespace nvhttp {
+@@ -1321,6 +1322,59 @@ namespace nvhttp {
      }
    }
  
@@ -108,14 +199,16 @@ index 8e33cad..e4594c7 100644
 +
 +    // Sunshine records the original layout before applying the requested topology.
 +    revert_on_failure = true;
-+    display_device::configure_display(video, session);
++    if (!display_device::configure_display_once(video, session)) {
++      return reject_display(tree, session_field, "Managed display preparation or recovery snapshot failed");
++    }
 +    return reject_unverified_display(tree, session_field);
 +  }
 +
    /**
     * @brief Launch the requested application for a GameStream session.
     *
-@@ -1333,6 +1385,8 @@ namespace nvhttp {
+@@ -1333,6 +1387,8 @@ namespace nvhttp {
  
      pt::ptree tree;
      bool revert_display_configuration {false};
@@ -124,7 +217,7 @@ index 8e33cad..e4594c7 100644
      auto g = util::fail_guard([&]() {
        std::ostringstream data;
  
-@@ -1376,15 +1430,21 @@ namespace nvhttp {
+@@ -1376,15 +1432,21 @@ namespace nvhttp {
  
      host_audio = util::from_view(get_arg(args, "localAudioPlayMode"));
      auto launch_session = make_launch_session(host_audio, args);
@@ -152,7 +245,7 @@ index 8e33cad..e4594c7 100644
  
        // Probe encoders again before streaming to ensure our chosen
        // encoder matches the active GPU (which could have changed
-@@ -1420,6 +1480,12 @@ namespace nvhttp {
+@@ -1420,6 +1482,12 @@ namespace nvhttp {
          return;
        }
      }
@@ -165,7 +258,7 @@ index 8e33cad..e4594c7 100644
  
      tree.put("root.<xmlattr>.status_code", 200);
      tree.put(
-@@ -1450,7 +1516,13 @@ namespace nvhttp {
+@@ -1450,7 +1518,13 @@ namespace nvhttp {
      print_req<SunshineHTTPS>(request);
  
      pt::ptree tree;
@@ -179,7 +272,7 @@ index 8e33cad..e4594c7 100644
        std::ostringstream data;
  
        if (tree.empty()) {
-@@ -1491,12 +1563,19 @@ namespace nvhttp {
+@@ -1491,12 +1565,19 @@ namespace nvhttp {
        host_audio = util::from_view(get_arg(args, "localAudioPlayMode"));
      }
      const auto launch_session = make_launch_session(host_audio, args);
@@ -203,7 +296,7 @@ index 8e33cad..e4594c7 100644
  
        // Probe encoders again before streaming to ensure our chosen
        // encoder matches the active GPU (which could have changed
-@@ -1522,6 +1601,9 @@ namespace nvhttp {
+@@ -1522,6 +1603,9 @@ namespace nvhttp {
        return;
      }
  
@@ -213,7 +306,7 @@ index 8e33cad..e4594c7 100644
      tree.put("root.<xmlattr>.status_code", 200);
      tree.put(
        "root.sessionUrl0",
-@@ -1535,6 +1617,7 @@ namespace nvhttp {
+@@ -1535,6 +1619,7 @@ namespace nvhttp {
      tree.put("root.resume", 1);
  
      rtsp_stream::launch_session_raise(launch_session);
