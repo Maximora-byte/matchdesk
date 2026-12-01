@@ -4435,12 +4435,38 @@ pub mod reg_display_settings {
     use hbb_common::{bail, ResultType};
     use serde_derive::{Deserialize, Serialize};
     use winreg::{enums::*, RegValue};
+    use std::collections::HashMap;
+
+    const REG_GRAPHICS_DRIVERS_PATH: &str = "SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers";
+    const REG_CONNECTIVITY_PATH: &str = "Connectivity";
+
     #[derive(Serialize, Deserialize, Debug)]
     pub struct RegRecovery {
         path: String,
         key: String,
         old: (Vec<u8>, isize),
         new: (Vec<u8>, isize),
+    }
+
+    pub fn read_reg_connectivity() -> ResultType<HashMap<String, HashMap<String, RegValue>>> {
+        let hklm = winreg::RegKey::predef(HKEY_LOCAL_MACHINE);
+        let reg_connectivity = hklm.open_subkey_with_flags(
+            format!("{}\\{}", REG_GRAPHICS_DRIVERS_PATH, REG_CONNECTIVITY_PATH),
+            KEY_READ,
+        )?;
+
+        let mut map_connectivity = HashMap::new();
+        for key in reg_connectivity.enum_keys() {
+            let key = key?;
+            let mut map_item = HashMap::new();
+            let reg_item = reg_connectivity.open_subkey_with_flags(&key, KEY_READ)?;
+            for value in reg_item.enum_values() {
+                let (name, value) = value?;
+                map_item.insert(name, value);
+            }
+            map_connectivity.insert(key, map_item);
+        }
+        Ok(map_connectivity)
     }
 
     pub fn restore_reg_connectivity(reg_recovery: RegRecovery) -> ResultType<()> {
