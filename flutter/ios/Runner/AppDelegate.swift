@@ -53,6 +53,11 @@ import CoreData
   private func embeddedStreamProfile(_ value: Any?) -> [String: NSNumber]? {
     guard let profile = value as? [String: Any] else { return nil }
     var overrides: [String: NSNumber] = [:]
+    for name in ["swapCommandControl", "swapButtons"] {
+      if let enabled = profile[name] as? Bool {
+        overrides[name] = NSNumber(value: enabled)
+      }
+    }
     let sizes = ["1280x720": (1280, 720), "1920x1080": (1920, 1080),
                  "2560x1440": (2560, 1440), "3840x2160": (3840, 2160)]
     if let resolution = profile["resolution"] as? String,

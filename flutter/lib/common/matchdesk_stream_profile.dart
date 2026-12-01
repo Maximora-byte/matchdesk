@@ -1,6 +1,7 @@
 class MatchDeskStreamProfile {
   const MatchDeskStreamProfile({
     this.resolution,
+    this.swapCommandControl,
     this.fps,
     this.bitrate,
     this.codec,
@@ -22,6 +23,7 @@ class MatchDeskStreamProfile {
   static const displayModes = ['fullscreen', 'windowed', 'borderless'];
 
   final String? resolution;
+  final bool? swapCommandControl;
   final int? fps;
   final int? bitrate;
   final String? codec;
@@ -33,6 +35,8 @@ class MatchDeskStreamProfile {
     if (value is! Map<String, dynamic>) return const MatchDeskStreamProfile();
     return MatchDeskStreamProfile(
       resolution: _valid(value['resolution'], resolutions),
+      swapCommandControl:
+          _valid(value['swapCommandControl'], const [true, false]),
       fps: _valid(value['fps'], frameRates),
       bitrate: _valid(value['bitrate'], bitrates),
       codec: _valid(value['codec'], codecs),
@@ -47,6 +51,7 @@ class MatchDeskStreamProfile {
 
   Map<String, Object> toJson() => {
         if (resolution case final value?) 'resolution': value,
+        if (swapCommandControl case final value?) 'swapCommandControl': value,
         if (fps case final value?) 'fps': value,
         if (bitrate case final value?) 'bitrate': value,
         if (codec case final value?) 'codec': value,
@@ -58,6 +63,8 @@ class MatchDeskStreamProfile {
   bool get hasOverrides => toJson().isNotEmpty;
 
   Map<String, Object> embeddedArguments() => {
+        if (swapCommandControl case final value?) 'swapCommandControl': value,
+        if (swapButtons case final value?) 'swapButtons': value,
         if (_valid(resolution, resolutions) case final value?)
           'resolution': value,
         if (_valid(fps, embeddedFrameRates) case final value?) 'fps': value,

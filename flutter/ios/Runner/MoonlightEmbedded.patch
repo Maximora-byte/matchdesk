@@ -86,11 +86,53 @@ index c71d7ab..ea5db0c 100644
          self.ipv6Address = [Utils addressAndPortToAddressPortString:self.ipv6Address port:47989];
      }
      
+diff --git a/Limelight/Input/ControllerSupport.h b/Limelight/Input/ControllerSupport.h
+index a805c67..b8dd059 100644
+--- a/Limelight/Input/ControllerSupport.h
++++ b/Limelight/Input/ControllerSupport.h
+@@ -27,3 +27,4 @@
+ -(void) initAutoOnScreenControlMode:(OnScreenControls*)osc;
+ -(void) cleanup;
++-(void)setMatchDeskInputsSuspended:(BOOL)suspended;
+ -(Controller*) getOscController;
 diff --git a/Limelight/Input/ControllerSupport.m b/Limelight/Input/ControllerSupport.m
-index 19d1315..a5c53d5 100644
+index 19d1315..d839e46 100644
 --- a/Limelight/Input/ControllerSupport.m
 +++ b/Limelight/Input/ControllerSupport.m
-@@ -1056,7 +1056,8 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
+@@ -46,4 +46,5 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
+     char _controllerNumbers;
+     bool _multiController;
+     bool _swapABXYButtons;
++    BOOL _matchDeskInputsSuspended;
+ }
+@@ -324,3 +325,17 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
++- (void)setMatchDeskInputsSuspended:(BOOL)suspended {
++    [_controllerStreamLock lock];
++    if (suspended && !_matchDeskInputsSuspended) {
++        uint16_t activeMask = [self getActiveGamepadMask];
++        for (int controller = 0; controller < 16; controller++) {
++            if (activeMask & (1U << controller)) {
++                LiSendMultiControllerEvent(controller, activeMask, 0, 0, 0, 0, 0, 0, 0);
++            }
++        }
++    }
++    _matchDeskInputsSuspended = suspended;
++    [_controllerStreamLock unlock];
++}
++
+ -(void) updateFinished:(Controller*)controller
+ {
+     BOOL exitRequested = NO;
+@@ -328,4 +343,8 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
+     [_controllerStreamLock lock];
++    if (_matchDeskInputsSuspended) {
++        [_controllerStreamLock unlock];
++        return;
++    }
+     @synchronized(controller) {
+         // Handle Start+Select+L1+R1 gamepad quit combo
+         if (controller.lastButtonFlags == (PLAY_FLAG | BACK_FLAG | LB_FLAG | RB_FLAG)) {
+@@ -1056,7 +1075,8 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
      
      DataManager* dataMan = [[DataManager alloc] init];
      TemporarySettings* settings = [dataMan getSettings];
@@ -101,32 +143,32 @@ index 19d1315..a5c53d5 100644
      // Even if no gamepads are present, we will always count one if OSC is enabled,
      // or it's set to auto and no keyboard or mouse is present. Absolute touch mode
 diff --git a/Limelight/Input/KeyboardSupport.h b/Limelight/Input/KeyboardSupport.h
-index 6cecb4d..f73d3a7 100644
+index 6cecb4d..cdf4311 100644
 --- a/Limelight/Input/KeyboardSupport.h
 +++ b/Limelight/Input/KeyboardSupport.h
 @@ -16,6 +16,7 @@ struct KeyEvent {
      u_char modifier;
  };
  
-++ (BOOL)sendKeyEventForPress:(UIPress*)press down:(BOOL)down sentKeyCode:(short *)sentKeyCode API_AVAILABLE(ios(13.4));
+++ (BOOL)sendKeyEventForPress:(UIPress*)press down:(BOOL)down swapCommandControl:(BOOL)swapCommandControl sentKeyCode:(short *)sentKeyCode API_AVAILABLE(ios(13.4));
  + (BOOL)sendKeyEventForPress:(UIPress*)press down:(BOOL)down API_AVAILABLE(ios(13.4));
  + (BOOL)sendKeyEvent:(UIKey*)key down:(BOOL)down API_AVAILABLE(ios(13.4));
  + (struct KeyEvent) translateKeyEvent:(unichar) inputChar withModifierFlags:(UIKeyModifierFlags)modifierFlags;
 diff --git a/Limelight/Input/KeyboardSupport.m b/Limelight/Input/KeyboardSupport.m
-index f4b8f5a..99bebd7 100644
+index f4b8f5a..5071d6b 100644
 --- a/Limelight/Input/KeyboardSupport.m
 +++ b/Limelight/Input/KeyboardSupport.m
 @@ -12,8 +12,12 @@
  @implementation KeyboardSupport
  
  + (BOOL)sendKeyEventForPress:(UIPress*)press down:(BOOL)down API_AVAILABLE(ios(13.4)) {
-+    return [self sendKeyEventForPress:press down:down sentKeyCode:NULL];
++    return [self sendKeyEventForPress:press down:down swapCommandControl:NO sentKeyCode:NULL];
 +}
 +
-++ (BOOL)sendKeyEventForPress:(UIPress*)press down:(BOOL)down sentKeyCode:(short *)sentKeyCode API_AVAILABLE(ios(13.4)) {
+++ (BOOL)sendKeyEventForPress:(UIPress*)press down:(BOOL)down swapCommandControl:(BOOL)swapCommandControl sentKeyCode:(short *)sentKeyCode API_AVAILABLE(ios(13.4)) {
      if (press.key != nil) {
 -        return [KeyboardSupport sendKeyEvent:press.key down:down];
-+        return [self sendKeyEvent:press.key down:down sentKeyCode:sentKeyCode];
++        return [self sendKeyEvent:press.key down:down swapCommandControl:swapCommandControl sentKeyCode:sentKeyCode];
      }
      else {
          short keyCode;
@@ -144,14 +186,14 @@ index f4b8f5a..99bebd7 100644
  }
  
  + (BOOL)sendKeyEvent:(UIKey*)key down:(BOOL)down API_AVAILABLE(ios(13.4)) {
-+    return [self sendKeyEvent:key down:down sentKeyCode:NULL];
++    return [self sendKeyEvent:key down:down swapCommandControl:NO sentKeyCode:NULL];
 +}
 +
-++ (BOOL)sendKeyEvent:(UIKey*)key down:(BOOL)down sentKeyCode:(short *)sentKeyCode API_AVAILABLE(ios(13.4)) {
+++ (BOOL)sendKeyEvent:(UIKey*)key down:(BOOL)down swapCommandControl:(BOOL)swapCommandControl sentKeyCode:(short *)sentKeyCode API_AVAILABLE(ios(13.4)) {
      char modifierFlags = 0;
      short keyCode = 0;
      
-@@ -253,12 +264,13 @@
+@@ -253,12 +264,25 @@
                  keyCode = 0x1B; // This value corresponds to "Escape", which is missing from most Apple branded iPad keyboards.
                  break;
              default:
@@ -162,6 +204,18 @@ index f4b8f5a..99bebd7 100644
          }
      }
      
++    if (swapCommandControl) {
++        char mapped = modifierFlags & ~(MODIFIER_CTRL | MODIFIER_META);
++        if (modifierFlags & MODIFIER_CTRL) mapped |= MODIFIER_META;
++        if (modifierFlags & MODIFIER_META) mapped |= MODIFIER_CTRL;
++        modifierFlags = mapped;
++        switch (keyCode) {
++            case 0x5B: keyCode = 0xA2; break;
++            case 0x5C: keyCode = 0xA3; break;
++            case 0xA2: keyCode = 0x5B; break;
++            case 0xA3: keyCode = 0x5C; break;
++        }
++    }
 +    if (sentKeyCode != NULL) {
 +        *sentKeyCode = 0x8000 | keyCode;
 +    }
@@ -531,7 +585,7 @@ index 9f50010..913ec30 100644
  #if !TARGET_OS_TV
  - (void) updateCursorLocation:(CGPoint)location isMouse:(BOOL)isMouse;
 diff --git a/Limelight/Input/StreamView.m b/Limelight/Input/StreamView.m
-index 7dedeb3..96f986c 100644
+index 7dedeb3..be78871 100644
 --- a/Limelight/Input/StreamView.m
 +++ b/Limelight/Input/StreamView.m
 @@ -14,6 +14,7 @@
@@ -542,21 +596,23 @@ index 7dedeb3..96f986c 100644
  
  static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
  
-@@ -25,6 +26,8 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -25,6 +26,9 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
      NSMutableSet* keysDown;
      
      float streamAspectRatio;
 +    BOOL matchDeskEmbedded;
++    BOOL matchDeskSwapCommandControl;
 +    NSMutableSet<NSNumber *> *matchDeskPhysicalKeysDown;
      
      // iOS 13.4 mouse support
      NSInteger lastMouseButtonMask;
-@@ -75,7 +78,12 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -75,7 +79,13 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
      }
      
      onScreenControls = [[OnScreenControls alloc] initWithView:self controllerSup:controllerSupport streamConfig:streamConfig];
 -    OnScreenControlsLevel level = (OnScreenControlsLevel)[settings.onscreenControls integerValue];
 +    matchDeskEmbedded = streamConfig.matchDeskTouchProfileKey != nil;
++    matchDeskSwapCommandControl = streamConfig.matchDeskSwapCommandControl;
 +    if (matchDeskEmbedded) {
 +        matchDeskPhysicalKeysDown = [NSMutableSet set];
 +    }
@@ -565,7 +621,7 @@ index 7dedeb3..96f986c 100644
      if (settings.absoluteTouchMode) {
          Log(LOG_I, @"On-screen controls disabled in absolute touch mode");
          [onScreenControls setLevel:OnScreenControlsLevelOff];
-@@ -176,6 +184,65 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -176,6 +186,65 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
      }
  }
  
@@ -631,7 +687,7 @@ index 7dedeb3..96f986c 100644
  - (CGSize) getVideoAreaSize {
      if (self.bounds.size.width > self.bounds.size.height * streamAspectRatio) {
          return CGSizeMake(self.bounds.size.height * streamAspectRatio, self.bounds.size.height);
-@@ -475,39 +542,28 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -475,39 +544,28 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
                  normalizedButtonMask = event.buttonMask;
              }
              
@@ -685,7 +741,7 @@ index 7dedeb3..96f986c 100644
  - (void)touchesMoved:(NSSet *)touches withEvent:(UIEvent *)event {
  #if !TARGET_OS_TV
      if (@available(iOS 13.4, *)) {
-@@ -547,44 +603,43 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -547,44 +605,46 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
      }
  }
  
@@ -702,7 +758,10 @@ index 7dedeb3..96f986c 100644
 -                handled = YES;
 +        for (UIPress *press in presses) {
 +            short keyCode;
-+            if (![KeyboardSupport sendKeyEventForPress:press down:down sentKeyCode:&keyCode]) {
++            if (![KeyboardSupport sendKeyEventForPress:press
++                                                   down:down
++                                     swapCommandControl:matchDeskSwapCommandControl
++                                            sentKeyCode:&keyCode]) {
 +                continue;
 +            }
 +            handled = YES;
@@ -1063,7 +1122,7 @@ index 0000000..f5ab15c
 +    return true;
 +}
 diff --git a/Limelight/Stream/StreamConfiguration.h b/Limelight/Stream/StreamConfiguration.h
-index e912b57..b07a1c6 100644
+index e912b57..5510ccc 100644
 --- a/Limelight/Stream/StreamConfiguration.h
 +++ b/Limelight/Stream/StreamConfiguration.h
 @@ -6,9 +6,12 @@
@@ -1079,12 +1138,13 @@ index e912b57..b07a1c6 100644
  @property unsigned short httpsPort;
  @property NSString* appVersion;
  @property NSString* gfeVersion;
-@@ -31,5 +34,8 @@
+@@ -31,5 +34,9 @@
  @property BOOL multiController;
  @property BOOL useFramePacing;
  @property NSData* serverCert;
 +@property (nonatomic, copy) NSString *matchDeskTouchProfileKey;
 +@property (nonatomic, copy) NSDictionary *matchDeskTouchProfile;
++@property (nonatomic) BOOL matchDeskSwapCommandControl;
 +- (NSInteger)matchDeskLayoutWithDefault:(NSInteger)defaultLayout;
  
  @end
@@ -1329,7 +1389,7 @@ index 5461ec9..d63cbce 100644
 +
  @end
 diff --git a/Limelight/ViewControllers/MainFrameViewController.m b/Limelight/ViewControllers/MainFrameViewController.m
-index 169bb13..3a704da 100644
+index 169bb13..084c7ed 100644
 --- a/Limelight/ViewControllers/MainFrameViewController.m
 +++ b/Limelight/ViewControllers/MainFrameViewController.m
 @@ -10,6 +10,7 @@
@@ -1647,7 +1707,16 @@ index 169bb13..3a704da 100644
      _streamConfig.optimizeGameSettings = streamSettings.optimizeGames;
      _streamConfig.playAudioOnPC = streamSettings.playAudioOnPC;
      _streamConfig.useFramePacing = streamSettings.useFramePacing;
-@@ -703,6 +869,9 @@ static NSMutableSet* hostList;
+@@ -643,3 +809,8 @@ static NSMutableSet* hostList;
+     // multiController must be set before calling getConnectedGamepadMask
+     _streamConfig.multiController = streamSettings.multiController;
++    NSNumber *swapButtons = profile[@"swapButtons"];
++    if (swapButtons != nil) {
++        _streamConfig.swapABXYButtons = swapButtons.boolValue;
++    }
++    _streamConfig.matchDeskSwapCommandControl = [profile[@"swapCommandControl"] boolValue];
+     _streamConfig.gamepadMask = [ControllerSupport getConnectedGamepadMask:_streamConfig];
+@@ -703,6 +874,9 @@ static NSMutableSet* hostList;
  }
  
  - (void)appLongClicked:(TemporaryApp *)app view:(UIView *)view {
@@ -1657,7 +1726,7 @@ index 169bb13..3a704da 100644
      Log(LOG_D, @"Long clicked app: %@", app.name);
      
      [_appManager stopRetrieving];
-@@ -839,6 +1008,9 @@ static NSMutableSet* hostList;
+@@ -839,6 +1013,9 @@ static NSMutableSet* hostList;
  }
  
  - (void) appClicked:(TemporaryApp *)app view:(UIView *)view {
@@ -1667,7 +1736,7 @@ index 169bb13..3a704da 100644
      Log(LOG_D, @"Clicked app: %@", app.name);
      
      [_appManager stopRetrieving];
-@@ -895,7 +1067,7 @@ static NSMutableSet* hostList;
+@@ -895,7 +1072,7 @@ static NSMutableSet* hostList;
  }
  
  - (void) showLoadingFrame:(void (^)(void))completion {
@@ -1676,7 +1745,7 @@ index 169bb13..3a704da 100644
  }
  
  - (void) hideLoadingFrame:(void (^)(void))completion {
-@@ -927,7 +1099,7 @@ static NSMutableSet* hostList;
+@@ -927,7 +1104,7 @@ static NSMutableSet* hostList;
      // Set the side bar button action. When it's tapped, it'll show the sidebar.
      [_settingsButton setTarget:self.revealViewController];
      [_settingsButton setAction:@selector(revealToggle:)];
@@ -1685,7 +1754,7 @@ index 169bb13..3a704da 100644
      // Set the host name button action. When it's tapped, it'll show the host selection view.
      [_upButton setTarget:self];
      [_upButton setAction:@selector(showHostSelectionView)];
-@@ -994,16 +1166,13 @@ static NSMutableSet* hostList;
+@@ -994,16 +1171,13 @@ static NSMutableSet* hostList;
      [self.collectionView addGestureRecognizer:cellLongPress];
  #endif
      
@@ -1708,7 +1777,7 @@ index 169bb13..3a704da 100644
  }
  
  #if TARGET_OS_TV
-@@ -1030,47 +1199,26 @@ static NSMutableSet* hostList;
+@@ -1030,47 +1204,26 @@ static NSMutableSet* hostList;
  
  -(void)beginForegroundRefresh
  {
@@ -1771,7 +1840,7 @@ index 169bb13..3a704da 100644
          }
      }
  }
-@@ -1080,9 +1228,6 @@ static NSMutableSet* hostList;
+@@ -1080,9 +1233,6 @@ static NSMutableSet* hostList;
      _background = NO;
      
      [self beginForegroundRefresh];
@@ -1781,7 +1850,7 @@ index 169bb13..3a704da 100644
  }
  
  -(void)handleEnterBackground
-@@ -1107,18 +1252,32 @@ static NSMutableSet* hostList;
+@@ -1107,18 +1257,32 @@ static NSMutableSet* hostList;
      [self.navigationController.navigationBar setShadowImage:fakeImage];
      [self.navigationController.navigationBar setBackgroundImage:fakeImage forBarPosition:UIBarPositionAny barMetrics:UIBarMetricsDefault];
      
@@ -1820,7 +1889,7 @@ index 169bb13..3a704da 100644
  }
  
  - (void)viewWillAppear:(BOOL)animated
-@@ -1159,7 +1318,11 @@ static NSMutableSet* hostList;
+@@ -1159,7 +1323,11 @@ static NSMutableSet* hostList;
      DataManager* dataMan = [[DataManager alloc] init];
      NSArray* hosts = [dataMan getHosts];
      @synchronized(hostList) {
@@ -1833,7 +1902,7 @@ index 169bb13..3a704da 100644
          
          // Initialize the non-persistent host state
          for (TemporaryHost* host in hostList) {
-@@ -1184,6 +1347,9 @@ static NSMutableSet* hostList;
+@@ -1184,6 +1352,9 @@ static NSMutableSet* hostList;
      // before our main thread dispatch happens.
      NSArray* hostsCopy = [NSArray arrayWithArray:hosts];
      dispatch_async(dispatch_get_main_queue(), ^{
@@ -1843,7 +1912,7 @@ index 169bb13..3a704da 100644
          Log(LOG_D, @"New host list:");
          for (TemporaryHost* host in hostsCopy) {
              Log(LOG_D, @"Host: \n{\n\t name:%@ \n\t address:%@ \n\t localAddress:%@ \n\t externalAddress:%@ \n\t ipv6Address:%@ \n\t uuid:%@ \n\t mac:%@ \n\t pairState:%d \n\t online:%d \n\t activeAddress:%@ \n}", host.name, host.address, host.localAddress, host.externalAddress, host.ipv6Address, host.uuid, host.mac, host.pairState, host.state, host.activeAddress);
-@@ -1198,6 +1364,9 @@ static NSMutableSet* hostList;
+@@ -1198,6 +1369,9 @@ static NSMutableSet* hostList;
  
  - (void)updateHostShortcuts {
  #if !TARGET_OS_TV
@@ -1866,7 +1935,7 @@ index 1a79162..81586c2 100644
  @interface SettingsViewController : UIViewController
  @property (strong, nonatomic) IBOutlet UILabel *bitrateLabel;
 diff --git a/Limelight/ViewControllers/StreamFrameViewController.m b/Limelight/ViewControllers/StreamFrameViewController.m
-index a4c8f34..f61796d 100644
+index a4c8f34..76bb4e7 100644
 --- a/Limelight/ViewControllers/StreamFrameViewController.m
 +++ b/Limelight/ViewControllers/StreamFrameViewController.m
 @@ -12,6 +12,7 @@
@@ -2371,7 +2440,7 @@ index a4c8f34..f61796d 100644
      if (text != nil) {
          // We set our bounds to the maximum width in order to work around a bug where
          // sizeToFit interacts badly with the UITextView's line breaks, causing the
-@@ -306,13 +705,42 @@
+@@ -306,13 +705,45 @@
  }
  
  - (void) returnToMainFrame {
@@ -2396,6 +2465,9 @@ index a4c8f34..f61796d 100644
 +#if !TARGET_OS_TV
 +    [self closeMatchDeskTouchEditor];
 +    [_streamView matchDeskReleaseInputs];
++    if (self.streamConfig.matchDeskTouchProfileKey != nil) {
++        [_controllerSupport setMatchDeskInputsSuspended:YES];
++    }
 +#endif
      // Reset display mode back to default
      [self updatePreferredDisplayMode:NO];
@@ -2415,19 +2487,25 @@ index a4c8f34..f61796d 100644
  }
  
  // This will fire if the user opens control center or gets a low battery message
-@@ -322,6 +750,7 @@
+@@ -322,6 +753,10 @@
      }
      
  #if !TARGET_OS_TV
 +    [_streamView matchDeskReleaseInputs];
++    if (self.streamConfig.matchDeskTouchProfileKey != nil) {
++        [_controllerSupport setMatchDeskInputsSuspended:YES];
++    }
      // Terminate the stream if the app is inactive for 60 seconds
      Log(LOG_I, @"Starting inactivity termination timer");
      _inactivityTimer = [NSTimer scheduledTimerWithTimeInterval:60
-@@ -341,6 +770,12 @@
+@@ -341,6 +776,15 @@
  }
  
  - (void)applicationDidBecomeActive:(NSNotification *)notification {
 +#if !TARGET_OS_TV
++    if (self.streamConfig.matchDeskTouchProfileKey != nil && !_returningToMain) {
++        [_controllerSupport setMatchDeskInputsSuspended:NO];
++    }
 +    if (_matchDeskStreamToolbar != nil && !_returningToMain && _matchDeskTouchEditor == nil) {
 +        [_streamView becomeFirstResponder];
 +    }
@@ -2436,7 +2514,7 @@ index a4c8f34..f61796d 100644
      // Stop the background timer, since we're foregrounded again
      if (_inactivityTimer != nil) {
          Log(LOG_I, @"Stopping inactivity timer after becoming active again");
-@@ -350,7 +785,7 @@
+@@ -350,7 +794,7 @@
  }
  
  // This fires when the home button is pressed
@@ -2445,7 +2523,7 @@ index a4c8f34..f61796d 100644
      Log(LOG_I, @"Terminating stream immediately for backgrounding");
  
      if (_inactivityTimer != nil) {
-@@ -370,6 +805,9 @@
+@@ -370,6 +814,9 @@
  - (void) connectionStarted {
      Log(LOG_I, @"Connection started");
      dispatch_async(dispatch_get_main_queue(), ^{
@@ -2455,7 +2533,7 @@ index a4c8f34..f61796d 100644
          // Leave the spinner spinning until it's obscured by
          // the first frame of video.
          self->_stageLabel.hidden = YES;
-@@ -379,13 +817,24 @@
+@@ -379,13 +826,24 @@
          
          [self->_controllerSupport connectionEstablished];
          
@@ -2486,7 +2564,7 @@ index a4c8f34..f61796d 100644
      });
  }
  
-@@ -393,10 +842,14 @@
+@@ -393,10 +851,14 @@
      Log(LOG_I, @"Connection terminated: %d", errorCode);
      
      unsigned int portFlags = LiGetPortFlagsFromTerminationErrorCode(errorCode);
@@ -2502,7 +2580,7 @@ index a4c8f34..f61796d 100644
          [UIApplication sharedApplication].idleTimerDisabled = NO;
          
          NSString* title;
-@@ -464,6 +917,9 @@
+@@ -464,6 +926,9 @@
          [conTermAlert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
              [self returnToMainFrame];
          }]];
@@ -2512,7 +2590,7 @@ index a4c8f34..f61796d 100644
          [self presentViewController:conTermAlert animated:YES completion:nil];
      });
  
-@@ -476,6 +932,12 @@
+@@ -476,6 +941,12 @@
          NSString* lowerCase = [NSString stringWithFormat:@"%s in progress...", stageName];
          NSString* titleCase = [[[lowerCase substringToIndex:1] uppercaseString] stringByAppendingString:[lowerCase substringFromIndex:1]];
          [self->_stageLabel setText:titleCase];
@@ -2525,7 +2603,7 @@ index a4c8f34..f61796d 100644
          [self->_stageLabel sizeToFit];
          self->_stageLabel.center = CGPointMake(self.view.frame.size.width / 2, self->_stageLabel.center.y);
      });
-@@ -487,10 +949,14 @@
+@@ -487,10 +958,14 @@
  - (void) stageFailed:(const char*)stageName withError:(int)errorCode portTestFlags:(int)portTestFlags {
      Log(LOG_I, @"Stage %s failed: %d", stageName, errorCode);
      
@@ -2541,7 +2619,7 @@ index a4c8f34..f61796d 100644
          [UIApplication sharedApplication].idleTimerDisabled = NO;
          
          NSString* message = [NSString stringWithFormat:@"%s failed with error %d", stageName, errorCode];
-@@ -521,6 +987,9 @@
+@@ -521,6 +996,9 @@
      
      dispatch_async(dispatch_get_main_queue(), ^{
          // Allow the display to go to sleep now
@@ -2551,7 +2629,7 @@ index a4c8f34..f61796d 100644
          [UIApplication sharedApplication].idleTimerDisabled = NO;
          
          UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Connection Error"
-@@ -616,7 +1085,9 @@
+@@ -616,7 +1094,9 @@
  - (void) setHdrMode:(bool)enabled {
      Log(LOG_I, @"HDR is now: %s", enabled ? "active" : "inactive");
      dispatch_async(dispatch_get_main_queue(), ^{

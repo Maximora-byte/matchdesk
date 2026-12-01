@@ -27,6 +27,7 @@ class MatchDeskStreamProfileDialog extends StatefulWidget {
 class _MatchDeskStreamProfileDialogState
     extends State<MatchDeskStreamProfileDialog> {
   late String? _resolution = widget.profile.resolution;
+  late bool? _swapCommandControl = widget.profile.swapCommandControl;
   late int? _fps = widget.profile.fps;
   late int? _bitrate = widget.profile.bitrate;
   late String? _codec = widget.profile.codec;
@@ -36,6 +37,7 @@ class _MatchDeskStreamProfileDialogState
 
   MatchDeskStreamProfile get _profile => MatchDeskStreamProfile(
         resolution: _resolution,
+        swapCommandControl: _swapCommandControl,
         fps: _fps,
         bitrate: _bitrate,
         codec: _codec,
@@ -119,6 +121,13 @@ class _MatchDeskStreamProfileDialogState
                 MatchDeskStreamProfile.bitrates,
                 (v) => '${v ~/ 1000} Mbps',
                 (v) => setState(() => _bitrate = v)),
+            if (widget.embedded)
+              _field(
+                  'Swap Command and Ctrl',
+                  _swapCommandControl,
+                  const [true, false],
+                  _onOff,
+                  (v) => setState(() => _swapCommandControl = v)),
             if (!widget.embedded) ...[
               _field('Codec', _codec, MatchDeskStreamProfile.codecs, _codecName,
                   (v) => setState(() => _codec = v)),
@@ -131,9 +140,9 @@ class _MatchDeskStreamProfileDialogState
                     (v) => setState(() => _displayMode = v)),
               _field('Touch mode', _trackpad, const [true, false], _touchMode,
                   (v) => setState(() => _trackpad = v)),
-              _field('Swap gamepad buttons', _swapButtons, const [true, false],
-                  _onOff, (v) => setState(() => _swapButtons = v)),
             ],
+            _field('Swap gamepad buttons', _swapButtons, const [true, false],
+                _onOff, (v) => setState(() => _swapButtons = v)),
             if (widget.androidHandoff)
               TextButton.icon(
                 icon: const Icon(Icons.copy_outlined),

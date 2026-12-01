@@ -159,6 +159,28 @@ void main() {
     expect(profile.desktopArguments(), ['--touchscreen-trackpad']);
   });
 
+  test('iOS forwards per-host physical keyboard and gamepad mappings',
+      () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    MethodCall? launch;
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(embeddedChannel,
+        (call) async {
+      launch = call;
+      return null;
+    });
+
+    final profile = MatchDeskStreamProfile.fromJson({
+      'swapCommandControl': true,
+      'swapButtons': false,
+    });
+    await MatchDeskStreaming.open(host: 'windows.local', profile: profile);
+
+    expect(launch?.arguments, {
+      'host': 'windows.local',
+      'streamProfile': {'swapCommandControl': true, 'swapButtons': false},
+    });
+  });
+
   test('iOS keeps using the built-in Tailnet route when selected', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     MethodCall? launch;
