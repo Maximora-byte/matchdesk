@@ -77,6 +77,8 @@ matchdesk-display-owner-v1-trial
 
 候选产物还包含只读的 `matchdesk-display-probe.exe`。在试验 Sunshine 使用的同一 LocalSystem 物理控制台中运行 `--check-paired-host`。返回 0 表示已验证批准映像、运行服务及实时主机能力。返回 1 会区分控制台作用域不可验证或实时配对未通过。它只读取状态，不更改显示拓扑。原有 `--check-managed-host` 对独立 Sunshine 主机保留，其结果用于检查已知的竞争服务和进程。
 
+托管 Windows 的 live paired admission 检查使用固定来源的两端产物和只读探针。只有 runner 能让 LocalSystem 进程在当前 Windows 控制台查询到活动 CCD 输出时，它才注册并启动沙箱 RustDesk 服务。网络被阻断，Sunshine 不启动。检查比较准入前后的 CCD 路径与模式，并在 job 摘要里区分正向准入和 runner 无可用控制台。
+
 ## 真机验收
 
 对受管理模式，先检查实体屏和虚拟屏可分别显示独立窗口。连接时现场确认实体屏熄灭，iPad 显示指定虚拟屏。分别测试正常退出、杀死 iPad 应用、握手中断、重启 Sunshine 服务和竞争连接。每次检查主屏、屏幕排列和输入恢复。

@@ -1,0 +1,59 @@
+name: MatchDesk Windows live paired admission
+
+on:
+  pull_request:
+    paths:
+      - 'packaging/sunshine-strict/DisplayTrialConsoleService.cs'
+      - 'packaging/sunshine-strict/Test-LivePairedDisplayAdmission.ps1'
+      - '.github/workflows/matchdesk-windows-live-display-trial.yml'
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  live-paired-admission:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Checkout the pinned staging and verification scripts
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          ref: 7a42e7e8b4fd178f2b41412cde1f3daf8624e354
+          path: trial-staging
+          persist-credentials: false
+      - name: Download the exact verified RustDesk service candidate
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: matchdesk-rustdesk-windows-x64-trial
+          run-id: 46588507751
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/matchdesk-live-rustdesk
+      - name: Download the exact verified Sunshine candidate
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: matchdesk-sunshine-paired-trial-x64
+          run-id: 46588507327
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/matchdesk-live-sunshine
+      - name: Download the verified read-only paired probe
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: matchdesk-sunshine-paired-trial-x64
+          run-id: 46589512194
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/matchdesk-live-probe
+      - name: Start only the sandbox RustDesk service and prove paired admission
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./packaging/sunshine-strict/Test-LivePairedDisplayAdmission.ps1 `
+            -RustDeskArtifactDirectory (Join-Path $env:RUNNER_TEMP 'matchdesk-live-rustdesk') `
+            -SunshineArtifactDirectory (Join-Path $env:RUNNER_TEMP 'matchdesk-live-sunshine') `
+            -ProbeArtifactDirectory (Join-Path $env:RUNNER_TEMP 'matchdesk-live-probe') `
+            -StagingScripts ./trial-staging/packaging/windows-host
