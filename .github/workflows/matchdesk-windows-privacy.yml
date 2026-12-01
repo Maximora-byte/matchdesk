@@ -34,10 +34,36 @@ jobs:
           script: |
             core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '')
             core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '')
-      - uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
+      - name: Check out pinned vcpkg ports
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
-          vcpkgDirectory: ${{ runner.temp }}/vcpkg
-          vcpkgGitCommitId: 9e593bb18ea69cc5095e012465dcd675a822ed0d
+          repository: microsoft/vcpkg
+          ref: 9e593bb18ea69cc5095e012465dcd675a822ed0d
+          path: .ci-vcpkg
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install pinned Windows vcpkg tool
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'vcpkg'
+          Move-Item -LiteralPath .ci-vcpkg -Destination $root
+          $exe = Join-Path $root 'vcpkg.exe'
+          $url = 'https://github.com/microsoft/vcpkg-tool/releases/download/2026-07-27/vcpkg.exe'
+          foreach ($attempt in 1..3) {
+            try {
+              Invoke-WebRequest -Uri ("${url}?run={0}-{1}-{2}" -f $env:GITHUB_RUN_ID, $env:GITHUB_RUN_ATTEMPT, $attempt) -OutFile $exe -TimeoutSec 120
+              break
+            } catch {
+              if ($attempt -eq 3) { throw }
+              Start-Sleep -Seconds 3
+            }
+          }
+          if ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ne '13b8175e99a884c5ad34249218754b45541a1a63f216e92603aee57a285ac741') {
+            throw 'Unexpected SHA-256 for the pinned Windows vcpkg tool'
+          }
+          & $exe version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "VCPKG_ROOT=$root" >> $env:GITHUB_ENV
       - name: Install native Windows libraries
         run: |
           & "$env:VCPKG_ROOT/vcpkg.exe" install --triplet x64-windows-static "--x-install-root=$env:VCPKG_ROOT/installed"
