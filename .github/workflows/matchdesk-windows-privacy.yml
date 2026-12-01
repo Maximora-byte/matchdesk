@@ -59,7 +59,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           # Pin the actual Sunshine fixture and the protocol implementation.
-          ref: 8fd6e52ce6280f110a31bbf789f4d123911c083d
+          ref: 0574904fa3b71ea5d2decfe126676877e10622b6
           path: sunshine-owner-source
           sparse-checkout: packaging/sunshine-strict
           persist-credentials: false
