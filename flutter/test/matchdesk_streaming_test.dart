@@ -1,8 +1,10 @@
+import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/matchdesk_stream_profile.dart';
 import 'package:flutter_hbb/common/matchdesk_streaming.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_hbb/mobile/widgets/matchdesk_stream_profile_dialog.dart';
 
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
@@ -17,6 +19,55 @@ void main() {
     messenger.setMockMethodCallHandler(embeddedChannel, null);
     messenger.setMockMethodCallHandler(androidChannel, null);
     messenger.setMockMethodCallHandler(androidEmbeddedChannel, null);
+  });
+
+  testWidgets('Office preset saves a 1080p60 SDR profile', (tester) async {
+    MatchDeskStreamProfile? saved;
+    await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) {
+      return Scaffold(
+        body: TextButton(
+          onPressed: () async {
+            saved = await showDialog<MatchDeskStreamProfile>(
+              context: context,
+              builder: (_) => MatchDeskStreamProfileDialog(
+                profile: const MatchDeskStreamProfile(
+                  resolution: '3840x2160',
+                  fps: 120,
+                ),
+                androidHandoff: false,
+                translate: (key) => key,
+                embedded: true,
+              ),
+            );
+          },
+          child: const Text('Configure'),
+        ),
+      );
+    })));
+
+    await tester.tap(find.text('Configure'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Office preset'));
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    final profile = MatchDeskStreamProfile.fromJson(saved?.toJson());
+    expect(profile.embeddedArguments(), {
+      'resolution': '1920x1080',
+      'fps': 60,
+      'bitrate': 20000,
+      'hdr': false,
+    });
+  });
+
+  test('Game preset persists its 120 FPS SDR target', () {
+    final saved = MatchDeskStreamProfile.game.toJson();
+    expect(MatchDeskStreamProfile.fromJson(saved).embeddedArguments(), {
+      'resolution': '1920x1080',
+      'fps': 120,
+      'bitrate': 40000,
+      'hdr': false,
+    });
   });
 
   test('Android starts the embedded player with settings for the selected PC',
@@ -159,6 +210,28 @@ void main() {
     expect(profile.desktopArguments(), ['--touchscreen-trackpad']);
   });
 
+  test('iOS forwards per-host physical keyboard and gamepad mappings',
+      () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    MethodCall? launch;
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(embeddedChannel,
+        (call) async {
+      launch = call;
+      return null;
+    });
+
+    final profile = MatchDeskStreamProfile.fromJson({
+      'swapCommandControl': true,
+      'swapButtons': false,
+    });
+    await MatchDeskStreaming.open(host: 'windows.local', profile: profile);
+
+    expect(launch?.arguments, {
+      'host': 'windows.local',
+      'streamProfile': {'swapCommandControl': true, 'swapButtons': false},
+    });
+  });
+
   test('iOS keeps using the built-in Tailnet route when selected', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     MethodCall? launch;
@@ -193,6 +266,7 @@ void main() {
         bitrate: 40000,
         codec: 'HEVC',
         displayMode: 'windowed',
+        hdr: true,
       ),
     );
     await MatchDeskStreaming.open(
@@ -212,6 +286,7 @@ void main() {
           'resolution': '3840x2160',
           'fps': 120,
           'bitrate': 40000,
+          'hdr': true,
         },
       },
       {'host': 'windows.local'},

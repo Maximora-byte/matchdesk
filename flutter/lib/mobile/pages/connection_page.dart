@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:auto_size_text_field/auto_size_text_field.dart';
 import 'package:flutter/material.dart';
@@ -11,6 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_hbb/models/peer_model.dart';
 
 import '../../common.dart';
+import '../../common/shared_state.dart';
 import '../../common/widgets/peer_tab_page.dart';
 import '../../common/widgets/autocomplete.dart';
 import '../../consts.dart';
@@ -123,7 +125,9 @@ class _ConnectionPageState extends State<ConnectionPage> {
                 saveProfile: (profile) => bind.setLocalFlutterOption(
                     k: WindowsPcProfileCard.profileOptionKey, v: profile),
                 connectDesktop: (id) => connect(context, id),
-                connectFiles: (id) => connect(context, id, isFileTransfer: true),
+                connectFiles: (id) =>
+                    connect(context, id, isFileTransfer: true),
+                readRustDeskIdentity: _readRustDeskIdentity,
                 connectTerminal: (id) => connect(context, id, isTerminal: true),
                 buildWakeAction: (peerId, useTailnet) => MatchDeskWakeAction(
                   peerId: peerId,
@@ -135,6 +139,17 @@ class _ConnectionPageState extends State<ConnectionPage> {
           );
         },
       );
+
+  Future<String> _readRustDeskIdentity(String peerId) async {
+    final options = jsonDecode(await bind.mainGetOptions()) as Map;
+    final tag = FingerprintState.tag(peerId);
+    return jsonEncode([
+      options['custom-rendezvous-server'],
+      options['key'],
+      if (Get.isRegistered<RxString>(tag: tag))
+        FingerprintState.find(peerId).value,
+    ]);
+  }
 
   /// Callback for the connect button.
   /// Connects to the selected peer.

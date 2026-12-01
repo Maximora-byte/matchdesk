@@ -12,6 +12,7 @@ class MatchDeskStreaming {
   static const _androidEmbeddedChannel =
       MethodChannel('com.maximora.matchdesk/moonlight');
   static const _flatpakAppId = 'com.moonlight_stream.Moonlight';
+  static final _certificateDigest = RegExp(r'^[0-9a-f]{64}$');
   static final _hostCharacters = RegExp(r'^[A-Za-z0-9.:\[\]-]+$');
 
   static bool get isAndroid =>
@@ -54,18 +55,26 @@ class MatchDeskStreaming {
     }
   }
 
-  static Future<void> open({
+  static Future<String?> open({
     required String host,
     bool useTailnet = false,
+    String? openFilesTitle,
     MatchDeskStreamProfile profile = const MatchDeskStreamProfile(),
   }) async {
     if (supportsEmbeddedTailnet) {
       final overrides = profile.embeddedArguments();
-      return _embeddedChannel.invokeMethod<void>('open', {
+      final response = await _embeddedChannel.invokeMethod<Object>('open', {
         'host': host,
         if (useTailnet) 'useTailnet': true,
         if (overrides.isNotEmpty) 'streamProfile': overrides,
+        if (openFilesTitle != null) 'openFilesTitle': openFilesTitle,
       });
+      if (openFilesTitle != null &&
+          response is String &&
+          _certificateDigest.hasMatch(response)) {
+        return response;
+      }
+      return null;
     }
     if (!isAndroid && !canPairHost) {
       throw MissingPluginException('No Moonlight client on this platform.');
@@ -78,12 +87,14 @@ class MatchDeskStreaming {
         if (opened != true) {
           throw PlatformException(code: 'moonlight_launch_failed');
         }
-        return;
+        return null;
       }
-      return _androidChannel.invokeMethod<void>('open', {'host': address});
+      await _androidChannel.invokeMethod<void>('open', {'host': address});
+      return null;
     }
-    return _launchDesktop(
+    await _launchDesktop(
         ['stream', address, 'Desktop', ...profile.desktopArguments()]);
+    return null;
   }
 
   static Future<void> pairHost({required String host}) async {

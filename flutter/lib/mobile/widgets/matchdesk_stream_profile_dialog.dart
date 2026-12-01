@@ -27,22 +27,35 @@ class MatchDeskStreamProfileDialog extends StatefulWidget {
 class _MatchDeskStreamProfileDialogState
     extends State<MatchDeskStreamProfileDialog> {
   late String? _resolution = widget.profile.resolution;
+  late bool? _swapCommandControl = widget.profile.swapCommandControl;
   late int? _fps = widget.profile.fps;
   late int? _bitrate = widget.profile.bitrate;
   late String? _codec = widget.profile.codec;
   late String? _displayMode = widget.profile.displayMode;
   late bool? _trackpad = widget.profile.trackpad;
   late bool? _swapButtons = widget.profile.swapButtons;
+  late bool? _hdr = widget.profile.hdr;
 
   MatchDeskStreamProfile get _profile => MatchDeskStreamProfile(
         resolution: _resolution,
+        swapCommandControl: _swapCommandControl,
         fps: _fps,
         bitrate: _bitrate,
         codec: _codec,
         displayMode: _displayMode,
         trackpad: _trackpad,
         swapButtons: _swapButtons,
+        hdr: _hdr,
       );
+
+  void _applyPreset(MatchDeskStreamProfile preset) {
+    setState(() {
+      _resolution = preset.resolution;
+      _fps = preset.fps;
+      _bitrate = preset.bitrate;
+      _hdr = preset.hdr;
+    });
+  }
 
   String _tr(String value) => widget.translate(value);
 
@@ -105,6 +118,21 @@ class _MatchDeskStreamProfileDialogState
             Text(_tr(widget.androidHandoff
                 ? 'Apply these settings in Moonlight on Android.'
                 : 'These settings apply when MatchDesk starts Moonlight.')),
+            if (widget.embedded)
+              Wrap(
+                spacing: 8,
+                children: [
+                  OutlinedButton(
+                    onPressed: () =>
+                        _applyPreset(MatchDeskStreamProfile.office),
+                    child: Text(_tr('Office preset')),
+                  ),
+                  OutlinedButton(
+                    onPressed: () => _applyPreset(MatchDeskStreamProfile.game),
+                    child: Text(_tr('Game preset')),
+                  ),
+                ],
+              ),
             _field(
                 'Resolution',
                 _resolution,
@@ -119,6 +147,16 @@ class _MatchDeskStreamProfileDialogState
                 MatchDeskStreamProfile.bitrates,
                 (v) => '${v ~/ 1000} Mbps',
                 (v) => setState(() => _bitrate = v)),
+            if (widget.embedded) ...[
+              _field('HDR', _hdr, const [true, false], _onOff,
+                  (v) => setState(() => _hdr = v)),
+              _field(
+                  'Swap Command and Ctrl',
+                  _swapCommandControl,
+                  const [true, false],
+                  _onOff,
+                  (v) => setState(() => _swapCommandControl = v)),
+            ],
             if (!widget.embedded) ...[
               _field('Codec', _codec, MatchDeskStreamProfile.codecs, _codecName,
                   (v) => setState(() => _codec = v)),
@@ -131,9 +169,9 @@ class _MatchDeskStreamProfileDialogState
                     (v) => setState(() => _displayMode = v)),
               _field('Touch mode', _trackpad, const [true, false], _touchMode,
                   (v) => setState(() => _trackpad = v)),
-              _field('Swap gamepad buttons', _swapButtons, const [true, false],
-                  _onOff, (v) => setState(() => _swapButtons = v)),
             ],
+            _field('Swap gamepad buttons', _swapButtons, const [true, false],
+                _onOff, (v) => setState(() => _swapButtons = v)),
             if (widget.androidHandoff)
               TextButton.icon(
                 icon: const Icon(Icons.copy_outlined),

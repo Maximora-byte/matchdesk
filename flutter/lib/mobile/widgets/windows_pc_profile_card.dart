@@ -61,6 +61,7 @@ class _WindowsPcProfile {
     this.tailnetHost = '',
     this.useTailnet = false,
     this.streamProfile = const MatchDeskStreamProfile(),
+    this.fileTargetConfirmation,
   });
 
   final String peerId;
@@ -68,6 +69,7 @@ class _WindowsPcProfile {
   final String tailnetHost;
   final bool useTailnet;
   final MatchDeskStreamProfile streamProfile;
+  final String? fileTargetConfirmation;
 
   static _WindowsPcProfile? fromJson(Object? json) {
     if (json is! Map<String, dynamic> ||
@@ -81,6 +83,9 @@ class _WindowsPcProfile {
       tailnetHost: json['tailnetHost'] is String ? json['tailnetHost'] : '',
       useTailnet: json['useTailnet'] == true,
       streamProfile: MatchDeskStreamProfile.fromJson(json['streamProfile']),
+      fileTargetConfirmation: json['fileTargetConfirmation'] is String
+          ? json['fileTargetConfirmation']
+          : null,
     );
   }
 
@@ -90,6 +95,8 @@ class _WindowsPcProfile {
         if (tailnetHost.isNotEmpty) 'tailnetHost': tailnetHost,
         if (useTailnet) 'useTailnet': true,
         if (streamProfile.hasOverrides) 'streamProfile': streamProfile.toJson(),
+        if (fileTargetConfirmation != null)
+          'fileTargetConfirmation': fileTargetConfirmation!,
       };
 }
 
@@ -100,6 +107,7 @@ class WindowsPcProfileCard extends StatefulWidget {
     required this.saveProfile,
     required this.connectDesktop,
     this.connectFiles,
+    this.readRustDeskIdentity,
     this.connectTerminal,
     this.buildWakeAction,
     this.streamingAvailable = true,
@@ -110,6 +118,7 @@ class WindowsPcProfileCard extends StatefulWidget {
   final Future<void> Function(String) saveProfile;
   final ValueChanged<String> connectDesktop;
   final ValueChanged<String>? connectFiles;
+  final Future<String> Function(String peerId)? readRustDeskIdentity;
   final ValueChanged<String>? connectTerminal;
   final Widget Function(String peerId, bool useEmbeddedTailnet)?
       buildWakeAction;
@@ -656,6 +665,13 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
             streamProfile: peerId == current?.peerId
                 ? current?.streamProfile ?? const MatchDeskStreamProfile()
                 : const MatchDeskStreamProfile(),
+            fileTargetConfirmation: current != null &&
+                    peerId == current.peerId &&
+                    host == current.host &&
+                    tailnetHost == current.tailnetHost &&
+                    useTailnet == current.useTailnet
+                ? current.fileTargetConfirmation
+                : null,
           ));
         }
 
@@ -784,7 +800,8 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
     final updated = _WindowsPcProfile(profile.peerId, profile.host,
         tailnetHost: profile.tailnetHost,
         useTailnet: profile.useTailnet,
-        streamProfile: settings);
+        streamProfile: settings,
+        fileTargetConfirmation: profile.fileTargetConfirmation);
     await _saveDevices(
         Map.of(_devices)..[profile.peerId] = updated, profile.peerId);
   }
@@ -795,11 +812,17 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
       _busy = true;
     });
     try {
-      await MatchDeskStreaming.open(
+      final certificateDigest = await MatchDeskStreaming.open(
         host: profile.useTailnet ? profile.tailnetHost : profile.host,
         useTailnet: profile.useTailnet,
         profile: profile.streamProfile,
+        openFilesTitle: widget.connectFiles == null
+            ? null
+            : widget.translate('Leave stream and transfer files'),
       );
+      if (mounted && certificateDigest != null) {
+        await _openFilesFromStream(profile, certificateDigest);
+      }
     } on MissingPluginException {
       _showError(widget.translate(
           'Install the iPad build with Moonlight to use game streaming.'));
@@ -813,6 +836,71 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
         MatchDeskStreaming.supportsEmbeddedTailnet) {
       await _updateTailnet();
     }
+  }
+
+  Future<void> _openFilesFromStream(
+      _WindowsPcProfile profile, String certificateDigest) async {
+    final connectFiles = widget.connectFiles;
+    if (connectFiles == null) return;
+    final rustDeskIdentity =
+        await widget.readRustDeskIdentity?.call(profile.peerId);
+    if (!mounted) return;
+    final streamHost = profile.useTailnet ? profile.tailnetHost : profile.host;
+    final confirmation = jsonEncode([
+      profile.peerId,
+      rustDeskIdentity,
+      profile.useTailnet,
+      streamHost,
+      certificateDigest,
+    ]);
+    if (profile.fileTargetConfirmation != confirmation) {
+      final tr = widget.translate;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(tr('Confirm file transfer target')),
+          scrollable: true,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(tr(
+                  'Confirm that both addresses belong to the same computer.')),
+              const SizedBox(height: 12),
+              _endpoint(tr('Remote ID'), formatID(profile.peerId)),
+              const SizedBox(height: 8),
+              _endpoint(
+                  tr(profile.useTailnet
+                      ? 'Tailscale IPv4 address'
+                      : 'Sunshine address'),
+                  streamHost),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(tr('Cancel')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(tr('Continue')),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || confirmed != true) return;
+      final updated = _WindowsPcProfile(
+        profile.peerId,
+        profile.host,
+        tailnetHost: profile.tailnetHost,
+        useTailnet: profile.useTailnet,
+        streamProfile: profile.streamProfile,
+        fileTargetConfirmation: confirmation,
+      );
+      await _saveDevices(
+          Map.of(_devices)..[profile.peerId] = updated, profile.peerId);
+    }
+    if (mounted) connectFiles(profile.peerId);
   }
 
   Future<void> _pairGame(_WindowsPcProfile profile) async {
