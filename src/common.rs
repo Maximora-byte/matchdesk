@@ -673,12 +673,14 @@ audio_rechannel!(audio_rechannel_8_7, 8, 7);
 
 pub struct CheckTestNatType {
     is_direct: bool,
+    id_server: String,
 }
 
 impl CheckTestNatType {
     pub fn new() -> Self {
         Self {
             is_direct: Config::get_socks().is_none() && !config::use_ws(),
+            id_server: configured_rendezvous_server(),
         }
     }
 }
@@ -686,7 +688,7 @@ impl CheckTestNatType {
 impl Drop for CheckTestNatType {
     fn drop(&mut self) {
         let is_direct = Config::get_socks().is_none() && !config::use_ws();
-        if self.is_direct != is_direct {
+        if self.is_direct != is_direct || self.id_server != configured_rendezvous_server() {
             test_nat_type();
         }
     }
@@ -696,7 +698,9 @@ pub fn test_nat_type() {
     if configured_rendezvous_server().is_empty() {
         return;
     }
-    test_ipv6_sync();
+    if get_ipv6_punch_enabled() {
+        test_ipv6_sync();
+    }
     use std::sync::atomic::{AtomicBool, Ordering};
     std::thread::spawn(move || {
         static IS_RUNNING: AtomicBool = AtomicBool::new(false);
