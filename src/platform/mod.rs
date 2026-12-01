@@ -94,6 +94,17 @@ pub fn breakdown_callback() {
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn change_resolution(name: &str, width: usize, height: usize) -> ResultType<()> {
+    #[cfg(windows)]
+    let _ownership = crate::privacy_mode::acquire_display_write()?;
+    change_resolution_while_owned(name, width, height)
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub(crate) fn change_resolution_while_owned(
+    name: &str,
+    width: usize,
+    height: usize,
+) -> ResultType<()> {
     let cur_resolution = current_resolution(name)?;
     // For MacOS
     // to-do: Make sure the following comparison works.

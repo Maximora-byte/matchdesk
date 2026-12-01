@@ -43,7 +43,7 @@ extern "system" {
     fn DisplayConfigGetDeviceInfo(header: *mut DISPLAYCONFIG_DEVICE_INFO_HEADER) -> i32;
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 struct Endpoint {
     low: u32,
     high: i32,
@@ -77,6 +77,34 @@ struct Monitor {
 struct Output {
     source: Endpoint,
     target: Monitor,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct DisplayIdentity(Vec<Output>);
+
+pub(crate) fn display_identity(name: &str) -> ResultType<DisplayIdentity> {
+    let (paths, _) = query(QDC_ONLY_ACTIVE_PATHS)?;
+    let mut matching = Vec::new();
+    for path in paths {
+        let source = Endpoint::new(path.sourceInfo.adapterId, path.sourceInfo.id);
+        if source_name(source)?.eq_ignore_ascii_case(name.trim_end_matches('\0')) {
+            matching.push(Output {
+                source,
+                target: target_monitor(Endpoint::new(
+                    path.targetInfo.adapterId,
+                    path.targetInfo.id,
+                ))?,
+            });
+        }
+    }
+    if matching.is_empty() {
+        bail!("The active monitor could not be identified");
+    }
+    matching.sort_by(|left, right| {
+        (&left.target.device_path, left.target.endpoint)
+            .cmp(&(&right.target.device_path, right.target.endpoint))
+    });
+    Ok(DisplayIdentity(matching))
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -575,12 +603,18 @@ impl DisplayRecovery {
         )
     }
 
-    pub(super) fn verify_private_layout(&self) -> ResultType<()> {
+    pub(super) fn verify_private_layout(&self, name: Option<&str>) -> ResultType<()> {
         self.verify_console()?;
         let expected = read_record::<PrivateTransition>(&self.transition)?;
         let current = Layout::capture()?;
         if !current.is_expected_private_output(expected.as_ref().map(|plan| &plan.private_output)) {
             bail!("Windows did not isolate the expected private display");
+        }
+        if let Some(name) = name {
+            let current_name = source_name(current.paths[0].output.source)?;
+            if !current_name.eq_ignore_ascii_case(name.trim_end_matches('\0')) {
+                bail!("The request does not target the private display");
+            }
         }
         Ok(())
     }
