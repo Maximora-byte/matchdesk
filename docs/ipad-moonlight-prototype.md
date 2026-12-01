@@ -2,6 +2,8 @@
 
 连接页保存一台 Windows 电脑的两个地址。远程控制使用 RustDesk 设备 ID 及应用当前的 ID Server、Relay Server 和公钥配置。游戏串流使用同一台 Windows 的 Sunshine 局域网或私网地址。两个入口都在 MatchDesk 应用中。第一次串流由内嵌 Moonlight 显示配对 PIN，配对后选择 Desktop 或已发布的游戏。
 
+从旧版原型升级时，请先在 Sunshine 主机端撤销旧的 iPad 配对，再用新 PIN 配对。新版将新身份存入设备绑定的钥匙串，并在启动时清理与旧身份匹配的共享文件。如果旧配对文件曾被复制，主机端撤销配对才能让这些副本失效。请自行清理曾经移动、重命名或备份的私钥文件。
+
 ## 在 macOS 准备原型
 
 本原型沿用 RustDesk 1.5.3 的 iOS 构建环境。需要 Mac、Xcode、CocoaPods、Flutter 3.24.5、Python 3、Rust iOS 工具链、上游生成的 bridge 文件，以及 vcpkg 的 arm64-ios 依赖。上游配置位于 .github/workflows/bridge.yml 和 .github/workflows/flutter-build.yml 的 build-rustdesk-ios 作业。准备前使用专门的原型检出目录。
