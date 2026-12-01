@@ -351,6 +351,48 @@ void main() {
     expect(connectedId, '123456789');
   }, variant: ios);
 
+  testWidgets('editing the RustDesk ID preserves required stream privacy',
+      (tester) async {
+    MethodCall? launch;
+    String? saved;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(_channel, (call) async {
+      if (call.method != 'open') throw MissingPluginException();
+      launch = call;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(_channel, null));
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: WindowsPcProfileCard(
+          initialProfile: '{"peerId":"office","host":"gaming-pc.local",'
+              '"streamProfile":{"fps":120,"requirePrivacy":true}}',
+          saveProfile: (profile) async => saved = profile,
+          connectDesktop: (_) {},
+          translate: (name) => name,
+        ),
+      ),
+    ));
+
+    await tester.tap(find.byTooltip('Edit'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).first, 'updated');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(saved!), {
+      'peerId': 'updated',
+      'host': 'gaming-pc.local',
+      'streamProfile': {'requirePrivacy': true},
+    });
+
+    await tester.tap(find.text('Game streaming'));
+    await tester.pumpAndSettle();
+    expect(launch?.arguments, {
+      'host': 'gaming-pc.local',
+      'streamProfile': {'requirePrivacy': true},
+    });
+  }, variant: ios);
+
   testWidgets(
       'stream file handoff confirms the saved endpoint and host identity',
       (tester) async {
