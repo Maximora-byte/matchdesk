@@ -55,3 +55,24 @@ $hostTools = Join-Path $env:ProgramFiles 'RustDesk Windows Host'
 ```
 
 保留输出的配对哈希，把它和实际开机运行的两个程序的构建记录一起存入验收笔记。预检读取文件并校验 x64 PE 格式，输出中的协议版本来自构建人员的声明。共享所有权、接管与断线恢复由后续真机验收确认。
+
+## 共享显示所有权试验
+
+在专用的 x64 Windows 验收主机上，先准备已声明支持 `matchdesk-display-owner-v1` 的两套构建。RustDesk 候选可执行文件需要直接支持 `--service` 和 `--server`，不能依赖启动时切换到另一个可执行文件。保留可信构建的两个 SHA-256。使用管理员 Windows PowerShell 运行仓库中的初始化和暂存工具。
+
+```powershell
+& .\packaging\sunshine-strict\Initialize-DisplayRecoveryScope.ps1
+$trial = & .\packaging\windows-host\Stage-DisplayRecoveryTrial.ps1 `
+  -RustDeskPath $rustDeskCandidate -RustDeskSha256 $trustedRustDeskSha256 `
+  -SunshinePath $sunshineCandidate -SunshineSha256 $trustedSunshineSha256 |
+  ConvertFrom-Json
+```
+
+工具在受保护范围验证 ACL、取得显示锁并核对两个构建。它先暂存并重新哈希 RustDesk 镜像，再发布 `console.trial`。已有试验文件、待恢复记录或已注册的 RustDesk／MatchDesk 服务时会拒绝暂存。普通安装包的服务设置继续按现有流程处理。
+
+验收主机可以用输出的命令行注册手动启动的试验服务。服务启动后，配对 Sunshine 构建会验证现场运行的 LocalSystem 服务、控制台子进程和进程创建时间。再按照[严格 Sunshine 真机验收](../packaging/sunshine-strict/README.md#真机验收)测试显示接管和恢复。
+
+```powershell
+New-Service -Name MatchDesk -BinaryPathName $trial.serviceImageCommand -StartupType Manual
+Start-Service -Name MatchDesk
+```
