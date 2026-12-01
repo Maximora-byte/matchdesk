@@ -17,6 +17,8 @@ cl /nologo /std:c++20 /EHsc /W4 strict_display_tests.cpp user32.lib advapi32.lib
 .\strict_display_tests.exe
 ~~~
 
+Windows 构建流水线提供 `matchdesk-sunshine-paired-trial-x64` 候选产物。它包含 Sunshine 自带的便携 ZIP 和 `sunshine-candidate.json`。清单记录 MatchDesk 的准确提交、两个上游固定提交、ZIP、主程序及服务包装程序的 SHA-256。ZIP 保留上游打包的资产和运行时文件。流水线解包并运行 `sunshine.exe --version`，只验证程序加载和版本，没有注册或启动服务。配对部署仍需现场验收。
+
 ## 主机配置
 
 在有图形登录会话的测试主机上，预先配置一个已获信任的虚拟显示器，让它成为唯一活动的显示输出。探测器要求 Windows 将它标记为 `DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INDIRECT_VIRTUAL`，会报告显示器接口路径和 GDI 捕获名称。部分虚拟显示驱动会模拟 HDMI 或报告为间接有线输出，它们会被拒绝。
