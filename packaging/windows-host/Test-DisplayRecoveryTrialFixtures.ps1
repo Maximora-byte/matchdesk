@@ -9,6 +9,10 @@ $lockPath = Join-Path $scope 'console.lock'
 $ownerPath = Join-Path $scope 'console.owner'
 $rustDeskPath = Join-Path $scope 'MatchDesk.exe'
 $recordPath = Join-Path $scope 'console.trial'
+$rustManifestPath = Join-Path $scope 'rustdesk-candidate.json'
+$sunManifestPath = Join-Path $scope 'sunshine-candidate.json'
+$zipName = 'MatchDesk-Sunshine-Paired-Trial-x64.zip'
+$zipPath = Join-Path $scope $zipName
 
 try {
     $bytes = New-Object byte[] 512
@@ -84,8 +88,71 @@ try {
     } catch {
         if ($_.Exception.Message -notlike '*already contains MatchDesk.exe*') { throw }
     }
+
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $sourceCommit = 'a' * 40
+    $sharedManifest = [ordered]@{
+        schemaVersion = 1
+        ownerProtocol = 'matchdesk-display-owner-v1'
+        architecture = 'x64'
+        sourceCommit = $sourceCommit
+    }
+    $rustManifest = [ordered]@{} + $sharedManifest
+    $rustManifest.candidateFile = 'MatchDesk.exe'
+    $rustManifest.candidateSha256 = $hash
+    $rustManifest.serviceName = 'RustDesk'
+    $rustManifest | ConvertTo-Json | Set-Content -LiteralPath $rustManifestPath -Encoding utf8
+
+    $sunManifest = [ordered]@{} + $sharedManifest
+    $sunManifest.candidateFile = 'Sunshine/sunshine.exe'
+    $sunManifest.candidateSha256 = $hash
+    $sunManifest.serviceWrapperFile = 'Sunshine/tools/sunshinesvc.exe'
+    $sunManifest.serviceWrapperSha256 = $hash
+    $sunManifest.archiveFile = $zipName
+    $package = [IO.Compression.ZipFile]::Open($zipPath, [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($member in $sunManifest.candidateFile, $sunManifest.serviceWrapperFile) {
+            $stream = $package.CreateEntry($member).Open()
+            try { $stream.Write($bytes, 0, $bytes.Length) } finally { $stream.Dispose() }
+        }
+    } finally {
+        $package.Dispose()
+    }
+    $sunManifest.archiveSha256 = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash
+    $sunManifest | ConvertTo-Json | Set-Content -LiteralPath $sunManifestPath -Encoding utf8
+
+    $pairVerifier = Join-Path $PSScriptRoot 'Test-DisplayRecoveryTrialArtifacts.ps1'
+    $pairArgs = @{
+        RustDeskArtifactDirectory = $scope
+        SunshineArtifactDirectory = $scope
+        ExpectedSourceCommit = $sourceCommit
+    }
+    $pair = & $pairVerifier @pairArgs | ConvertFrom-Json
+    if ($pair.sourceCommit -ne $sourceCommit -or $pair.rustDeskSha256 -ne $hash -or
+            $pair.sunshineEntry -cne $sunManifest.candidateFile -or $pair.interoperabilityVerified) {
+        throw 'The pair manifest did not identify the matching candidate artifacts.'
+    }
+
+    $pairArgs.ExpectedSourceCommit = 'b' * 40
+    try {
+        & $pairVerifier @pairArgs
+        throw 'A mismatched build source was accepted.'
+    } catch {
+        if ($_.Exception.Message -notlike '*does not match the expected source*') { throw }
+    }
+
+    $pairArgs.ExpectedSourceCommit = $sourceCommit
+    $sunManifest.serviceWrapperSha256 = '0' * 64
+    $sunManifest | ConvertTo-Json | Set-Content -LiteralPath $sunManifestPath -Encoding utf8
+    try {
+        & $pairVerifier @pairArgs
+        throw 'An incorrect Sunshine member hash was accepted.'
+    } catch {
+        if ($_.Exception.Message -notlike '*Archive member SHA-256 mismatch*') { throw }
+    }
+
 } finally {
-    foreach ($path in $source, $lockPath, $ownerPath, $rustDeskPath, $recordPath) {
+    foreach ($path in $source, $lockPath, $ownerPath, $rustDeskPath, $recordPath, $rustManifestPath, $sunManifestPath, $zipPath) {
         [IO.File]::Delete($path)
     }
     [IO.Directory]::Delete($scope)
