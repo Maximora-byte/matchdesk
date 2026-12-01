@@ -10,7 +10,7 @@ on:
       - '.github/workflows/bridge.yml'
       - '.github/workflows/flutter-ci.yml'
   push:
-    branches: [master, prototype/matchdesk-brand]
+    branches: [prototype/matchdesk-brand]
     paths:
       - 'flutter/**'
       - 'src/flutter.rs'
@@ -21,9 +21,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   bridge:
     uses: ./.github/workflows/bridge.yml
+    with:
+      include-flutter-344: false
 
   tests:
     name: Flutter tests on Linux

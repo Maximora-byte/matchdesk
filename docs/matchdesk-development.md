@@ -32,6 +32,9 @@ python3 -B scripts/check-matchdesk.py
 | Windows 主机安装与卸载 | [Windows 主机打包](../.github/workflows/windows-host-bundle.yml) 和 [主机验收](windows-host-setup.md) |
 | Unix 无人值守 | [Unix 主机检查](../.github/workflows/matchdesk-unattended-unix.yml) 和 [目标主机验收](matchdesk-unattended.md) |
 | 隐私显示、唤醒中继与 Sunshine | [隐私与中继检查](../.github/workflows/matchdesk-parity-checks.yml)、[进阶主机检查](../.github/workflows/matchdesk-advanced-checks.yml) 和 [Sunshine 编译检查](../.github/workflows/matchdesk-sunshine-strict-build.yml) |
+| Linux 开发镜像 | [镜像构建与工具检查](../.github/workflows/verify-linux-build-image.yml) |
+
+同一 PR 有新提交时，正在运行的旧版 Rust 或 Flutter 检查会取消。只改文档或其他工作流时，通用 Rust CI 跳过该次改动。Flutter PR 测试和 iOS/iPadOS IPA 构建只生成各自使用的桥接产物，多端客户端预览仍生成两套。
 
 客户端预览、主机打包和专项检查在开发主线推送命中各自的路径筛选时运行。涉及打包、跨平台或真机行为的 PR 应附上对应的验证记录。[平台支持矩阵](matchdesk-platforms.md)
 
