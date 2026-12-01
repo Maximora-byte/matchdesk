@@ -1709,22 +1709,20 @@ index 169bb13..feab016 100644
      _streamConfig.optimizeGameSettings = streamSettings.optimizeGames;
      _streamConfig.playAudioOnPC = streamSettings.playAudioOnPC;
      _streamConfig.useFramePacing = streamSettings.useFramePacing;
-@@ -684,18 +850,19 @@ static NSMutableSet* hostList;
-     }
-     
+@@ -686,3 +852,4 @@ static NSMutableSet* hostList;
      // HEVC is supported if the user wants it (or it's required by the chosen resolution) and the SoC supports it
 -    if ((_streamConfig.width > 4096 || _streamConfig.height > 4096 || streamSettings.enableHdr) && VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)) {
 +    BOOL enableHdr = profile[@"hdr"] == nil ? streamSettings.enableHdr : [profile[@"hdr"] boolValue];
 +    if ((_streamConfig.width > 4096 || _streamConfig.height > 4096 || enableHdr) && VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)) {
          _streamConfig.supportedVideoFormats |= VIDEO_FORMAT_H265;
-         
+@@ -690,5 +857,5 @@ static NSMutableSet* hostList;
          // HEVC Main10 is supported if the user wants it and the display supports it
 -        if (streamSettings.enableHdr && (AVPlayer.availableHDRModes & AVPlayerHDRModeHDR10) != 0) {
 +        if (enableHdr && (AVPlayer.availableHDRModes & AVPlayerHDRModeHDR10) != 0) {
              _streamConfig.supportedVideoFormats |= VIDEO_FORMAT_H265_MAIN10;
          }
      }
-     
+@@ -696,6 +863,6 @@ static NSMutableSet* hostList;
  #if defined(__IPHONE_16_0) || defined(__TVOS_16_0)
      // Add the AV1 Main10 format if AV1 and HDR are both enabled and supported
 -    if ((_streamConfig.supportedVideoFormats & VIDEO_FORMAT_MASK_AV1) && streamSettings.enableHdr &&
