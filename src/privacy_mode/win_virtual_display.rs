@@ -324,15 +324,18 @@ impl PrivacyModeImpl {
     // 2. The user is usually not in a hurry to turn on the privacy mode.
     pub fn ensure_virtual_display(&mut self, is_async_mode: bool) -> ResultType<()> {
         if self.virtual_displays.is_empty() {
-            let displays =
-                virtual_display_manager::plug_in_peer_request(vec![Self::default_display_modes()])?;
+            let displays = virtual_display_manager::plug_in_peer_request_while_owned(vec![
+                Self::default_display_modes(),
+            ])?;
             if is_async_mode {
                 thread::sleep(Duration::from_secs(1));
             }
             self.set_displays();
             // No physical displays, no need to use the privacy mode.
             if self.displays.is_empty() {
-                virtual_display_manager::plug_out_monitor_indices(&displays, false, false)?;
+                virtual_display_manager::plug_out_monitor_indices_while_owned(
+                    &displays, false, false,
+                )?;
                 bail!(NO_PHYSICAL_DISPLAYS);
             }
 
@@ -393,7 +396,9 @@ impl PrivacyModeImpl {
             let added = &mut self.virtual_displays_added;
             if !recovery.restore(|| {
                 if !added.is_empty() {
-                    virtual_display_manager::plug_out_monitor_indices(added, false, false)?;
+                    virtual_display_manager::plug_out_monitor_indices_while_owned(
+                        added, false, false,
+                    )?;
                     added.clear();
                 }
                 Ok(())
@@ -460,7 +465,7 @@ impl PrivacyMode for PrivacyModeImpl {
         guard.disable_physical_displays()?;
         Self::commit_change_display(CDS_RESET)?;
         // Explicitly set the resolution(virtual display) to 1920x1080.
-        allow_err!(crate::platform::change_resolution(
+        allow_err!(crate::platform::change_resolution_while_owned(
             &primary_display_name,
             1920,
             1080

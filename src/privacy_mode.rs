@@ -29,9 +29,11 @@ pub mod macos;
 #[cfg(windows)]
 mod windows_display_owner;
 #[cfg(windows)]
-pub(crate) use windows_display_owner::publish_live_display_host;
+pub(crate) use windows_display_owner::{acquire_display_write, publish_live_display_host, resolution_restore_matches};
 #[cfg(windows)]
 mod windows_display_recovery;
+#[cfg(windows)]
+pub(crate) use windows_display_recovery::{display_identity, DisplayIdentity};
 #[cfg(windows)]
 mod win_virtual_display;
 #[cfg(windows)]

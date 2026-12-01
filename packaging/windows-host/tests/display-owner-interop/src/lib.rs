@@ -2,7 +2,7 @@
 
 extern crate self as hbb_common;
 
-pub use anyhow::bail;
+pub use ::anyhow::{self, bail};
 pub type ResultType<T> = anyhow::Result<T>;
 
 mod platform {

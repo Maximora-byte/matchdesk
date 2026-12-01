@@ -20,7 +20,12 @@ const DUMMY_DISPLAY_SIDE_MAX_SIZE: usize = 1024;
 struct ChangedResolution {
     original: (i32, i32),
     changed: (i32, i32),
+    #[cfg(windows)]
+    identity: Option<crate::privacy_mode::DisplayIdentity>,
 }
+
+#[cfg(windows)]
+static WINDOWS_RESTORE_RUNNING: AtomicBool = AtomicBool::new(false);
 
 lazy_static::lazy_static! {
     static ref IS_CAPTURER_MAGNIFIER_SUPPORTED: bool = is_capturer_mag_supported();
@@ -572,6 +577,7 @@ pub(super) fn check_display_changed(
     }
 }
 
+#[cfg(not(windows))]
 #[inline]
 pub fn set_last_changed_resolution(display_name: &str, original: (i32, i32), changed: (i32, i32)) {
     let mut lock = CHANGED_RESOLUTIONS.write().unwrap();
@@ -587,7 +593,7 @@ pub fn set_last_changed_resolution(display_name: &str, original: (i32, i32), cha
 }
 
 #[inline]
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[cfg(not(any(windows, target_os = "android", target_os = "ios")))]
 pub fn restore_resolutions() {
     for (name, res) in CHANGED_RESOLUTIONS.read().unwrap().iter() {
         let (w, h) = res.original;
@@ -604,6 +610,130 @@ pub fn restore_resolutions() {
     }
     // Can be cleared because restore resolutions is called when there is no client connected.
     CHANGED_RESOLUTIONS.write().unwrap().clear();
+}
+
+#[cfg(windows)]
+pub(super) fn change_windows_resolution(name: &str, width: i32, height: i32) -> ResultType<()> {
+    if width <= 0 || height <= 0 {
+        bail!("Invalid display resolution");
+    }
+    let lease = crate::privacy_mode::acquire_display_write()?;
+    if let Some(changed) =
+        virtual_display_manager::rustdesk_idd::change_resolution_if_is_virtual_display(
+            name,
+            width as _,
+            height as _,
+        )
+    {
+        if !changed {
+            bail!("The virtual display rejected the resolution change");
+        }
+        return Ok(());
+    }
+    let resolution = crate::platform::current_resolution(name)?;
+    let original = (resolution.width, resolution.height);
+    let changed = (width, height);
+    if original == changed {
+        return Ok(());
+    }
+    let record = !virtual_display_manager::amyuni_idd::is_my_display(name);
+    let identity = if record && lease.is_some() {
+        Some(crate::privacy_mode::display_identity(name)?)
+    } else {
+        None
+    };
+    crate::platform::change_resolution_while_owned(name, width as _, height as _)?;
+    if record {
+        let mut pending = CHANGED_RESOLUTIONS.write().unwrap();
+        if let Some(previous) = pending.get_mut(name) {
+            if previous.identity == identity
+                && (lease.is_none() || previous.changed == original)
+            {
+                previous.changed = changed;
+                return Ok(());
+            }
+        }
+        pending.insert(
+            name.to_owned(),
+            ChangedResolution {
+                original,
+                changed,
+                identity,
+            },
+        );
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn no_remote_viewers(connections: &[AuthedConn]) -> bool {
+    !connections
+        .iter()
+        .any(|conn| conn.conn_type == AuthConnType::Remote)
+}
+
+#[cfg(windows)]
+fn try_restore_windows_resolutions() -> bool {
+    if CHANGED_RESOLUTIONS.read().unwrap().is_empty()
+        || !no_remote_viewers(&AUTHED_CONNS.lock().unwrap())
+    {
+        return true;
+    }
+    let Ok(lease) = crate::privacy_mode::acquire_display_write() else {
+        return false;
+    };
+    let viewers = AUTHED_CONNS.lock().unwrap();
+    if !no_remote_viewers(&viewers) {
+        return true;
+    }
+    let mut pending = CHANGED_RESOLUTIONS.write().unwrap();
+    pending.retain(|name, change| {
+        if lease.is_some() || change.identity.is_some() {
+            let Ok(current) = crate::platform::current_resolution(name) else {
+                return false;
+            };
+            let identity = crate::privacy_mode::display_identity(name).ok();
+            if !crate::privacy_mode::resolution_restore_matches(
+                change.identity.as_ref(),
+                identity.as_ref(),
+                change.changed,
+                (current.width, current.height),
+            ) {
+                // A reconnect or topology change may assign the same display
+                // name to another monitor, or someone may have resized it.
+                return false;
+            }
+        }
+        let (width, height) = change.original;
+        if let Err(error) =
+            crate::platform::change_resolution_while_owned(name, width as _, height as _)
+        {
+            log::warn!("Failed to restore resolution of display '{name}': {error}");
+        }
+        false
+    });
+    pending.is_empty()
+}
+
+#[cfg(windows)]
+pub fn restore_resolutions() {
+    if try_restore_windows_resolutions() || WINDOWS_RESTORE_RUNNING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    log::info!("Deferring Windows resolution restore until display ownership is available");
+    std::thread::spawn(|| {
+        while !try_restore_windows_resolutions() {
+            std::thread::sleep(Duration::from_secs(2));
+        }
+        WINDOWS_RESTORE_RUNNING.store(false, Ordering::Release);
+        // The last viewer may have disconnected while we were returning from
+        // the no-viewers check. Do not lose that restore request.
+        let can_retry = no_remote_viewers(&AUTHED_CONNS.lock().unwrap())
+            && !CHANGED_RESOLUTIONS.read().unwrap().is_empty();
+        if can_retry {
+            restore_resolutions();
+        }
+    });
 }
 
 #[inline]

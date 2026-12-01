@@ -43,7 +43,7 @@ extern "system" {
     fn DisplayConfigGetDeviceInfo(header: *mut DISPLAYCONFIG_DEVICE_INFO_HEADER) -> i32;
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 struct Endpoint {
     low: u32,
     high: i32,
@@ -77,6 +77,34 @@ struct Monitor {
 struct Output {
     source: Endpoint,
     target: Monitor,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct DisplayIdentity(Vec<Output>);
+
+pub(crate) fn display_identity(name: &str) -> ResultType<DisplayIdentity> {
+    let (paths, _) = query(QDC_ONLY_ACTIVE_PATHS)?;
+    let mut matching = Vec::new();
+    for path in paths {
+        let source = Endpoint::new(path.sourceInfo.adapterId, path.sourceInfo.id);
+        if source_name(source)?.eq_ignore_ascii_case(name.trim_end_matches('\0')) {
+            matching.push(Output {
+                source,
+                target: target_monitor(Endpoint::new(
+                    path.targetInfo.adapterId,
+                    path.targetInfo.id,
+                ))?,
+            });
+        }
+    }
+    if matching.is_empty() {
+        bail!("The active monitor could not be identified");
+    }
+    matching.sort_by(|left, right| {
+        (&left.target.device_path, left.target.endpoint)
+            .cmp(&(&right.target.device_path, right.target.endpoint))
+    });
+    Ok(DisplayIdentity(matching))
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
