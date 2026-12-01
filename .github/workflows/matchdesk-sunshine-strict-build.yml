@@ -22,6 +22,7 @@ jobs:
     env:
       SUNSHINE_SOURCE_COMMIT: 63d35f702ee9e362e43263742981836ec0710384
       DISPLAY_DEVICE_SOURCE_COMMIT: 6e9722f89103320c948dc1199066c9e17a69e88a
+      SIMPLE_WEB_SERVER_SOURCE_COMMIT: 546895a93a29062bb178367b46c7afb72da9881e
       MATCHDESK_SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
@@ -78,6 +79,12 @@ jobs:
           g++ -std=c++20 -Wall -Wextra -Werror "$code/strict_display_tests.cpp" -o strict-display-tests.exe -luser32 -ladvapi32
           ./strict-display-tests.exe
           git -c core.longpaths=true submodule update --init --recursive --depth=1 --jobs=4
+          web=third-party/Simple-Web-Server
+          test "$(git -C "$web" rev-parse HEAD)" = "$SIMPLE_WEB_SERVER_SOURCE_COMMIT"
+          git -C "$web" apply --whitespace=error "$code/simple-web-server-546895a-request-socket.patch"
+          g++ -std=c++20 -Wall -Wextra -Werror -static -I"$web" "$code/request_socket_tests.cpp" \
+            -o request-socket-tests.exe -lssl -lcrypto -lws2_32 -lmswsock -lcrypt32 -luser32 -ladvapi32 -pthread
+          ./request-socket-tests.exe
           lib=third-party/libdisplaydevice
           test "$(git -C "$lib" rev-parse HEAD)" = "$DISPLAY_DEVICE_SOURCE_COMMIT"
           git -C "$lib" apply --whitespace=error "$code/libdisplaydevice-6e9722f-topology-recovery.patch"
