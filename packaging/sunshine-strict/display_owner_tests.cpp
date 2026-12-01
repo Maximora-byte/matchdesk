@@ -3,12 +3,21 @@
 
 #include <array>
 #include <cassert>
+#include <iostream>
 
 int wmain(int argc, wchar_t *argv[]) {
   using matchdesk_display_owner::lease;
   if (argc == 3) {
+    const std::wstring_view action(argv[1]);
     const auto child = lease::open(argv[2], false);
-    ExitProcess(child && child->claim() ? 0 : 1);
+    if ((action != L"--claim" && action != L"--hold") || !child || !child->claim()) {
+      ExitProcess(1);
+    }
+    if (action == L"--hold") {
+      std::cout << "HELD" << std::endl;
+      std::cin.get();
+    }
+    ExitProcess(0);
   }
 
   const auto check_acl = [](const wchar_t *sddl, bool permitted) {
