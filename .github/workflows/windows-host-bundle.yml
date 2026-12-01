@@ -4,11 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - prototype/windows-host
-      - prototype/matchdesk
-      - prototype/matchdesk-unattended
-      - prototype/matchdesk-feature-parity
-      - prototype/match-all-desk
+      - prototype/matchdesk-brand
     paths:
       - 'packaging/windows-host/**'
       - '.github/workflows/windows-host-bundle.yml'

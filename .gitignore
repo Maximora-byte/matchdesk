@@ -60,3 +60,6 @@ flutter/web/
 /third_party/libdrmtap/
 # Local git worktrees
 .worktrees/
+# MatchDesk packaging output and local editor state
+/dist/
+/.serena/

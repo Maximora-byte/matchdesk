@@ -2,7 +2,7 @@ name: MatchDesk advanced host checks
 
 on:
   push:
-    branches: [prototype/matchdesk-advanced]
+    branches: [prototype/matchdesk-brand]
     paths:
       - 'packaging/sunshine-strict/**'
       - 'packaging/unix-host/**'

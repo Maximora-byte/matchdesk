@@ -2,7 +2,7 @@ name: MatchDesk strict Sunshine build check
 
 on:
   push:
-    branches: [prototype/matchdesk-advanced]
+    branches: [prototype/matchdesk-brand]
     paths:
       - 'packaging/sunshine-strict/matchdesk_strict_display.h'
       - 'packaging/sunshine-strict/sunshine-v2026.914.233613.patch'

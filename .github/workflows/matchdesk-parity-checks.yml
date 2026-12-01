@@ -3,7 +3,7 @@ name: MatchDesk privacy and wake relay
 on:
   push:
     branches:
-      - prototype/matchdesk-feature-parity
+      - prototype/matchdesk-brand
     paths:
       - '.github/patches/matchdesk-privacy-image.patch'
       - '.github/workflows/third-party-RustDeskTempTopMostWindow.yml'

@@ -4,6 +4,8 @@ Connect to your devices for remote desktop access and game streaming. MatchDesk 
 
 [Client guide](docs/match-all-desk-client.md) · [Platform support](docs/matchdesk-platforms.md) · [Windows host setup](docs/windows-host-setup.md) · [Unattended host setup](docs/matchdesk-unattended.md)
 
+[MatchDesk development guide](docs/matchdesk-development.md)
+
 ## Upstream RustDesk reference
 
 <p align="center">
