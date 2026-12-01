@@ -58,6 +58,19 @@ $hostTools = Join-Path $env:ProgramFiles 'RustDesk Windows Host'
 
 ## 共享显示所有权试验
 
+从同一 `verify/windows-paired-display-trial` 提交的运行下载 RustDesk 和 Sunshine 两个工件。将各自的 GitHub 工件解包到单独目录，使用运行页的完整提交 SHA 核对两份清单和文件。下面的工具会读取 Sunshine ZIP 内的主程序与服务包装器，验证后再解开该 ZIP。
+
+```powershell
+$pair = & .\packaging\windows-host\Test-DisplayRecoveryTrialArtifacts.ps1 `
+  -RustDeskArtifactDirectory $rustDeskArtifactDir -SunshineArtifactDirectory $sunshineArtifactDir `
+  -ExpectedSourceCommit $verifiedGitCommit | ConvertFrom-Json
+Expand-Archive -LiteralPath $pair.sunshineArchive -DestinationPath $sunshineLabDirectory
+$rustDeskCandidate = $pair.rustDeskPath
+$trustedRustDeskSha256 = $pair.rustDeskSha256
+$sunshineCandidate = Join-Path $sunshineLabDirectory $pair.sunshineEntry
+$trustedSunshineSha256 = $pair.sunshineSha256
+```
+
 在专用的 x64 Windows 验收主机上，先准备已声明支持 `matchdesk-display-owner-v1` 的两套构建。RustDesk 候选可执行文件需要直接支持 `--service` 和 `--server`，不能依赖启动时切换到另一个可执行文件。保留可信构建的两个 SHA-256。使用管理员 Windows PowerShell 运行仓库中的初始化和暂存工具。
 
 ```powershell
