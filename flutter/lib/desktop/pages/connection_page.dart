@@ -311,20 +311,37 @@ class _ConnectionPageState extends State<ConnectionPage>
     return Column(
       children: [
         Expanded(
-            child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 720),
-                child: _buildRemoteIDTextField(context),
-              ),
-            ).marginOnly(top: 16),
-            const SizedBox(height: 16),
-            Expanded(child: PeerTabPage()),
-          ],
-        ).paddingOnly(left: 16, right: 16)),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: LayoutBuilder(builder: (context, constraints) {
+              // Leave room for the peer toolbar and a device row when the
+              // connection form grows under large text or a short window.
+              final peerSpace = min(constraints.maxHeight / 2,
+                  72.0 + MediaQuery.textScalerOf(context).scale(24));
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                        maxHeight: constraints.maxHeight - peerSpace),
+                    child: SingleChildScrollView(
+                      primary: false,
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 720),
+                          child: _buildRemoteIDTextField(context),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Expanded(child: PeerTabPage()),
+                ],
+              );
+            }),
+          ),
+        ),
         if (!isOutgoingOnly) const Divider(height: 1),
         if (!isOutgoingOnly) OnlineStatusWidget()
       ],

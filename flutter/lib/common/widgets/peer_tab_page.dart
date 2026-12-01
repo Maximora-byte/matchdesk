@@ -123,6 +123,11 @@ class _PeerTabPageState extends State<PeerTabPage>
                     Expanded(
                         child: visibleContextMenuListener(
                             _createSwitchBar(context))),
+                    Padding(
+                      padding:
+                          EdgeInsetsDirectional.only(end: compact ? 0 : 13),
+                      child: const PeerSearchBar(),
+                    ),
                     if (compact)
                       ..._portraitRightActions(
                           context, constraints.maxWidth, portrait)
@@ -574,7 +579,6 @@ class _PeerTabPageState extends State<PeerTabPage>
   List<Widget> _landscapeRightActions(BuildContext context) {
     final model = Provider.of<PeerTabModel>(context);
     return [
-      const PeerSearchBar().marginOnly(right: 13),
       _createRefresh(
           index: PeerTabIndex.ab, loading: gFFI.abModel.currentAbLoading),
       _createRefresh(
@@ -643,9 +647,8 @@ class _PeerTabPageState extends State<PeerTabPage>
       );
     }
 
-    // Always show search, refresh
+    // Refresh stays beside the shared search field.
     List<Widget> actions = [
-      const PeerSearchBar(),
       if (model.currentTab == PeerTabIndex.ab.index)
         _createRefresh(
             index: PeerTabIndex.ab, loading: gFFI.abModel.currentAbLoading),
@@ -662,7 +665,7 @@ class _PeerTabPageState extends State<PeerTabPage>
     ];
     final rightWidth = availableWidth -
         searchWidth -
-        (actions.length == 2 ? otherActionWidth : 0);
+        (actions.isNotEmpty ? otherActionWidth : 0);
     final availablePositions = rightWidth ~/ otherActionWidth;
 
     if (availablePositions < dynamicActions.length &&
@@ -692,7 +695,29 @@ class PeerSearchBar extends StatefulWidget {
 }
 
 class _PeerSearchBarState extends State<PeerSearchBar> {
-  var drawer = false;
+  late bool drawer = peerSearchText.value.isNotEmpty;
+  final focused = false.obs;
+  final focusNode = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    focusNode.addListener(_onFocusChanged);
+  }
+
+  void _onFocusChanged() {
+    focused.value = focusNode.hasFocus;
+    if (focusNode.hasFocus) {
+      peerSearchTextController.selection = TextSelection(
+          baseOffset: 0, extentOffset: peerSearchTextController.text.length);
+    }
+  }
+
+  @override
+  void dispose() {
+    focusNode.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -714,14 +739,6 @@ class _PeerSearchBarState extends State<PeerSearchBar> {
   }
 
   Widget _buildSearchBar() {
-    RxBool focused = false.obs;
-    FocusNode focusNode = FocusNode();
-    focusNode.addListener(() {
-      focused.value = focusNode.hasFocus;
-      peerSearchTextController.selection = TextSelection(
-          baseOffset: 0,
-          extentOffset: peerSearchTextController.value.text.length);
-    });
     return Obx(() => Container(
           width: stateGlobal.isPortrait.isTrue ? 120 : 140,
           decoration: BoxDecoration(
