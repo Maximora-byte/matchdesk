@@ -82,6 +82,7 @@ jobs:
             sourceCommit = $env:GITHUB_SHA
             architecture = 'x64'
             candidateFile = $candidateName
+            serviceName = 'RustDesk'
             candidateSha256 = (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash.ToLowerInvariant()
             version = $version
           }
