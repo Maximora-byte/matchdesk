@@ -18,18 +18,25 @@ use winapi::{
         accctrl::SE_FILE_OBJECT,
         aclapi::GetSecurityInfo,
         combaseapi::CoTaskMemFree,
-        fileapi::{GetDriveTypeW, GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION},
+        fileapi::{
+            GetDriveTypeW, GetFileInformationByHandle, SetFileInformationByHandle,
+            BY_HANDLE_FILE_INFORMATION, FILE_DISPOSITION_INFO,
+        },
         knownfolders::FOLDERID_ProgramData,
-        processthreadsapi::{GetCurrentProcessId, ProcessIdToSessionId},
+        minwinbase::FileDispositionInfo,
+        processthreadsapi::{
+            GetCurrentProcess, GetCurrentProcessId, GetProcessTimes, ProcessIdToSessionId,
+        },
         securitybaseapi::{GetAce, GetSecurityDescriptorControl, IsWellKnownSid},
         shlobj::SHGetKnownFolderPath,
         winbase::{
             LocalFree, MoveFileExW, WTSGetActiveConsoleSessionId, DRIVE_FIXED,
-            FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, MOVEFILE_WRITE_THROUGH,
+            FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, MOVEFILE_REPLACE_EXISTING,
+            MOVEFILE_WRITE_THROUGH,
         },
         winnt::{
             WinBuiltinAdministratorsSid, WinLocalSystemSid, ACCESS_ALLOWED_ACE,
-            ACCESS_ALLOWED_ACE_TYPE, ACE_HEADER, DACL_SECURITY_INFORMATION,
+            ACCESS_ALLOWED_ACE_TYPE, ACE_HEADER, DACL_SECURITY_INFORMATION, DELETE,
             FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_READ_ATTRIBUTES,
             FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OWNER_SECURITY_INFORMATION, PSID,
             READ_CONTROL, SE_DACL_PROTECTED,
@@ -41,6 +48,7 @@ pub(super) const SNAPSHOT: &str = "rustdesk.state";
 pub(super) const TRANSITION: &str = "rustdesk.private.state";
 const DIRECTORY: &str = "MatchDeskDisplayRecovery";
 const OWNER: &str = "console.owner";
+const SERVER_CAPABILITY: &str = "console.host";
 const SUNSHINE_SNAPSHOT: &str = "sunshine.state";
 const LOCK: &str = "console.lock";
 const RECORD: &[u8] = b"matchdesk-display-owner-v1\nrustdesk\n";
@@ -202,24 +210,28 @@ fn open_lock(directory: &Path) -> std::io::Result<File> {
 }
 
 fn write_rustdesk_owner(directory: &Path) -> ResultType<()> {
+    write_atomic(directory, OWNER, RECORD, MOVEFILE_WRITE_THROUGH)
+}
+
+fn write_atomic(directory: &Path, name: &str, bytes: &[u8], flags: u32) -> ResultType<()> {
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
     let temporary = directory.join(format!(
-        "console.owner.rustdesk-{}-{stamp}.tmp",
+        "{name}.rustdesk-{}-{stamp}.tmp",
         std::process::id()
     ));
-    let owner = directory.join(OWNER);
+    let destination = directory.join(name);
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&temporary)?;
-    file.write_all(RECORD)?;
+    file.write_all(bytes)?;
     file.sync_all()?;
     drop(file);
     if unsafe {
         MoveFileExW(
             wide(&temporary).as_ptr(),
-            wide(&owner).as_ptr(),
-            MOVEFILE_WRITE_THROUGH,
+            wide(&destination).as_ptr(),
+            flags,
         )
     } == FALSE
     {
@@ -230,6 +242,120 @@ fn write_rustdesk_owner(directory: &Path) -> ResultType<()> {
     Ok(())
 }
 
+fn verified_console_scope() -> ResultType<Option<PathBuf>> {
+    let directory = program_data()?.join(DIRECTORY);
+    let scope = match OpenOptions::new()
+        .access_mode(READ_CONTROL | FILE_READ_ATTRIBUTES)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(&directory)
+    {
+        Ok(file) => file,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    if !system_on_console() {
+        bail!(
+            "Managed privacy display requires LocalSystem in the active physical console session"
+        );
+    }
+    let info = file_info(&scope)?;
+    if info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY == 0
+        || info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    {
+        bail!("The managed display recovery scope is not a regular directory");
+    }
+    trusted_acl(&scope, true)?;
+    Ok(Some(directory))
+}
+
+fn host_record(pid: u32, creation: u64) -> Vec<u8> {
+    format!("matchdesk-display-owner-v1-host\n{pid}\n{creation}\n").into_bytes()
+}
+
+fn current_process_record() -> ResultType<Vec<u8>> {
+    let mut creation = unsafe { std::mem::zeroed() };
+    let mut exit = unsafe { std::mem::zeroed() };
+    let mut kernel = unsafe { std::mem::zeroed() };
+    let mut user = unsafe { std::mem::zeroed() };
+    if unsafe {
+        GetProcessTimes(
+            GetCurrentProcess(),
+            &mut creation,
+            &mut exit,
+            &mut kernel,
+            &mut user,
+        )
+    } == FALSE
+    {
+        return Err(Error::last_os_error().into());
+    }
+    let ticks = (u64::from(creation.dwHighDateTime) << 32) | u64::from(creation.dwLowDateTime);
+    Ok(host_record(std::process::id(), ticks))
+}
+
+pub(crate) struct LiveDisplayHost {
+    path: PathBuf,
+    record: Vec<u8>,
+}
+
+pub(crate) fn publish_live_display_host() -> ResultType<Option<LiveDisplayHost>> {
+    let Some(directory) = verified_console_scope()? else {
+        return Ok(None);
+    };
+    let path = directory.join(SERVER_CAPABILITY);
+    open_state(&path)?;
+    let record = current_process_record()?;
+    write_atomic(
+        &directory,
+        SERVER_CAPABILITY,
+        &record,
+        MOVEFILE_WRITE_THROUGH | MOVEFILE_REPLACE_EXISTING,
+    )?;
+    Ok(Some(LiveDisplayHost { path, record }))
+}
+
+fn open_capability_for_cleanup(path: &Path) -> std::io::Result<File> {
+    OpenOptions::new()
+        .access_mode(READ_CONTROL | FILE_READ_ATTRIBUTES | DELETE | winapi::um::winnt::GENERIC_READ)
+        .share_mode(FILE_SHARE_READ)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+}
+
+fn remove_matching_capability(file: &File, expected: &[u8]) -> ResultType<()> {
+    let mut actual = Vec::new();
+    file.take(expected.len() as u64 + 1)
+        .read_to_end(&mut actual)?;
+    if actual == expected {
+        // Mark the verified open object for removal. Removing by path here
+        // could race a new server publishing its own capability.
+        let mut disposition = FILE_DISPOSITION_INFO { DeleteFile: 1 };
+        if unsafe {
+            SetFileInformationByHandle(
+                file.as_raw_handle().cast(),
+                FileDispositionInfo,
+                std::ptr::addr_of_mut!(disposition).cast(),
+                std::mem::size_of::<FILE_DISPOSITION_INFO>() as u32,
+            )
+        } == FALSE
+        {
+            return Err(Error::last_os_error().into());
+        }
+    }
+    Ok(())
+}
+
+impl Drop for LiveDisplayHost {
+    fn drop(&mut self) {
+        if let Ok(file) = open_capability_for_cleanup(&self.path) {
+            if check_state_file(&file).is_ok() {
+                let _ = remove_matching_capability(&file, &self.record);
+            }
+        }
+    }
+}
+
 pub(super) struct DisplayLease {
     directory: PathBuf,
     _lock: File,
@@ -238,27 +364,9 @@ pub(super) struct DisplayLease {
 
 impl DisplayLease {
     pub(super) fn open_if_provisioned() -> ResultType<Option<Self>> {
-        let directory = program_data()?.join(DIRECTORY);
-        let scope = match OpenOptions::new()
-            .access_mode(READ_CONTROL | FILE_READ_ATTRIBUTES)
-            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
-            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
-            .open(&directory)
-        {
-            Ok(file) => file,
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error.into()),
+        let Some(directory) = verified_console_scope()? else {
+            return Ok(None);
         };
-        if !system_on_console() {
-            bail!("Managed privacy display requires LocalSystem in the active physical console session");
-        }
-        let info = file_info(&scope)?;
-        if info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY == 0
-            || info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
-        {
-            bail!("The managed display recovery scope is not a regular directory");
-        }
-        trusted_acl(&scope, true)?;
         let lock = open_lock(&directory)?;
         check_state_file(&lock)?;
         let owner = open_state(&directory.join(OWNER))?;
@@ -331,6 +439,42 @@ mod tests {
         fs, process,
         time::{SystemTime, UNIX_EPOCH},
     };
+
+    #[test]
+    fn capability_record_matches_the_live_host_contract() {
+        assert_eq!(
+            super::host_record(42, 133_840_123_456_789_000),
+            b"matchdesk-display-owner-v1-host\n42\n133840123456789000\n"
+        );
+    }
+
+    #[test]
+    fn stale_host_cleanup_preserves_a_replacement_record() {
+        use super::{host_record, open_capability_for_cleanup, remove_matching_capability};
+
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let directory = std::env::temp_dir().join(format!(
+            "matchdesk-live-host-test-{}-{stamp}",
+            process::id()
+        ));
+        fs::create_dir(&directory).unwrap();
+        let path = directory.join("console.host");
+        let older = host_record(42, 133_840_123_456_789_000);
+        let current = host_record(42, 133_840_123_456_789_100);
+        fs::write(&path, &current).unwrap();
+        let file = open_capability_for_cleanup(&path).unwrap();
+        remove_matching_capability(&file, &older).unwrap();
+        drop(file);
+        assert_eq!(fs::read(&path).unwrap(), current);
+        let file = open_capability_for_cleanup(&path).unwrap();
+        remove_matching_capability(&file, &current).unwrap();
+        drop(file);
+        assert!(!path.try_exists().unwrap());
+        fs::remove_dir(directory).unwrap();
+    }
 
     #[test]
     fn an_open_console_lock_excludes_another_handle() {

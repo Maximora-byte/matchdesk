@@ -29,6 +29,8 @@ pub mod macos;
 #[cfg(windows)]
 mod windows_display_owner;
 #[cfg(windows)]
+pub(crate) use windows_display_owner::publish_live_display_host;
+#[cfg(windows)]
 mod windows_display_recovery;
 #[cfg(windows)]
 mod win_virtual_display;
