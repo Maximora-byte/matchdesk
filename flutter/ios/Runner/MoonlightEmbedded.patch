@@ -584,29 +584,153 @@ index 9f50010..913ec30 100644
  
  #if !TARGET_OS_TV
  - (void) updateCursorLocation:(CGPoint)location isMouse:(BOOL)isMouse;
+diff --git a/Limelight/Input/MatchDeskPenInput.h b/Limelight/Input/MatchDeskPenInput.h
+new file mode 100644
+index 0000000..5b03537
+--- /dev/null
++++ b/Limelight/Input/MatchDeskPenInput.h
+@@ -0,0 +1,112 @@
++#pragma once
++
++#include <Limelight.h>
++#include <math.h>
++
++enum {
++    MatchDeskPenNoRelease = 0xff,
++};
++
++typedef enum {
++    MatchDeskPenIdle,
++    MatchDeskPenHover,
++    MatchDeskPenContact,
++} MatchDeskPenPhase;
++
++typedef struct {
++    MatchDeskPenPhase phase;
++    bool releasePending;
++    float x;
++    float y;
++} MatchDeskPenState;
++
++static const double MatchDeskPenPi = 3.14159265358979323846;
++
++static inline bool MatchDeskPenNormalizePoint(double x, double y, double width, double height,
++                                              float *normalizedX, float *normalizedY) {
++    if (!isfinite(x) || !isfinite(y) || !isfinite(width) || !isfinite(height) ||
++        width <= 0.0 || height <= 0.0) {
++        return false;
++    }
++    *normalizedX = (float)(fmin(width, fmax(0.0, x)) / width);
++    *normalizedY = (float)(fmin(height, fmax(0.0, y)) / height);
++    return true;
++}
++
++static inline float MatchDeskPenDistance(double distance) {
++    return isfinite(distance) ? (float)fmin(1.0, fmax(0.0, distance)) : 0.0f;
++}
++
++static inline float MatchDeskPenPressure(double force, double maximum, double altitude) {
++    if (!isfinite(force) || !isfinite(maximum) || !isfinite(altitude) ||
++        force <= 0.0 || maximum <= 0.0 || altitude <= 0.0 || altitude > MatchDeskPenPi / 2.0) {
++        return 0.0f;
++    }
++    const double sine = sin(altitude);
++    if (sine <= 0.0) {
++        return 0.0f;
++    }
++    return (float)fmin(1.0, fmin(force, maximum) / maximum / sine);
++}
++
++static inline uint16_t MatchDeskPenRotation(double azimuth) {
++    if (!isfinite(azimuth)) {
++        return LI_ROT_UNKNOWN;
++    }
++    // Convert UIKit's azimuth reference to the GameStream heading.
++    double degrees = fmod(azimuth, 2.0 * MatchDeskPenPi) * 180.0 / MatchDeskPenPi - 90.0;
++    degrees = fmod(degrees, 360.0);
++    return (uint16_t)(degrees < 0.0 ? degrees + 360.0 : degrees) % 360;
++}
++
++static inline uint8_t MatchDeskPenTilt(double altitude) {
++    if (!isfinite(altitude) || altitude < 0.0 || altitude > MatchDeskPenPi / 2.0) {
++        return LI_TILT_UNKNOWN;
++    }
++    return 90 - (uint8_t)(altitude * 180.0 / MatchDeskPenPi);
++}
++
++static inline bool MatchDeskPenMaySend(MatchDeskPenState state, uint8_t event) {
++    if (state.releasePending) {
++        return false;
++    }
++    switch (event) {
++        case LI_TOUCH_EVENT_HOVER:
++        case LI_TOUCH_EVENT_DOWN:
++            return state.phase != MatchDeskPenContact;
++        case LI_TOUCH_EVENT_HOVER_LEAVE:
++            return state.phase == MatchDeskPenHover;
++        case LI_TOUCH_EVENT_MOVE:
++        case LI_TOUCH_EVENT_UP:
++        case LI_TOUCH_EVENT_CANCEL:
++            return state.phase == MatchDeskPenContact;
++        default:
++            return false;
++    }
++}
++
++static inline bool MatchDeskPenEndsInput(uint8_t event) {
++    return event == LI_TOUCH_EVENT_UP || event == LI_TOUCH_EVENT_CANCEL ||
++           event == LI_TOUCH_EVENT_CANCEL_ALL || event == LI_TOUCH_EVENT_HOVER_LEAVE;
++}
++
++static inline uint8_t MatchDeskPenRequestRelease(MatchDeskPenState *state) {
++    if (state->phase == MatchDeskPenIdle) {
++        return MatchDeskPenNoRelease;
++    }
++    state->releasePending = true;
++    return state->phase == MatchDeskPenContact ? LI_TOUCH_EVENT_CANCEL_ALL : LI_TOUCH_EVENT_HOVER_LEAVE;
++}
++
++static inline void MatchDeskPenQueued(MatchDeskPenState *state, uint8_t event, float x, float y) {
++    state->x = x;
++    state->y = y;
++    if (event == LI_TOUCH_EVENT_HOVER) {
++        state->phase = MatchDeskPenHover;
++    } else if (event == LI_TOUCH_EVENT_DOWN || event == LI_TOUCH_EVENT_MOVE) {
++        state->phase = MatchDeskPenContact;
++    } else if (MatchDeskPenEndsInput(event)) {
++        state->phase = MatchDeskPenIdle;
++        state->releasePending = false;
++    }
++}
 diff --git a/Limelight/Input/StreamView.m b/Limelight/Input/StreamView.m
-index 7dedeb3..be78871 100644
+index 7dedeb3..ad32d2f 100644
 --- a/Limelight/Input/StreamView.m
 +++ b/Limelight/Input/StreamView.m
-@@ -14,6 +14,7 @@
+@@ -14,6 +14,10 @@
  #import "RelativeTouchHandler.h"
  #import "AbsoluteTouchHandler.h"
  #import "KeyboardInputField.h"
 +#import <AVFoundation/AVSampleBufferDisplayLayer.h>
++#if !TARGET_OS_TV
++#import "MatchDeskPenInput.h"
++#endif
  
  static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
  
-@@ -25,6 +26,9 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -25,6 +29,12 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
      NSMutableSet* keysDown;
      
      float streamAspectRatio;
 +    BOOL matchDeskEmbedded;
 +    BOOL matchDeskSwapCommandControl;
 +    NSMutableSet<NSNumber *> *matchDeskPhysicalKeysDown;
++#if !TARGET_OS_TV
++    MatchDeskPenState pencilState;
++#endif
      
      // iOS 13.4 mouse support
      NSInteger lastMouseButtonMask;
-@@ -75,7 +79,13 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -75,7 +85,13 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
      }
      
      onScreenControls = [[OnScreenControls alloc] initWithView:self controllerSup:controllerSupport streamConfig:streamConfig];
@@ -621,7 +745,7 @@ index 7dedeb3..be78871 100644
      if (settings.absoluteTouchMode) {
          Log(LOG_I, @"On-screen controls disabled in absolute touch mode");
          [onScreenControls setLevel:OnScreenControlsLevelOff];
-@@ -176,6 +186,65 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -176,6 +192,68 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
      }
  }
  
@@ -631,6 +755,9 @@ index 7dedeb3..be78871 100644
 +
 +- (void)matchDeskReleaseTouches {
 +    [onScreenControls matchDeskReleaseTouches];
++#if !TARGET_OS_TV
++    [self matchDeskReleasePencil];
++#endif
 +}
 +
 +- (void)matchDeskReleaseInputs {
@@ -687,7 +814,148 @@ index 7dedeb3..be78871 100644
  - (CGSize) getVideoAreaSize {
      if (self.bounds.size.width > self.bounds.size.height * streamAspectRatio) {
          return CGSizeMake(self.bounds.size.height * streamAspectRatio, self.bounds.size.height);
-@@ -475,39 +544,28 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -221,23 +299,55 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+ 
+ #if !TARGET_OS_TV
+ 
+-- (uint16_t)getRotationFromAzimuthAngle:(float)azimuthAngle {
+-    // iOS reports azimuth of 0 when the stylus is pointing west, but Moonlight expects
+-    // rotation of 0 to mean the stylus is pointing north. Rotate the azimuth angle
+-    // clockwise by 90 degrees to convert from iOS to Moonlight rotation conventions.
+-    int32_t rotationAngle = (azimuthAngle - M_PI_2) * (180.f / M_PI);
+-    if (rotationAngle < 0) {
+-        rotationAngle += 360;
++- (void)matchDeskReleasePencil {
++    uint8_t event = MatchDeskPenRequestRelease(&pencilState);
++    if (event == MatchDeskPenNoRelease) {
++        return;
++    }
++    int result = LiSendPenEvent(event, LI_TOOL_TYPE_PEN, 0, pencilState.x, pencilState.y,
++                                0.0f, 0.0f, 0.0f, LI_ROT_UNKNOWN, LI_TILT_UNKNOWN);
++    if (result == 0 || result == LI_ERR_UNSUPPORTED) {
++        MatchDeskPenQueued(&pencilState, event, pencilState.x, pencilState.y);
+     }
+-    return (uint16_t)rotationAngle;
+ }
+ 
+-- (uint8_t)getTiltFromAltitudeAngle:(float)altitudeAngle {
+-    // iOS reports an altitude of 0 when the stylus is parallel to the touch surface,
+-    // while Moonlight expects a tilt of 0 when the stylus is perpendicular to the surface.
+-    // Subtract the tilt angle from 90 to convert from iOS to Moonlight tilt conventions.
+-    uint8_t altitudeDegs = abs((int16_t)(altitudeAngle * (180.f / M_PI)));
+-    return 90 - MIN(90, altitudeDegs);
++- (BOOL)queuePencilEvent:(uint8_t)event location:(CGPoint)location
++      pressureOrDistance:(float)pressureOrDistance rotation:(uint16_t)rotation tilt:(uint8_t)tilt {
++    if (!self.userInteractionEnabled ||
++        (matchDeskEmbedded && UIApplication.sharedApplication.applicationState != UIApplicationStateActive)) {
++        return YES;
++    }
++    if (pencilState.releasePending ||
++        (event == LI_TOUCH_EVENT_DOWN && pencilState.phase == MatchDeskPenContact)) {
++        [self matchDeskReleasePencil];
++    }
++    if (!MatchDeskPenMaySend(pencilState, event)) {
++        return YES;
++    }
++
++    CGSize size = [self getVideoAreaSize];
++    CGPoint adjusted = [self adjustCoordinatesForVideoArea:location];
++    float x, y;
++    if (!MatchDeskPenNormalizePoint(adjusted.x, adjusted.y, size.width, size.height, &x, &y)) {
++        if (!MatchDeskPenEndsInput(event)) {
++            return YES;
++        }
++        x = pencilState.x;
++        y = pencilState.y;
++    }
++
++    int result = LiSendPenEvent(event, LI_TOOL_TYPE_PEN, 0, x, y,
++                                pressureOrDistance, 0.0f, 0.0f, rotation, tilt);
++    if (result == LI_ERR_UNSUPPORTED) {
++        pencilState = (MatchDeskPenState){0};
++        return NO;
++    }
++    if (result == 0) {
++        MatchDeskPenQueued(&pencilState, event, x, y);
++    } else if (MatchDeskPenEndsInput(event)) {
++        [self matchDeskReleasePencil];
++    }
++    return YES;
+ }
+ 
+ - (BOOL)sendStylusEvent:(UITouch*)event {
+@@ -266,17 +376,20 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+             return YES;
+     }
+ 
+-    CGPoint location = [self adjustCoordinatesForVideoArea:[event locationInView:self]];
+-    CGSize videoSize = [self getVideoAreaSize];
+-    
+-    return LiSendPenEvent(type, LI_TOOL_TYPE_PEN, 0, location.x / videoSize.width, location.y / videoSize.height,
+-                          (event.force / event.maximumPossibleForce) / sin(event.altitudeAngle),
+-                          0.0f, 0.0f,
+-                          [self getRotationFromAzimuthAngle:[event azimuthAngleInView:self]],
+-                          [self getTiltFromAltitudeAngle:event.altitudeAngle]) != LI_ERR_UNSUPPORTED;
++    const double altitude = event.altitudeAngle;
++    const float pressure = MatchDeskPenEndsInput(type)
++        ? 0.0f
++        : MatchDeskPenPressure(event.force, event.maximumPossibleForce, altitude);
++    return [self queuePencilEvent:type location:[event locationInView:self]
++                pressureOrDistance:pressure
++                          rotation:MatchDeskPenRotation([event azimuthAngleInView:self])
++                              tilt:MatchDeskPenTilt(altitude)];
+ }
+ 
+ - (void)sendStylusHoverEvent:(UIHoverGestureRecognizer*)gesture API_AVAILABLE(ios(13.0)) {
++    if (!(LiGetHostFeatureFlags() & LI_FF_PEN_TOUCH_EVENTS)) {
++        return;
++    }
+     uint8_t type;
+     
+     switch (gesture.state) {
+@@ -286,6 +399,8 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+             break;
+ 
+         case UIGestureRecognizerStateEnded:
++        case UIGestureRecognizerStateCancelled:
++        case UIGestureRecognizerStateFailed:
+             type = LI_TOUCH_EVENT_HOVER_LEAVE;
+             break;
+ 
+@@ -293,13 +408,10 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+             return;
+     }
+ 
+-    CGPoint location = [self adjustCoordinatesForVideoArea:[gesture locationInView:self]];
+-    CGSize videoSize = [self getVideoAreaSize];
+-    
+     float distance = 0.0f;
+ #if defined(__IPHONE_16_1) || defined(__TVOS_16_1)
+     if (@available(iOS 16.1, *)) {
+-        distance = gesture.zOffset;
++        distance = MatchDeskPenDistance(gesture.zOffset);
+     }
+ #endif
+     
+@@ -307,13 +419,13 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+     uint8_t tiltAngle = LI_TILT_UNKNOWN;
+ #if defined(__IPHONE_16_4) || defined(__TVOS_16_4)
+     if (@available(iOS 16.4, *)) {
+-        rotationAngle = [self getRotationFromAzimuthAngle:[gesture azimuthAngleInView:self]];
+-        tiltAngle = [self getTiltFromAltitudeAngle:gesture.altitudeAngle];
++        rotationAngle = MatchDeskPenRotation([gesture azimuthAngleInView:self]);
++        tiltAngle = MatchDeskPenTilt(gesture.altitudeAngle);
+     }
+ #endif
+     
+-    LiSendPenEvent(type, LI_TOOL_TYPE_PEN, 0, location.x / videoSize.width, location.y / videoSize.height,
+-                   distance, 0.0f, 0.0f, rotationAngle, tiltAngle);
++    [self queuePencilEvent:type location:[gesture locationInView:self]
++         pressureOrDistance:distance rotation:rotationAngle tilt:tiltAngle];
+ }
+ 
+ #endif
+@@ -475,39 +587,28 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
                  normalizedButtonMask = event.buttonMask;
              }
              
@@ -741,7 +1009,7 @@ index 7dedeb3..be78871 100644
  - (void)touchesMoved:(NSSet *)touches withEvent:(UIEvent *)event {
  #if !TARGET_OS_TV
      if (@available(iOS 13.4, *)) {
-@@ -547,44 +605,46 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -547,44 +648,46 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
      }
  }
  

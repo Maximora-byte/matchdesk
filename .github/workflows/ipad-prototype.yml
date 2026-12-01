@@ -100,6 +100,14 @@ jobs:
             scripts/test-ipad-privacy-state.c -lxml2 -o "$RUNNER_TEMP/test-ipad-privacy-state"
           "$RUNNER_TEMP/test-ipad-privacy-state"
 
+      - name: Test Apple Pencil report normalization and release
+        run: |
+          vendor=flutter/ios/.moonlight/vendor
+          xcrun --sdk macosx clang -std=c11 -Wall -Wextra -Werror \
+            -I "$vendor/Limelight/Input" -I "$vendor/moonlight-common/moonlight-common-c/src" \
+            scripts/test-ipad-pen-input.c -o "$RUNNER_TEMP/test-ipad-pen-input"
+          "$RUNNER_TEMP/test-ipad-pen-input"
+
       - name: Set up vcpkg
         uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2
         with:
