@@ -1,6 +1,7 @@
 $ErrorActionPreference = 'Stop'
 $checker = Join-Path $PSScriptRoot 'Test-StrictSunshineCandidate.ps1'
 $fixture = [IO.Path]::GetTempFileName()
+$secondFixture = [IO.Path]::GetTempFileName()
 
 try {
     $bytes = New-Object byte[] 512
@@ -30,6 +31,42 @@ try {
         if ($_.Exception.Message -notlike '*SHA-256 mismatch*') { throw }
     }
 
+    $pairChecker = Join-Path $PSScriptRoot 'Test-DisplayRecoveryCandidatePair.ps1'
+    $bytes[0x1FF] = 0xA5
+    [IO.File]::WriteAllBytes($secondFixture, $bytes)
+    $secondHash = (Get-FileHash -LiteralPath $secondFixture -Algorithm SHA256).Hash
+    $pairArgs = @{
+        RustDeskPath = $fixture
+        RustDeskSha256 = $hash
+        SunshinePath = $secondFixture
+        SunshineSha256 = $secondHash
+        DeclaredOwnerProtocol = 'matchdesk-display-owner-v1'
+    }
+    $pair = & $pairChecker @pairArgs | ConvertFrom-Json
+    if ($pair.architecture -ne 'x64' -or $pair.declaredOwnerProtocol -ne 'matchdesk-display-owner-v1' -or
+        $pair.rustDeskSha256 -ne $hash -or $pair.sunshineSha256 -ne $secondHash -or
+        $pair.interoperabilityVerified -ne $false -or $pair.installationEligible -ne $false) {
+        throw 'The pair preflight must report identities only.'
+    }
+
+    $pairArgs.RustDeskSha256 = '0' * 64
+    try {
+        & $pairChecker @pairArgs
+        throw 'Mismatched RustDesk hash unexpectedly passed.'
+    } catch {
+        if ($_.Exception.Message -notlike '*RustDesk candidate SHA-256 mismatch*') { throw }
+    }
+
+    $pairArgs.RustDeskSha256 = $hash
+    $pairArgs.SunshinePath = $fixture
+    $pairArgs.SunshineSha256 = $hash
+    try {
+        & $pairChecker @pairArgs
+        throw 'A duplicate candidate unexpectedly passed.'
+    } catch {
+        if ($_.Exception.Message -notlike '*distinct RustDesk and Sunshine executables*') { throw }
+    }
+
     $bytes[0x84] = 0x4C
     $bytes[0x85] = 0x01
     [IO.File]::WriteAllBytes($fixture, $bytes)
@@ -41,7 +78,7 @@ try {
         if ($_.Exception.Message -notlike '*expected an x64 PE executable*') { throw }
     }
 } finally {
-    Remove-Item -LiteralPath $fixture
+    Remove-Item -LiteralPath $fixture, $secondFixture
 }
 
 Write-Host 'Strict Sunshine candidate fixtures passed.'
