@@ -57,6 +57,8 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   Widget build(BuildContext context) {
     super.build(context);
     final isIncomingOnly = bind.isIncomingOnly();
+    final scaler = MediaQuery.textScalerOf(context);
+    final idWidthGrowth = (scaler.scale(22) - 22).clamp(0.0, 24.0) * 5;
     if (isIncomingOnly) {
       return _buildBlock(
           child: Align(
@@ -66,15 +68,17 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     }
     return _buildBlock(child: LayoutBuilder(builder: (context, constraints) {
       final compact = constraints.maxWidth < 760;
-      final paneWidth = constraints.maxWidth >= 1080 ? 248.0 : 208.0;
+      final paneWidth =
+          (constraints.maxWidth >= 1080 ? 248.0 : 208.0) + idWidthGrowth;
       final paneTitle =
           translate(bind.isOutgoingOnly() ? 'Settings' : 'Your Desktop');
       return Scaffold(
         drawerEnableOpenDragGesture: false,
         drawer: compact
             ? Drawer(
-                width: 280,
-                child: buildLeftPane(context, width: 280, showWarning: false))
+                width: 280 + idWidthGrowth,
+                child: buildLeftPane(context,
+                    width: 280 + idWidthGrowth, showWarning: false))
             : null,
         body: Row(
           children: [
@@ -233,69 +237,39 @@ class _DesktopHomePageState extends State<DesktopHomePage>
 
   buildIDBoard(BuildContext context) {
     final model = gFFI.serverModel;
+    final colors = Theme.of(context).colorScheme;
     return Container(
-      margin: const EdgeInsets.fromLTRB(8, 8, 8, 8),
-      height: 57,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.baseline,
-        textBaseline: TextBaseline.alphabetic,
+      margin: const EdgeInsets.all(8),
+      padding: const EdgeInsetsDirectional.only(start: 8),
+      decoration: BoxDecoration(
+          border: BorderDirectional(
+              start: BorderSide(color: colors.primary, width: 2))),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 2,
-            decoration:
-                BoxDecoration(color: Theme.of(context).colorScheme.primary),
-          ).marginOnly(top: 5),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.only(left: 7),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    height: 25,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          translate("ID"),
-                          style: TextStyle(
-                              fontSize: 14,
-                              color: Theme.of(context)
-                                  .textTheme
-                                  .titleLarge
-                                  ?.color
-                                  ?.withOpacity(0.5)),
-                        ).marginOnly(top: 5),
-                        buildPopupMenu(context)
-                      ],
-                    ),
-                  ),
-                  Flexible(
-                    child: GestureDetector(
-                      onDoubleTap: () {
-                        Clipboard.setData(
-                            ClipboardData(text: model.serverId.text));
-                        showToast(translate("Copied"));
-                      },
-                      child: TextFormField(
-                        controller: model.serverId,
-                        readOnly: true,
-                        decoration: InputDecoration(
-                          border: InputBorder.none,
-                          filled: false,
-                          isCollapsed: true,
-                          contentPadding: EdgeInsets.zero,
-                        ),
-                        style: TextStyle(
-                          fontSize: 22,
-                        ),
-                      ).workaroundFreezeLinuxMint(),
-                    ),
-                  )
-                ],
+          Row(children: [
+            Expanded(
+                child: Text(translate('ID'),
+                    style: TextStyle(
+                        fontSize: 14, color: colors.onSurfaceVariant))),
+            buildPopupMenu(context),
+          ]),
+          GestureDetector(
+            onDoubleTap: () {
+              Clipboard.setData(ClipboardData(text: model.serverId.text));
+              showToast(translate('Copied'));
+            },
+            child: TextFormField(
+              controller: model.serverId,
+              readOnly: true,
+              decoration: const InputDecoration(
+                border: InputBorder.none,
+                filled: false,
+                isCollapsed: true,
+                contentPadding: EdgeInsets.zero,
               ),
-            ),
+              style: const TextStyle(fontSize: 22),
+            ).workaroundFreezeLinuxMint(),
           ),
         ],
       ),

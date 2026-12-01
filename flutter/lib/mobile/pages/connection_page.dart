@@ -281,6 +281,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
                           color: colors.onSurface,
                         ),
                         decoration: InputDecoration(
+                          filled: false,
                           labelText: translate('Remote ID'),
                           border: InputBorder.none,
                           labelStyle: theme.textTheme.bodyMedium?.copyWith(

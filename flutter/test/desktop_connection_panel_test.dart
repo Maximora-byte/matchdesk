@@ -1,36 +1,35 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/desktop/pages/connection_page.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_hbb/main.dart' show clientAppBuilder;
 
 void main() {
   testWidgets('device workspace stays accessible as the window narrows',
       (tester) async {
     var openedWorkspace = false;
 
-    Future<void> show(double width, {double scale = 1}) =>
-        tester.pumpWidget(MaterialApp(
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(
-              textScaler: TextScaler.linear(scale),
-            ),
-            child: child!,
-          ),
-          home: Scaffold(
-            body: Center(
-              child: SizedBox(
-                width: width,
-                child: DesktopConnectionPanel(
-                  title: const Text('Control remote desktop'),
-                  workspaceAction: OutlinedButton(
-                    onPressed: () => openedWorkspace = true,
-                    child: const Text('Remote computer'),
-                  ),
-                  child: const TextField(),
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    Future<void> show(double width, {double scale = 1}) async {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      await tester.pumpWidget(MaterialApp(
+        builder: clientAppBuilder((_, child) => child!),
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: width,
+              child: DesktopConnectionPanel(
+                title: const Text('Control remote desktop'),
+                workspaceAction: OutlinedButton(
+                  onPressed: () => openedWorkspace = true,
+                  child: const Text('Remote computer'),
                 ),
+                child: const TextField(),
               ),
             ),
           ),
-        ));
+        ),
+      ));
+    }
 
     final title = find.text('Control remote desktop');
     final workspaceAction =
