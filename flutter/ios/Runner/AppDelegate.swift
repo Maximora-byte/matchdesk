@@ -67,6 +67,9 @@ import CoreData
        [5000, 10000, 20000, 40000, 80000].contains(bitrate) {
       overrides["bitrate"] = NSNumber(value: bitrate)
     }
+    if let hdr = profile["hdr"] as? Bool {
+      overrides["hdr"] = NSNumber(value: hdr)
+    }
     return overrides.isEmpty ? nil : overrides
   }
 
