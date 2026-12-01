@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage an upstream Moonlight Qt player inside a Match ALL Desk Windows preview."""
+"""Stage an upstream Moonlight Qt player inside a MatchDesk Windows preview."""
 
 import argparse
 import hashlib
@@ -99,7 +99,7 @@ def pack(output_root, arch, assets_dir=None):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('arch', choices=MACHINES)
-    parser.add_argument('output_root', type=Path, help='Directory containing the Match ALL Desk preview executable')
+    parser.add_argument('output_root', type=Path, help='Directory containing the MatchDesk preview executable')
     parser.add_argument('--assets-dir', type=Path, help='Read pinned assets from a local directory')
     args = parser.parse_args()
     pack(args.output_root, args.arch, args.assets_dir)

@@ -1,5 +1,12 @@
+# MatchDesk
+
+Connect to your devices for remote desktop access and game streaming. MatchDesk uses RustDesk for remote control and Moonlight to stream from Sunshine.
+
+[Client guide](docs/match-all-desk-client.md) · [Platform support](docs/matchdesk-platforms.md) · [Windows host setup](docs/windows-host-setup.md) · [Unattended host setup](docs/matchdesk-unattended.md)
+
+## Upstream RustDesk reference
+
 <p align="center">
-  <img src="res/logo-header.svg" alt="RustDesk - Your remote desktop"><br>
   <a href="#raw-steps-to-build">Build</a> •
   <a href="#how-to-build-with-docker">Docker</a> •
   <a href="#file-structure">Structure</a> •

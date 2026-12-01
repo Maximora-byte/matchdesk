@@ -1370,7 +1370,7 @@ index 169bb13..3a704da 100644
 +    if (loopbackOnly) {
 +        hostScrollView.hidden = YES;
 +    }
-+    UIBarButtonItem *back = [[UIBarButtonItem alloc] initWithTitle:@"Back to Match ALL Desk"
++    UIBarButtonItem *back = [[UIBarButtonItem alloc] initWithTitle:@"Back to MatchDesk"
 +        style:UIBarButtonItemStylePlain target:self action:@selector(returnToRustDesk)];
 +    self.navigationItem.leftBarButtonItems = @[_settingsButton, back];
 +}
@@ -2144,7 +2144,7 @@ index a4c8f34..f61796d 100644
 +    _scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
 +
 +    UIButton *back = [UIButton buttonWithType:UIButtonTypeSystem];
-+    [back setTitle:@"Back to Match ALL Desk" forState:UIControlStateNormal];
++    [back setTitle:@"Back to MatchDesk" forState:UIControlStateNormal];
 +    [back addTarget:self action:@selector(returnToRustDesk) forControlEvents:UIControlEventTouchUpInside];
 +
 +    _matchDeskStreamMenu = [UIButton buttonWithType:UIButtonTypeSystem];

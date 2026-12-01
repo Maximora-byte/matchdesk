@@ -29,7 +29,7 @@ class SettingsPage extends StatefulWidget implements PageShape {
   final title = translate("Settings");
 
   @override
-  final icon = Icon(Icons.settings);
+  final icon = const Icon(Icons.settings_outlined);
 
   @override
   final appBarActions = bind.isDisableSettings() ? [] : [ScanButton()];
@@ -732,7 +732,21 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
     final disabledSettings = bind.isDisableSettings();
     final hideSecuritySettings =
         bind.mainGetBuildinOption(key: kOptionHideSecuritySetting) == 'Y';
+    final colors = Theme.of(context).colorScheme;
+    final settingsTheme = SettingsThemeData(
+      settingsListBackground: Theme.of(context).scaffoldBackgroundColor,
+      settingsSectionBackground: colors.surface,
+      dividerColor: colors.outlineVariant,
+      titleTextColor: colors.primary,
+      settingsTileTextColor: colors.onSurface,
+      leadingIconsColor: colors.onSurfaceVariant,
+      tileDescriptionTextColor: colors.onSurfaceVariant,
+      tileHighlightColor: colors.primaryContainer,
+    );
     final settings = SettingsList(
+      lightTheme: settingsTheme,
+      darkTheme: settingsTheme,
+      contentPadding: const EdgeInsets.fromLTRB(8, 8, 8, 24),
       sections: [
         customClientSection,
         if (!bind.isDisableAccount())
@@ -1206,7 +1220,8 @@ void showThemeSettings(OverlayDialogManager dialogManager) async {
 void showAbout(OverlayDialogManager dialogManager) {
   dialogManager.show((setState, close, context) {
     return CustomAlertDialog(
-      title: Text(translate('About RustDesk')),
+      title: Text(
+          translate('About RustDesk').replaceAll('RustDesk', appDisplayName)),
       content: Wrap(direction: Axis.vertical, spacing: 12, children: [
         Text('Version: $version'),
         InkWell(

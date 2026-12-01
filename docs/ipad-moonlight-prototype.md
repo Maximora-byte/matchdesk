@@ -1,6 +1,6 @@
-# RustDesk 与 Moonlight iPad 原型
+# MatchDesk iPhone 与 iPad 客户端
 
-连接页保存一台 Windows 电脑的两个地址。远程控制使用 RustDesk 设备 ID 及应用当前的 ID Server、Relay Server 和公钥配置。游戏串流使用同一台 Windows 的 Sunshine 局域网或私网地址。两个入口都留在 Runner 应用中。第一次串流由内嵌 Moonlight 显示配对 PIN，配对后选择 Desktop 或已发布的游戏。
+连接页保存一台 Windows 电脑的两个地址。远程控制使用 RustDesk 设备 ID 及应用当前的 ID Server、Relay Server 和公钥配置。游戏串流使用同一台 Windows 的 Sunshine 局域网或私网地址。两个入口都在 MatchDesk 应用中。第一次串流由内嵌 Moonlight 显示配对 PIN，配对后选择 Desktop 或已发布的游戏。
 
 ## 在 macOS 准备原型
 
@@ -32,7 +32,7 @@ flutter build ios --release --no-codesign
 
 Tailnet 版本保留上海 RustDesk 桌面入口和原有局域网串流。Windows 运行 Sunshine 和已登录的 Tailscale 服务。iPad 从 Windows PC 卡片选择 **Tailscale (in-app)**，输入 Windows 的 Tailnet IPv4 地址，然后用 **Sign in to Tailscale** 在浏览器认证一次。iPad 版的内嵌节点会作为一台新设备出现在 Tailnet 中。若管理员启用了设备审批，需要先批准该节点。用户回到 App 后可以刷新状态。
 
-测试时使用 Sunshine 的默认端口。Windows 只对这台 iPad 的 Tailnet 地址放行串流 TCP 47984、47989、48010 和 UDP 47998、47999、48000、48002、48010。Sunshine 的 47990 管理端口留在本机。确认 Windows 与 iPad 可以直连，再测 PIN 配对、画面、声音、输入、返回 RustDesk 和再次连接。
+测试时使用 Sunshine 的默认端口。Windows 只对这台 iPad 的 Tailnet 地址放行串流 TCP 47984、47989、48010 和 UDP 47998、47999、48000、48002、48010。Sunshine 的 47990 管理端口留在本机。确认 Windows 与 iPad 可以直连，再测 PIN 配对、画面、声音、输入、返回 MatchDesk 和再次连接。
 
 在当前的 macOS 构建流程里，使用 Go 1.27.1：
 
@@ -47,6 +47,6 @@ python3 scripts/prepare-ipad-moonlight.py --tailnet
 1. 在原型内确认使用你的上海 RustDesk ID、Relay 和公钥设置。把这台 Windows 的 RustDesk ID 填入电脑卡片。点击远程控制并确认会话画面，然后断开并回到连接页。
 2. Windows 上可用 `scripts/check-ipad-prototype-host.ps1` 检查 RustDesk 服务和 Sunshine 的 GameStream 端点。开发机的 portable Sunshine 使用单独配置运行，当前监听本地回环。真机配对前，需要为本机 Sunshine 管理页完成强凭据设置，并让 iPad 能经专用局域网或私网访问 GameStream。管理端口留在本机。
 3. 在同一电脑卡片填入该 Windows 的 Sunshine IP 或本地主机名。点游戏串流，在 Windows 的 Sunshine 管理页确认首次配对 PIN，选择 Desktop 或游戏，核实音视频和输入。
-4. 退出游戏画面，按原生页面的返回按钮回到 RustDesk 页。重新进入远控和串流各一次，确认连接地址与配对状态保留。
+4. 退出游戏画面，按原生页面的返回按钮回到 MatchDesk 连接页。重新进入远控和串流各一次，确认连接地址与配对状态保留。
 
 RustDesk 服务器承载第一条连接。Moonlight 直连 Windows GameStream 服务，测试时用同一局域网或已建立的加密私网。

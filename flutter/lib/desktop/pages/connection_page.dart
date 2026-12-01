@@ -312,17 +312,21 @@ class _ConnectionPageState extends State<ConnectionPage>
       children: [
         Expanded(
             child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                Flexible(child: _buildRemoteIDTextField(context)),
-              ],
-            ).marginOnly(top: 22),
-            SizedBox(height: 12),
-            Divider().paddingOnly(right: 12),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 640),
+                child: _buildRemoteIDTextField(context),
+              ),
+            ).marginOnly(top: 20),
+            const SizedBox(height: 16),
+            const Divider(height: 1),
+            const SizedBox(height: 8),
             Expanded(child: PeerTabPage()),
           ],
-        ).paddingOnly(left: 12.0)),
+        ).paddingOnly(left: 16, right: 16)),
         if (!isOutgoingOnly) const Divider(height: 1),
         if (!isOutgoingOnly) OnlineStatusWidget()
       ],
@@ -426,25 +430,18 @@ class _ConnectionPageState extends State<ConnectionPage>
   /// UI for the remote ID TextField.
   /// Search for a peer.
   Widget _buildRemoteIDTextField(BuildContext context) {
-    var w = Container(
-      width: 320 + 20 * 2,
-      padding: const EdgeInsets.fromLTRB(20, 24, 20, 22),
-      decoration: BoxDecoration(
-          borderRadius: const BorderRadius.all(Radius.circular(13)),
-          border: Border.all(color: Theme.of(context).colorScheme.background)),
+    return DesktopConnectionPanel(
+      title: getConnectionPageTitle(context, false),
+      workspaceAction: MatchDeskStreaming.canPairHost
+          ? OutlinedButton.icon(
+              onPressed: _showDeviceWorkspace,
+              icon: const Icon(Icons.devices_outlined, size: 18),
+              label: Text(translate('Remote Computer')),
+            )
+          : null,
       child: Ink(
         child: Column(
           children: [
-            getConnectionPageTitle(context, false).marginOnly(bottom: 15),
-            if (MatchDeskStreaming.canPairHost)
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: OutlinedButton.icon(
-                  onPressed: _showDeviceWorkspace,
-                  icon: const Icon(Icons.devices_outlined),
-                  label: Text(translate('Remote Computer')),
-                ),
-              ).marginOnly(bottom: 10),
             Row(
               children: [
                 Expanded(
@@ -610,19 +607,17 @@ class _ConnectionPageState extends State<ConnectionPage>
             Padding(
               padding: const EdgeInsets.only(top: 13.0),
               child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                SizedBox(
-                  height: 28.0,
-                  child: ElevatedButton(
-                    onPressed: () {
-                      onConnect();
-                    },
-                    child: Text(translate("Connect")),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(64, 36),
                   ),
+                  onPressed: () => onConnect(),
+                  child: Text(translate('Connect')),
                 ),
                 const SizedBox(width: 8),
                 Container(
-                  height: 28.0,
-                  width: 28.0,
+                  height: 36,
+                  width: 36,
                   decoration: BoxDecoration(
                     border: Border.all(color: Theme.of(context).dividerColor),
                     borderRadius: BorderRadius.circular(8),
@@ -632,12 +627,15 @@ class _ConnectionPageState extends State<ConnectionPage>
                       builder: (context, setState) {
                         var offset = Offset(0, 0);
                         return Obx(() => InkWell(
-                              child: _menuOpen.value
-                                  ? Transform.rotate(
-                                      angle: pi,
-                                      child: Icon(IconFont.more, size: 14),
-                                    )
-                                  : Icon(IconFont.more, size: 14),
+                              child: Tooltip(
+                                message: translate('More'),
+                                child: _menuOpen.value
+                                    ? Transform.rotate(
+                                        angle: pi,
+                                        child: Icon(IconFont.more, size: 14),
+                                      )
+                                    : Icon(IconFont.more, size: 14),
+                              ),
                               onTapDown: (e) {
                                 offset = e.globalPosition;
                               },
@@ -717,7 +715,64 @@ class _ConnectionPageState extends State<ConnectionPage>
         ),
       ),
     );
-    return Container(
-        constraints: const BoxConstraints(maxWidth: 600), child: w);
+  }
+}
+
+@visibleForTesting
+class DesktopConnectionPanel extends StatelessWidget {
+  const DesktopConnectionPanel({
+    super.key,
+    required this.title,
+    required this.child,
+    this.workspaceAction,
+  });
+
+  final Widget title;
+  final Widget child;
+  final Widget? workspaceAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final action = workspaceAction;
+    return Material(
+      color: colors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (action == null)
+              title
+            else
+              LayoutBuilder(builder: (context, constraints) {
+                if (constraints.maxWidth >= 475 &&
+                    MediaQuery.textScalerOf(context).scale(16) < 22) {
+                  return Row(children: [
+                    Expanded(child: title),
+                    const SizedBox(width: 12),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: constraints.maxWidth * 0.48,
+                      ),
+                      child: action,
+                    ),
+                  ]);
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [title, const SizedBox(height: 8), action],
+                );
+              }),
+            const SizedBox(height: 14),
+            child,
+          ],
+        ),
+      ),
+    );
   }
 }

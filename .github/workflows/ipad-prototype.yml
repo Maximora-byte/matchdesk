@@ -1,4 +1,4 @@
-name: Match ALL Desk iOS and iPadOS IPA
+name: MatchDesk iOS and iPadOS IPA
 
 on:
   workflow_dispatch:
@@ -139,13 +139,13 @@ jobs:
           test -n "$(find "$app" -name iPhone.storyboardc -type d -print -quit)"
           test "$(/usr/libexec/PlistBuddy -c 'Print UIDeviceFamily:0' "$app/Info.plist")" = 1
           test "$(/usr/libexec/PlistBuddy -c 'Print UIDeviceFamily:1' "$app/Info.plist")" = 2
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleDisplayName' "$app/Info.plist")" = 'Match ALL Desk'
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleDisplayName' "$app/Info.plist")" = 'MatchDesk'
           test -n "$(find "$app" -name Limelight.momd -type d -print -quit)"
           test "$(/usr/libexec/PlistBuddy -c 'Print RustDeskEmbeddedTailnet' "$app/Info.plist")" = true
           stage="$RUNNER_TEMP/ipad-prototype-ipa"
           mkdir -p "$stage/Payload" "$GITHUB_WORKSPACE/ipa-output"
           ditto "$app" "$stage/Payload/Runner.app"
-          ipa_path="$GITHUB_WORKSPACE/ipa-output/Match-ALL-Desk-iOS-iPadOS-unsigned.ipa"
+          ipa_path="$GITHUB_WORKSPACE/ipa-output/MatchDesk-iOS-iPadOS-unsigned.ipa"
           (cd "$stage" && /usr/bin/zip -q -r -y "$ipa_path" Payload)
           /usr/bin/unzip -tq "$ipa_path"
           (cd "$GITHUB_WORKSPACE/ipa-output" && shasum -a 256 *.ipa > SHA256SUMS)

@@ -63,6 +63,7 @@ class HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return WillPopScope(
         onWillPop: () async {
           if (_selectedIndex != 0) {
@@ -75,11 +76,16 @@ class HomePageState extends State<HomePage> {
           return false;
         },
         child: Scaffold(
-          // backgroundColor: MyTheme.grayBg,
           appBar: AppBar(
-            centerTitle: true,
+            centerTitle: bind.isCustomClient() || isChatPageCurrentTab,
             title: appTitle(),
             actions: _pages.elementAt(_selectedIndex).appBarActions,
+            backgroundColor: colors.surface,
+            surfaceTintColor: Colors.transparent,
+            bottom: PreferredSize(
+              preferredSize: const Size.fromHeight(1),
+              child: Divider(height: 1, color: colors.outlineVariant),
+            ),
           ),
           bottomNavigationBar: _pages.length < 2
               ? null
@@ -91,8 +97,13 @@ class HomePageState extends State<HomePage> {
                       .toList(),
                   currentIndex: _selectedIndex,
                   type: BottomNavigationBarType.fixed,
-                  selectedItemColor: MyTheme.accent,
-                  unselectedItemColor: MyTheme.darkGray,
+                  backgroundColor: colors.surface,
+                  selectedItemColor: colors.primary,
+                  unselectedItemColor: colors.onSurfaceVariant,
+                  selectedFontSize: 12,
+                  unselectedFontSize: 12,
+                  selectedLabelStyle:
+                      const TextStyle(fontWeight: FontWeight.w700),
                   onTap: (index) => setState(() {
                     // close chat overlay when go chat page
                     if (_selectedIndex != index) {
@@ -169,12 +180,11 @@ class WebHomePage extends StatelessWidget {
     stateGlobal.isInMainPage = true;
     handleUnilink(context);
     return Scaffold(
-      // backgroundColor: MyTheme.grayBg,
       appBar: AppBar(
-        centerTitle: true,
+        centerTitle: bind.isCustomClient(),
         title: bind.isCustomClient()
             ? Text("${bind.mainGetAppNameSync()} (Preview)")
-            : const MatchDeskMark(label: '$matchAllDeskName (Preview)'),
+            : const MatchDeskMark(),
         actions: connectionPage.appBarActions,
       ),
       body: connectionPage,

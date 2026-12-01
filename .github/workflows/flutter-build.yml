@@ -1735,7 +1735,9 @@ jobs:
             *) exit 1 ;;
           esac
           apk="MatchDesk-Android-$MATCHDESK_ANDROID_ARCH.apk"
-          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "$apk" |
+          apkanalyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          test "$("$apkanalyzer" resources value --config default --name app_name --type string "$apk")" = MatchDesk
+          "$apkanalyzer" manifest print "$apk" |
             python3 scripts/verify-matchdesk-android-apk.py "$apk" "$abi"
 
       - name: Upload MatchDesk Android preview

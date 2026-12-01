@@ -15,7 +15,7 @@
 - Windows 安装包沿用已有的上海 RustDesk 配置和 Tailscale 身份。 [Windows 主机设置](windows-host-setup.md) · [Tailscale 无人值守](https://tailscale.com/docs/how-to/run-unattended)
 - Ubuntu 使用主机脚本启用后台服务。GDM 调整会备份原配置，设置在下次重启或重新启动显示管理器后生效。 [Ubuntu 主机设置](../packaging/unix-host/README.md) · [RustDesk Linux 文档](https://rustdesk.com/docs/en/client/linux/) · [Sunshine 无屏配置](https://app.lizardbyte.dev/2023-09-14-remote-ssh-headless-sunshine-setup/)
 - macOS 可以用同一个主机脚本检查无人值守条件，也可以给当前图形用户启用 Sunshine 随登录启动。 [macOS 设置](matchdesk-macos-unattended.md) · [Tailscale macOS 版本差异](https://tailscale.com/docs/concepts/macos-variants) · [Apple FileVault 文档](https://support.apple.com/guide/security/sec8447f5049/web)
-- iPhone、iPad 和 Android 可作为主控操作无人值守桌面主机。 [Match ALL Desk 平台支持](matchdesk-platforms.md)
+- iPhone、iPad 和 Android 可作为主控操作无人值守桌面主机。 [MatchDesk 平台支持](matchdesk-platforms.md)
 
 ## 在目标主机验收
 

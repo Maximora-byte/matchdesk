@@ -270,10 +270,14 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
     final tr = widget.translate;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final actionShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+    );
     final primaryButtonStyle = FilledButton.styleFrom(
-      backgroundColor: const Color(0xFF246BFE),
-      foregroundColor: Colors.white,
+      backgroundColor: colors.primary,
+      foregroundColor: colors.onPrimary,
       minimumSize: const Size(0, 48),
+      shape: actionShape,
     );
     final useTailnet = profile?.useTailnet == true;
     final streamHost = useTailnet ? profile?.tailnetHost : profile?.host;
@@ -293,7 +297,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
         side: BorderSide(color: colors.outlineVariant),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(18),
+        padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
@@ -320,8 +324,9 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
                     header: true,
                     child: Text(
                       tr('Remote Computer'),
-                      style: theme.textTheme.titleMedium?.copyWith(
+                      style: theme.textTheme.titleLarge?.copyWith(
                         fontWeight: FontWeight.w700,
+                        letterSpacing: -0.35,
                       ),
                     ),
                   ),
@@ -382,23 +387,36 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
               const SizedBox(height: 12),
               DecoratedBox(
                 decoration: BoxDecoration(
-                  color: colors.surfaceContainerHighest.withOpacity(.4),
+                  color: colors.surfaceContainerHighest,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _endpoint(tr('Remote ID'), formatID(profile.peerId)),
-                      const SizedBox(height: 8),
-                      if (useTailnet)
-                        _endpoint(
-                            tr('Tailscale IPv4 address'), profile.tailnetHost)
-                      else if (profile.host.isNotEmpty)
-                        _endpoint(tr('Sunshine address'), profile.host),
-                    ],
-                  ),
+                  padding: const EdgeInsets.all(14),
+                  child: LayoutBuilder(builder: (context, constraints) {
+                    final remote =
+                        _endpoint(tr('Remote ID'), formatID(profile.peerId));
+                    if (streamHost == null || streamHost.isEmpty) return remote;
+                    final streaming = _endpoint(
+                        tr(useTailnet
+                            ? 'Tailscale IPv4 address'
+                            : 'Sunshine address'),
+                        streamHost);
+                    if (constraints.maxWidth >=
+                        27 * MediaQuery.textScalerOf(context).scale(16)) {
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: remote),
+                          const SizedBox(width: 16),
+                          Expanded(child: streaming),
+                        ],
+                      );
+                    }
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [remote, const SizedBox(height: 10), streaming],
+                    );
+                  }),
                 ),
               ),
               if (widget.streamingAvailable && useEmbeddedTailnet) ...[
@@ -410,6 +428,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
                 final desktop = OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
                     minimumSize: const Size(0, 48),
+                    shape: actionShape,
                   ),
                   onPressed: _busy
                       ? null
@@ -442,7 +461,11 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
                   children: [desktop, const SizedBox(height: 8), gaming],
                 );
               }),
-              if (widget.connectFiles != null || widget.connectTerminal != null)
+              if (widget.connectFiles != null ||
+                  widget.connectTerminal != null ||
+                  (widget.streamingAvailable &&
+                      MatchDeskStreaming.supportsStreamProfileEditor)) ...[
+                const SizedBox(height: 10),
                 Wrap(
                   spacing: 8,
                   children: [
@@ -461,27 +484,24 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
                         icon: const Icon(Icons.terminal),
                         label: Text("${tr('Terminal')} (beta)"),
                       ),
-                  ],
-                ),
-              if (widget.streamingAvailable &&
-                  MatchDeskStreaming.supportsStreamProfileEditor)
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    TextButton.icon(
-                      onPressed: _busy ? null : () => _editStreaming(profile),
-                      icon: const Icon(Icons.tune_outlined),
-                      label: Text(tr('Streaming settings')),
-                    ),
-                    if (MatchDeskStreaming.canPairHost &&
-                        streamHost?.isNotEmpty == true)
+                    if (widget.streamingAvailable &&
+                        MatchDeskStreaming.supportsStreamProfileEditor) ...[
                       TextButton.icon(
-                        onPressed: _busy ? null : () => _pairGame(profile),
-                        icon: const Icon(Icons.link),
-                        label: Text(tr('Pair in Moonlight')),
+                        onPressed: _busy ? null : () => _editStreaming(profile),
+                        icon: const Icon(Icons.tune_outlined),
+                        label: Text(tr('Streaming settings')),
                       ),
+                      if (MatchDeskStreaming.canPairHost &&
+                          streamHost?.isNotEmpty == true)
+                        TextButton.icon(
+                          onPressed: _busy ? null : () => _pairGame(profile),
+                          icon: const Icon(Icons.link),
+                          label: Text(tr('Pair in Moonlight')),
+                        ),
+                    ],
                   ],
                 ),
+              ],
               if (widget.streamingAvailable &&
                   _androidHandoff &&
                   streamHost?.isNotEmpty == true)
@@ -519,8 +539,15 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: theme.textTheme.labelMedium),
-        Text(value, style: theme.textTheme.bodyMedium),
+        Text(label,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            )),
+        const SizedBox(height: 4),
+        Text(value,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              fontWeight: FontWeight.w600,
+            )),
       ],
     );
   }

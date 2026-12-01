@@ -654,7 +654,7 @@ class _DesktopTabState extends State<DesktopTab>
                             child: Text(
                               bind.isCustomClient()
                                   ? bind.mainGetAppNameSync()
-                                  : matchAllDeskName,
+                                  : matchDeskName,
                               style: const TextStyle(fontSize: 13),
                             ).marginOnly(left: 2))
                       ]).marginOnly(

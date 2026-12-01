@@ -1,5 +1,5 @@
 [Desktop Entry]
-Name=Match ALL Desk
+Name=MatchDesk
 GenericName=Remote Desktop
 Comment=Remote Desktop
 Exec=rustdesk %u

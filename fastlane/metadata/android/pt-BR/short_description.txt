@@ -1,1 +1,1 @@
-Aplicativo de acesso remoto open source, alternativa ao TeamViewer.
+Área de trabalho remota e streaming de jogos em um só app.

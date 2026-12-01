@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify a Match ALL Desk APK using the merged manifest from apkanalyzer on stdin."""
+"""Verify a MatchDesk APK using the merged manifest from apkanalyzer on stdin."""
 
 import argparse
 import sys

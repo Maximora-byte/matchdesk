@@ -29,6 +29,7 @@ import 'package:window_manager/window_manager.dart';
 import 'package:window_size/window_size.dart' as window_size;
 
 import '../consts.dart';
+import 'common/widgets/matchdesk_mark.dart';
 import 'common/widgets/overlay.dart';
 import 'mobile/pages/file_manager_page.dart';
 import 'mobile/pages/remote_page.dart';
@@ -63,6 +64,8 @@ final isWebOnLinux = isWebOnLinux_;
 final isWebOnMacOs = isWebOnMacOS_;
 var isMobile = isAndroid || isIOS;
 var version = '';
+String get appDisplayName =>
+    bind.isCustomClient() ? bind.mainGetAppNameSync() : matchDeskName;
 int androidVersion = 0;
 
 // Only used on Linux.
@@ -248,10 +251,10 @@ class ColorThemeExtension extends ThemeExtension<ColorThemeExtension> {
 class MyTheme {
   MyTheme._();
 
-  static const Color grayBg = Color(0xFFEFEFF2);
-  static const Color accent = Color(0xFF0071FF);
-  static const Color accent50 = Color(0x770071FF);
-  static const Color accent80 = Color(0xAA0071FF);
+  static const Color grayBg = Color(0xFFF4F7FC);
+  static const Color accent = matchDeskBlue;
+  static const Color accent50 = Color(0x772355D8);
+  static const Color accent80 = Color(0xAA2355D8);
   static const Color canvasColor = Color(0xFF212121);
   static const Color border = Color(0xFFCCCCCC);
   static const Color idColor = Color(0xFF00B6F0);
@@ -374,7 +377,7 @@ class MyTheme {
     useMaterial3: false,
     brightness: Brightness.light,
     hoverColor: Color.fromARGB(255, 224, 224, 224),
-    scaffoldBackgroundColor: Colors.white,
+    scaffoldBackgroundColor: grayBg,
     dialogBackgroundColor: Colors.white,
     appBarTheme: AppBarTheme(
       shadowColor: Colors.transparent,
@@ -451,8 +454,17 @@ class MyTheme {
     menuBarTheme: MenuBarThemeData(
         style:
             MenuStyle(backgroundColor: MaterialStatePropertyAll(Colors.white))),
-    colorScheme: ColorScheme.light(
-        primary: Colors.blue, secondary: accent, background: grayBg),
+    colorScheme: const ColorScheme.light(
+      primary: accent,
+      secondary: accent,
+      onSurface: Color(0xFF1B2940),
+      onSurfaceVariant: Color(0xFF52627A),
+      primaryContainer: Color(0xFFE7EEFF),
+      onPrimaryContainer: Color(0xFF1D429F),
+      outlineVariant: Color(0xFFD7E0EE),
+      surfaceContainerHighest: grayBg,
+      background: grayBg,
+    ),
     popupMenuTheme: PopupMenuThemeData(
         color: Colors.white,
         shape: RoundedRectangleBorder(
@@ -472,7 +484,7 @@ class MyTheme {
     useMaterial3: false,
     brightness: Brightness.dark,
     hoverColor: Color.fromARGB(255, 45, 46, 53),
-    scaffoldBackgroundColor: Color(0xFF18191E),
+    scaffoldBackgroundColor: Color(0xFF101726),
     dialogBackgroundColor: Color(0xFF18191E),
     appBarTheme: AppBarTheme(
       shadowColor: Colors.transparent,
@@ -559,10 +571,18 @@ class MyTheme {
     menuBarTheme: MenuBarThemeData(
         style: MenuStyle(
             backgroundColor: MaterialStatePropertyAll(Color(0xFF121212)))),
-    colorScheme: ColorScheme.dark(
-      primary: Colors.blue,
-      secondary: accent,
-      background: Color(0xFF24252B),
+    colorScheme: const ColorScheme.dark(
+      primary: Color(0xFFA9C2FF),
+      onPrimary: Color(0xFF14284F),
+      secondary: Color(0xFFA9C2FF),
+      surface: Color(0xFF192234),
+      onSurface: Color(0xFFEAF0FA),
+      onSurfaceVariant: Color(0xFFB7C6DD),
+      primaryContainer: Color(0xFF253B6D),
+      onPrimaryContainer: Color(0xFFDCE7FF),
+      outlineVariant: Color(0xFF394961),
+      surfaceContainerHighest: Color(0xFF202D43),
+      background: Color(0xFF101726),
     ),
     popupMenuTheme: PopupMenuThemeData(
         shape: RoundedRectangleBorder(
@@ -3865,11 +3885,7 @@ Widget loadIcon(double size) {
   return Image.asset('assets/icon.png',
       width: size,
       height: size,
-      errorBuilder: (ctx, error, stackTrace) => SvgPicture.asset(
-            'assets/icon.svg',
-            width: size,
-            height: size,
-          ));
+      errorBuilder: (ctx, error, stackTrace) => MatchDeskIcon(size: size));
 }
 
 var imcomingOnlyHomeSize = Size(280, 300);

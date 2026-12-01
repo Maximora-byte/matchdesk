@@ -1,4 +1,4 @@
-# Match ALL Desk 统一客户端
+# MatchDesk 统一客户端
 
 设备列表是远程桌面、文件、终端、网络唤醒和游戏串流的共同入口。每台电脑保留各自的 RustDesk ID、Sunshine 地址和画质参数。客户端继续使用本机原有的 RustDesk 服务器配置，上海服务地址、公钥和设备配对资料由原有机制管理。
 
@@ -7,7 +7,7 @@
 | 平台 | 远控与文件 | 游戏串流 |
 | --- | --- | --- |
 | iPhone、iPad | App 内 RustDesk 会话 | App 内 Moonlight。主机运行 Sunshine。可用内置 Tailnet，也可用局域网。 |
-| Android | App 内 RustDesk 会话 | 启用内置播放器的构建可在 Match ALL Desk 内配对、播放和应用设备档案。兼容构建沿用外部启动。 |
+| Android | App 内 RustDesk 会话 | 启用内置播放器的构建可在 MatchDesk 内配对、播放和应用设备档案。兼容构建沿用外部启动。 |
 | Windows | App 内 RustDesk 会话 | 统一预览从设备卡片启动随包提供的 Moonlight Qt 播放窗口，传入已保存的串流档案。 |
 | macOS、Linux | App 内 RustDesk 会话 | 从同一台设备卡片启动已安装的 Moonlight Qt，传入已保存的兼容参数。 |
 

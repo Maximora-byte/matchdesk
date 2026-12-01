@@ -30,7 +30,7 @@ void main() {
       return true;
     });
     messenger.setMockMethodCallHandler(androidChannel,
-        (_) async => fail('Embedded playback must stay in Match ALL Desk.'));
+        (_) async => fail('Embedded playback must stay in MatchDesk.'));
 
     await MatchDeskStreaming.open(
       host: '100.70.8.9',
@@ -100,7 +100,7 @@ void main() {
       () {
     expect(
       MatchDeskStreaming.windowsMoonlightExecutables(
-        r'D:\Portable Apps\Match ALL Desk\rustdesk.exe',
+        r'D:\Portable Apps\MatchDesk\rustdesk.exe',
         {
           'ProgramW6432': r'C:\Program Files',
           'ProgramFiles': r'C:\Program Files',
@@ -108,7 +108,7 @@ void main() {
         },
       ),
       [
-        r'D:\Portable Apps\Match ALL Desk\moonlight\Moonlight.exe',
+        r'D:\Portable Apps\MatchDesk\moonlight\Moonlight.exe',
         r'C:\Program Files\Moonlight Game Streaming\Moonlight.exe',
         r'C:\Program Files (x86)\Moonlight Game Streaming\Moonlight.exe',
       ],

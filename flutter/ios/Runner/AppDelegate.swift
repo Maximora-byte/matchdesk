@@ -141,7 +141,7 @@ import CoreData
         return
       }
       guard let self, let controller else {
-        result(FlutterError(code: "unavailable", message: "The Match ALL Desk window is not ready.", details: nil))
+        result(FlutterError(code: "unavailable", message: "The MatchDesk window is not ready.", details: nil))
         return
       }
       do {
@@ -174,7 +174,7 @@ import CoreData
     let sceneGeneration = tailnetSceneGeneration
     tailnet.open(peer: peer) { [weak self, weak controller] outcome in
       guard self?.tailnetSceneGeneration == sceneGeneration else {
-        result(FlutterError(code: "scene_disconnected", message: "Reopen Match ALL Desk before starting the stream.", details: nil))
+        result(FlutterError(code: "scene_disconnected", message: "Reopen MatchDesk before starting the stream.", details: nil))
         return
       }
       switch outcome {
@@ -183,7 +183,7 @@ import CoreData
       case .success(let address):
         guard let controller, UIApplication.shared.applicationState == .active else {
           tailnet.closeForwarding()
-          result(FlutterError(code: "window_unavailable", message: "Return to Match ALL Desk before opening game streaming.", details: nil))
+          result(FlutterError(code: "window_unavailable", message: "Return to MatchDesk before opening game streaming.", details: nil))
           return
         }
         let onExit = { [weak self] in

@@ -1,10 +1,24 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 
-const matchAllDeskName = 'Match ALL Desk';
+const matchDeskName = 'MatchDesk';
+const matchDeskBlue = Color(0xFF2355D8);
+
+class MatchDeskIcon extends StatelessWidget {
+  const MatchDeskIcon({super.key, required this.size});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Image.asset(
+        'assets/matchdesk-mark.png',
+        width: size,
+        height: size,
+        excludeFromSemantics: true,
+      );
+}
 
 class MatchDeskMark extends StatelessWidget {
-  const MatchDeskMark({super.key, this.label = matchAllDeskName});
+  const MatchDeskMark({super.key, this.label = matchDeskName});
 
   final String label;
 
@@ -14,14 +28,8 @@ class MatchDeskMark extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        ExcludeSemantics(
-          child: SvgPicture.asset(
-            'assets/icon.svg',
-            width: 28,
-            height: 28,
-          ),
-        ),
-        const SizedBox(width: 8),
+        const MatchDeskIcon(size: 28),
+        const SizedBox(width: 10),
         Flexible(
           child: Text(
             label,
@@ -29,6 +37,7 @@ class MatchDeskMark extends StatelessWidget {
             style: theme.textTheme.titleMedium?.copyWith(
               color: theme.colorScheme.onSurface,
               fontWeight: FontWeight.w700,
+              letterSpacing: -0.25,
             ),
           ),
         ),

@@ -154,8 +154,8 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
-    expect(find.text('Paste the copied host address in Moonlight.'),
-        findsNothing);
+    expect(
+        find.text('Paste the copied host address in Moonlight.'), findsNothing);
     await tester.tap(find.text('Streaming settings'));
     await tester.pumpAndSettle();
     expect(find.text('Copy to clipboard'), findsNothing);
@@ -244,6 +244,29 @@ void main() {
     expect(tester.getSize(desktop).width, tester.getSize(games).width);
     expect(tester.getTopLeft(games).dy,
         greaterThan(tester.getBottomLeft(desktop).dy));
+    expect(tester.takeException(), isNull);
+  }, variant: ios);
+
+  testWidgets('wide profiles align endpoints and keep both actions visible',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: WindowsPcProfileCard(
+          initialProfile: '{"peerId":"123456789","host":"gaming-pc.local"}',
+          saveProfile: (_) async {},
+          connectDesktop: (_) {},
+          translate: (name) => name,
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    final id = tester.getTopLeft(find.text('Remote ID'));
+    final sunshine = tester.getTopLeft(find.text('Sunshine address'));
+    expect(sunshine.dy, id.dy);
+    expect(sunshine.dx, greaterThan(id.dx));
+    expect(find.text('Open desktop'), findsOneWidget);
+    expect(find.text('Game streaming'), findsOneWidget);
     expect(tester.takeException(), isNull);
   }, variant: ios);
 

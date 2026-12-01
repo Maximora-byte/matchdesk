@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare the pinned Moonlight Android source for the Match ALL Desk Gradle library."""
+"""Prepare the pinned Moonlight Android source for the MatchDesk Gradle library."""
 
 import argparse
 from pathlib import Path
@@ -39,7 +39,7 @@ def prepare(directory):
     actual = git(directory, 'diff', '--full-index', '--no-ext-diff', '--no-color',
                  '--ignore-submodules=none', '--src-prefix=a/', '--dst-prefix=b/', capture=True).stdout
     if actual != PATCH.read_text(encoding='utf-8'):
-        raise SystemExit(f'{directory} contains changes beyond the pinned Match ALL Desk patch.')
+        raise SystemExit(f'{directory} contains changes beyond the pinned MatchDesk patch.')
     print(directory)
 
 
