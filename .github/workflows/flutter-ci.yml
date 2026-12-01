@@ -1,24 +1,54 @@
-name: Full Flutter CI
+name: Flutter PR tests
 
 on:
   workflow_dispatch:
   pull_request:
-    paths-ignore:
-    - "docs/**"
-    - "README.md"
+    paths:
+      - 'flutter/**'
+      - 'src/flutter.rs'
+      - 'src/flutter_ffi.rs'
+      - '.github/workflows/bridge.yml'
+      - '.github/workflows/flutter-ci.yml'
   push:
-    branches:
-      - master
-    paths-ignore:
-      - ".github/**"
-      - "docs/**"
-      - "README.md"
-      - "res/**"
-      - "appimage/**"
-      - "flatpak/**"
+    branches: [prototype/matchdesk-brand]
+    paths:
+      - 'flutter/**'
+      - 'src/flutter.rs'
+      - 'src/flutter_ffi.rs'
+      - '.github/workflows/bridge.yml'
+      - '.github/workflows/flutter-ci.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  run-ci:
-    uses: ./.github/workflows/flutter-build.yml
+  bridge:
+    uses: ./.github/workflows/bridge.yml
     with:
-      upload-artifact: false
+      include-flutter-344: false
+
+  tests:
+    name: Flutter tests on Linux
+    runs-on: ubuntu-24.04
+    needs: bridge
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: bridge-artifact
+          path: .
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: stable
+          flutter-version: '3.24.5'
+          cache: true
+      - name: Run Flutter tests
+        working-directory: flutter
+        run: flutter test --reporter expanded
