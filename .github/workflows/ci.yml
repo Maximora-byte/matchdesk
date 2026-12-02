@@ -150,11 +150,35 @@ jobs:
           # aarch64-unknown-linux-gnu) sudo apt-get -y update ; sudo apt-get -y install gcc-aarch64-linux-gnu ;;
         esac
 
-    - name: Setup vcpkg with Github Actions binary cache
-      uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
+    - name: Check out pinned vcpkg ports
+      uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
       with:
-        vcpkgDirectory: /opt/artifacts/vcpkg
-        vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
+        repository: microsoft/vcpkg
+        ref: ${{ env.VCPKG_COMMIT_ID }}
+        path: .ci-vcpkg
+        fetch-depth: 0
+        persist-credentials: false
+
+    - name: Install pinned Linux vcpkg tool
+      shell: bash
+      run: |
+        set -euo pipefail
+        root="$GITHUB_WORKSPACE/.ci-vcpkg"
+        source "$root/scripts/vcpkg-tool-metadata.txt"
+        url="https://github.com/microsoft/vcpkg-tool/releases/download/$VCPKG_TOOL_RELEASE_TAG/vcpkg-glibc"
+        for attempt in 1 2 3; do
+          # Obtain a fresh release-asset redirect on every attempt.
+          if curl --fail --location --silent --show-error --max-time 120 \
+              "$url?run=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$attempt" -o "$root/vcpkg"; then
+            break
+          fi
+          if [[ "$attempt" == 3 ]]; then exit 1; fi
+          sleep 3
+        done
+        printf '%s  %s\n' "$VCPKG_GLIBC_SHA" "$root/vcpkg" | sha512sum --check --status
+        chmod +x "$root/vcpkg"
+        "$root/vcpkg" version
+        echo "VCPKG_ROOT=$root" >> "$GITHUB_ENV"
 
     - name: Install vcpkg dependencies
       run: |
