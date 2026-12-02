@@ -304,11 +304,39 @@ jobs:
           prefix-key: ${{ matrix.job.os }}
 
       - name: Setup vcpkg with Github Actions binary cache
+        id: windows-vcpkg
+        continue-on-error: ${{ matrix.job.arch == 'x86_64' }}
         uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
         with:
           vcpkgDirectory: C:\vcpkg
           vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
           doNotCache: false
+
+      - name: Retry pinned Windows x64 vcpkg bootstrap
+        if: matrix.job.arch == 'x86_64' && steps.windows-vcpkg.outcome == 'failure'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = 'C:\vcpkg'
+          $commit = git -C $root rev-parse HEAD
+          if ($LASTEXITCODE -or $commit -ne $env:VCPKG_COMMIT_ID) { throw 'Unexpected vcpkg checkout' }
+          $metadata = git -C $root show HEAD:scripts/vcpkg-tool-metadata.txt
+          if ($LASTEXITCODE -or $metadata -notcontains 'VCPKG_TOOL_RELEASE_TAG=2026-07-27') { throw 'Unexpected vcpkg release' }
+          $url = 'https://github.com/microsoft/vcpkg-tool/releases/download/2026-07-27/vcpkg.exe'
+          $temp = Join-Path $env:RUNNER_TEMP 'matchdesk-vcpkg-x64.exe'
+          foreach ($attempt in 1..3) {
+            curl.exe --fail --location --silent --show-error --max-time 120 "${url}?run=$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT-$attempt" -o $temp
+            if ($LASTEXITCODE -eq 0) { break }
+            if ($attempt -eq 3) { throw 'Could not download pinned vcpkg.exe' }
+            Start-Sleep -Seconds 3
+          }
+          if ((Get-FileHash $temp -Algorithm SHA256).Hash -ne '13b8175e99a884c5ad34249218754b45541a1a63f216e92603aee57a285ac741') { throw 'Invalid vcpkg digest' }
+          $tool = Join-Path $root 'vcpkg.exe'
+          Copy-Item -LiteralPath $temp -Destination $tool -Force
+          & $tool version --disable-metrics
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "VCPKG_ROOT=$($root.Replace('\', '/'))" >> $env:GITHUB_ENV
+          $root >> $env:GITHUB_PATH
 
       - name: Install vcpkg dependencies
         env:
@@ -1579,11 +1607,40 @@ jobs:
           echo "ORG_GRADLE_PROJECT_matchdeskMoonlightSource=$RUNNER_TEMP/moonlight-android" >> "$GITHUB_ENV"
 
       - name: Setup vcpkg with Github Actions binary cache
+        id: android-vcpkg
+        continue-on-error: true
         uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
         with:
           vcpkgDirectory: /opt/artifacts/vcpkg
           vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
           doNotCache: false
+
+      - name: Retry pinned Linux vcpkg bootstrap
+        if: steps.android-vcpkg.outcome == 'failure'
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=/opt/artifacts/vcpkg
+          [[ "$(git -C "$root" rev-parse HEAD)" == "$VCPKG_COMMIT_ID" && ! -x "$root/vcpkg" ]]
+          source <(git -C "$root" show HEAD:scripts/vcpkg-tool-metadata.txt)
+          url="https://github.com/microsoft/vcpkg-tool/releases/download/$VCPKG_TOOL_RELEASE_TAG/vcpkg-glibc"
+          tool=$(mktemp "$root/.vcpkg-glibc.XXXXXX")
+          trap 'rm -f "$tool"' EXIT
+          for attempt in 1 2 3; do
+            # Request a fresh signed release-asset URL after a stale redirect.
+            if curl --fail --location --silent --show-error --max-time 120 \
+                "$url?run=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$attempt" -o "$tool"; then
+              break
+            fi
+            if [[ "$attempt" == 3 ]]; then exit 1; fi
+            sleep 3
+          done
+          printf '%s  %s\n' "$VCPKG_GLIBC_SHA" "$tool" | sha512sum --check --status
+          chmod +x "$tool"
+          mv "$tool" "$root/vcpkg"
+          "$root/vcpkg" version
+          echo "VCPKG_ROOT=$root" >> "$GITHUB_ENV"
+          echo "$root" >> "$GITHUB_PATH"
 
       - name: Install vcpkg dependencies
         run: |

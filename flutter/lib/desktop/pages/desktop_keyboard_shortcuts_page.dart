@@ -37,19 +37,26 @@ class _DesktopKeyboardShortcutsPageState
 
   @override
   Widget build(BuildContext context) {
-    final foregroundColor =
-        AppBarTheme.of(context).titleTextStyle?.color ?? Colors.white;
+    final colors = Theme.of(context).colorScheme;
+    final compact = MediaQuery.sizeOf(context).width < 560;
+    void reset() => _bodyKey.currentState?.resetToDefaultsWithConfirm();
     return Scaffold(
       appBar: AppBar(
+        backgroundColor: colors.surfaceContainerLow,
+        foregroundColor: colors.onSurface,
         title: Text(translate('Keyboard shortcuts')),
         actions: [
-          TextButton.icon(
-            style: TextButton.styleFrom(foregroundColor: foregroundColor),
-            onPressed: () =>
-                _bodyKey.currentState?.resetToDefaultsWithConfirm(),
-            icon: const Icon(Icons.restore),
-            label: Text(translate('Reset to defaults')),
-          ).marginOnly(right: 12),
+          if (compact)
+            IconButton(
+                onPressed: reset,
+                tooltip: translate('Reset to defaults'),
+                icon: const Icon(Icons.restore))
+          else
+            TextButton.icon(
+              onPressed: reset,
+              icon: const Icon(Icons.restore),
+              label: Text(translate('Reset to defaults')),
+            ).marginOnly(right: 12),
         ],
       ),
       body: KeyboardShortcutsPageBody(

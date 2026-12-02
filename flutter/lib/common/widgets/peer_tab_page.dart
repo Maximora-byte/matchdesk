@@ -110,26 +110,35 @@ class _PeerTabPageState extends State<PeerTabPage>
       textBaseline: TextBaseline.ideographic,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Obx(() => SizedBox(
-              height: 32,
-              child: Container(
-                padding: stateGlobal.isPortrait.isTrue
-                    ? EdgeInsets.symmetric(horizontal: 2)
-                    : null,
+        LayoutBuilder(builder: (context, constraints) {
+          return Obx(() {
+            final portrait = stateGlobal.isPortrait.isTrue;
+            final compact = portrait || constraints.maxWidth < 560;
+            return SizedBox(
+              height: isMobile ? 44 : 36,
+              child: Padding(
+                padding: EdgeInsetsDirectional.only(end: compact ? 4 : 12),
                 child: selectionWrap(Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     Expanded(
                         child: visibleContextMenuListener(
                             _createSwitchBar(context))),
-                    if (stateGlobal.isPortrait.isTrue)
-                      ..._portraitRightActions(context)
+                    Padding(
+                      padding:
+                          EdgeInsetsDirectional.only(end: compact ? 0 : 13),
+                      child: const PeerSearchBar(),
+                    ),
+                    if (compact)
+                      ..._portraitRightActions(
+                          context, constraints.maxWidth, portrait)
                     else
-                      ..._landscapeRightActions(context)
+                      ..._landscapeRightActions(context),
                   ],
                 )),
               ),
-            ).paddingOnly(right: stateGlobal.isPortrait.isTrue ? 0 : 12)),
+            );
+          });
+        }),
         _createPeersView(),
       ],
     );
@@ -142,47 +151,42 @@ class _PeerTabPageState extends State<PeerTabPage>
         buildDefaultDragHandles: false,
         onReorder: model.reorder,
         scrollDirection: Axis.horizontal,
-        physics: NeverScrollableScrollPhysics(),
+        physics: const ClampingScrollPhysics(),
         children: model.visibleEnabledOrderedIndexs.map((t) {
           final selected = model.currentTab == t;
-          final color = selected
-              ? MyTheme.tabbar(context).selectedTextColor
-              : MyTheme.tabbar(context).unSelectedTextColor
-            ?..withOpacity(0.5);
-          final hover = false.obs;
-          final deco = BoxDecoration(
-              color: Theme.of(context).colorScheme.background,
-              borderRadius: BorderRadius.circular(6));
-          final decoBorder = BoxDecoration(
-              border: Border(
-            bottom: BorderSide(width: 2, color: color!),
-          ));
+          final colors = Theme.of(context).colorScheme;
+          final color =
+              selected ? colors.onPrimaryContainer : colors.onSurfaceVariant;
           counter += 1;
           return ReorderableDragStartListener(
-              key: ValueKey(t),
-              index: counter,
-              child: Obx(() => Tooltip(
-                    preferBelow: false,
-                    message: model.tabTooltip(t),
-                    onTriggered: isMobile ? mobileShowTabVisibilityMenu : null,
-                    child: InkWell(
-                      child: Container(
-                        decoration: (hover.value
-                            ? (selected ? decoBorder : deco)
-                            : (selected ? decoBorder : null)),
-                        child: Icon(model.tabIcon(t), color: color)
-                            .paddingSymmetric(horizontal: 4),
-                      ).paddingSymmetric(horizontal: 4),
-                      onTap: isOptionFixed(kOptionPeerTabIndex)
-                          ? null
-                          : () async {
-                              await handleTabSelection(t);
-                              await bind.setLocalFlutterOption(
-                                  k: kOptionPeerTabIndex, v: t.toString());
-                            },
-                      onHover: (value) => hover.value = value,
-                    ),
-                  )));
+            key: ValueKey(t),
+            index: counter,
+            child: Tooltip(
+              preferBelow: false,
+              message: model.tabTooltip(t),
+              onTriggered: isMobile ? mobileShowTabVisibilityMenu : null,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Material(
+                  color:
+                      selected ? colors.primaryContainer : Colors.transparent,
+                  borderRadius: BorderRadius.circular(10),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: isOptionFixed(kOptionPeerTabIndex)
+                        ? null
+                        : () async {
+                            await handleTabSelection(t);
+                            await bind.setLocalFlutterOption(
+                                k: kOptionPeerTabIndex, v: t.toString());
+                          },
+                    child: Icon(model.tabIcon(t), color: color)
+                        .paddingSymmetric(horizontal: 4),
+                  ),
+                ),
+              ),
+            ),
+          );
         }).toList());
   }
 
@@ -575,7 +579,6 @@ class _PeerTabPageState extends State<PeerTabPage>
   List<Widget> _landscapeRightActions(BuildContext context) {
     final model = Provider.of<PeerTabModel>(context);
     return [
-      const PeerSearchBar().marginOnly(right: 13),
       _createRefresh(
           index: PeerTabIndex.ab, loading: gFFI.abModel.currentAbLoading),
       _createRefresh(
@@ -600,14 +603,14 @@ class _PeerTabPageState extends State<PeerTabPage>
     ];
   }
 
-  List<Widget> _portraitRightActions(BuildContext context) {
+  List<Widget> _portraitRightActions(
+      BuildContext context, double width, bool portrait) {
     final model = Provider.of<PeerTabModel>(context);
-    final screenWidth = MediaQuery.of(context).size.width;
     final leftIconSize = Theme.of(context).iconTheme.size ?? 24;
     final leftActionsSize =
         (leftIconSize + (4 + 4) * 2) * model.visibleEnabledOrderedIndexs.length;
-    final availableWidth = screenWidth - 10 * 2 - leftActionsSize - 2 * 2;
-    final searchWidth = 120;
+    final availableWidth = width - leftActionsSize - 4;
+    final searchWidth = portrait ? 120 : 140;
     final otherActionWidth = 18 + 10;
 
     dropDown(List<Widget> menus) {
@@ -644,9 +647,8 @@ class _PeerTabPageState extends State<PeerTabPage>
       );
     }
 
-    // Always show search, refresh
+    // Refresh stays beside the shared search field.
     List<Widget> actions = [
-      const PeerSearchBar(),
       if (model.currentTab == PeerTabIndex.ab.index)
         _createRefresh(
             index: PeerTabIndex.ab, loading: gFFI.abModel.currentAbLoading),
@@ -655,6 +657,7 @@ class _PeerTabPageState extends State<PeerTabPage>
             index: PeerTabIndex.group, loading: gFFI.groupModel.groupLoading),
     ];
     final List<Widget> dynamicActions = [
+      if (!portrait) _createPeerViewTypeSwitch(context),
       if (model.currentTabCachedPeers.isNotEmpty) _createMultiSelection(),
       if (model.currentTab != PeerTabIndex.recent.index) PeerSortDropdown(),
       if (_showWebConsole(model)) _openWebConsole(),
@@ -662,7 +665,7 @@ class _PeerTabPageState extends State<PeerTabPage>
     ];
     final rightWidth = availableWidth -
         searchWidth -
-        (actions.length == 2 ? otherActionWidth : 0);
+        (actions.isNotEmpty ? otherActionWidth : 0);
     final availablePositions = rightWidth ~/ otherActionWidth;
 
     if (availablePositions < dynamicActions.length &&
@@ -692,7 +695,29 @@ class PeerSearchBar extends StatefulWidget {
 }
 
 class _PeerSearchBarState extends State<PeerSearchBar> {
-  var drawer = false;
+  late bool drawer = peerSearchText.value.isNotEmpty;
+  final focused = false.obs;
+  final focusNode = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    focusNode.addListener(_onFocusChanged);
+  }
+
+  void _onFocusChanged() {
+    focused.value = focusNode.hasFocus;
+    if (focusNode.hasFocus) {
+      peerSearchTextController.selection = TextSelection(
+          baseOffset: 0, extentOffset: peerSearchTextController.text.length);
+    }
+  }
+
+  @override
+  void dispose() {
+    focusNode.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -714,14 +739,6 @@ class _PeerSearchBarState extends State<PeerSearchBar> {
   }
 
   Widget _buildSearchBar() {
-    RxBool focused = false.obs;
-    FocusNode focusNode = FocusNode();
-    focusNode.addListener(() {
-      focused.value = focusNode.hasFocus;
-      peerSearchTextController.selection = TextSelection(
-          baseOffset: 0,
-          extentOffset: peerSearchTextController.value.text.length);
-    });
     return Obx(() => Container(
           width: stateGlobal.isPortrait.isTrue ? 120 : 140,
           decoration: BoxDecoration(
@@ -887,27 +904,8 @@ class _PeerViewDropdownState extends State<PeerViewDropdown> {
   }
 }
 
-class PeerSortDropdown extends StatefulWidget {
+class PeerSortDropdown extends StatelessWidget {
   const PeerSortDropdown({super.key});
-
-  @override
-  State<PeerSortDropdown> createState() => _PeerSortDropdownState();
-}
-
-class _PeerSortDropdownState extends State<PeerSortDropdown> {
-  _PeerSortDropdownState() {
-    if (!PeerSortType.values.contains(peerSort.value)) {
-      _loadLocalOptions();
-    }
-  }
-
-  void _loadLocalOptions() {
-    peerSort.value = PeerSortType.remoteId;
-    bind.setLocalFlutterOption(
-      k: kOptionPeerSorting,
-      v: peerSort.value,
-    );
-  }
 
   @override
   Widget build(BuildContext context) {

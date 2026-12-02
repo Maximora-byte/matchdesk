@@ -1468,6 +1468,19 @@ class TabbarTheme extends ThemeExtension<TabbarTheme> {
       required this.closeHoverColor,
       required this.selectedTabBackgroundColor});
 
+  factory TabbarTheme.fromScheme(ColorScheme colors) => TabbarTheme(
+        selectedTabIconColor: colors.primary,
+        unSelectedTabIconColor: colors.onSurfaceVariant,
+        selectedTextColor: colors.onPrimaryContainer,
+        unSelectedTextColor: colors.onSurfaceVariant,
+        selectedIconColor: colors.onSurface,
+        unSelectedIconColor: colors.onSurfaceVariant,
+        dividerColor: colors.outlineVariant,
+        hoverColor: colors.surfaceContainerHighest,
+        closeHoverColor: colors.errorContainer,
+        selectedTabBackgroundColor: colors.primaryContainer,
+      );
+
   static const light = TabbarTheme(
       selectedTabIconColor: MyTheme.accent,
       unSelectedTabIconColor: Color.fromARGB(255, 162, 203, 241),

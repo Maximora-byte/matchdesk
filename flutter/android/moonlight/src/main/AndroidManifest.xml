@@ -11,7 +11,7 @@
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
             android:exported="false"
             android:resizeableActivity="true"
-            android:theme="@style/AppTheme" />
+            android:theme="@style/MatchDeskStreamTheme" />
         <activity
             android:name="com.limelight.Game"
             android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection"

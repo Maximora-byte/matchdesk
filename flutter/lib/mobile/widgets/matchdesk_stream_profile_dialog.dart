@@ -109,6 +109,8 @@ class _MatchDeskStreamProfileDialogState
         ? MatchDeskStreamProfile.embeddedFrameRates
         : MatchDeskStreamProfile.frameRates;
     return AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       scrollable: true,
       title: Text(_tr('Streaming settings')),
       content: SizedBox(

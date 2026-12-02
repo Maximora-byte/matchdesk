@@ -10,6 +10,8 @@
 -keep class org.bouncycastle.jcajce.provider.asymmetric.* { *; }
 -keep class org.bouncycastle.jcajce.provider.asymmetric.util.* { *; }
 -keep class org.bouncycastle.jcajce.provider.asymmetric.rsa.* { *; }
+# Bouncy Castle resolves this JCA provider implementation by class name.
+-keep class org.bouncycastle.jcajce.provider.asymmetric.x509.CertificateFactory { public <init>(); }
 -keep class org.bouncycastle.jcajce.provider.digest.** { *; }
 -keep class org.bouncycastle.jcajce.provider.symmetric.** { *; }
 -keep class org.bouncycastle.jcajce.spec.* { *; }

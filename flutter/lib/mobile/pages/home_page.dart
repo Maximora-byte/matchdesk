@@ -48,6 +48,7 @@ class HomePageState extends State<HomePage> {
 
   void initPages() {
     _pages.clear();
+    _chatPageTabIndex = -1;
     if (!bind.isIncomingOnly()) {
       _pages.add(ConnectionPage(
         appBarActions: [],
@@ -61,64 +62,89 @@ class HomePageState extends State<HomePage> {
     if (_selectedIndex >= _pages.length) _selectedIndex = 0;
   }
 
+  void openChatTab() {
+    if (_chatPageTabIndex >= 0) _selectPage(_chatPageTabIndex);
+  }
+
+  void _selectPage(int index) {
+    if (_selectedIndex == index) return;
+    setState(() => _selectedIndex = index);
+    if (isChatPageCurrentTab) {
+      gFFI.chatModel.hideChatIconOverlay();
+      gFFI.chatModel.hideChatWindowOverlay();
+      gFFI.chatModel.mobileClearClientUnread(gFFI.chatModel.currentKey.connId);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final wide = MediaQuery.sizeOf(context).width >= 720;
+    final showNavigation = _pages.length > 1;
     return WillPopScope(
-        onWillPop: () async {
-          if (_selectedIndex != 0) {
-            setState(() {
-              _selectedIndex = 0;
-            });
-          } else {
-            return true;
-          }
-          return false;
-        },
-        child: Scaffold(
-          appBar: AppBar(
-            centerTitle: bind.isCustomClient() || isChatPageCurrentTab,
-            title: appTitle(),
-            actions: _pages.elementAt(_selectedIndex).appBarActions,
-            backgroundColor: colors.surface,
-            surfaceTintColor: Colors.transparent,
-            bottom: PreferredSize(
-              preferredSize: const Size.fromHeight(1),
-              child: Divider(height: 1, color: colors.outlineVariant),
-            ),
+      onWillPop: () async {
+        if (_selectedIndex == 0) return true;
+        _selectPage(0);
+        return false;
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          centerTitle: bind.isCustomClient() || isChatPageCurrentTab,
+          title: appTitle(),
+          actions: _pages[_selectedIndex].appBarActions,
+          backgroundColor: colors.surface,
+          surfaceTintColor: Colors.transparent,
+        ),
+        bottomNavigationBar: wide || !showNavigation
+            ? null
+            : NavigationBar(
+                selectedIndex: _selectedIndex,
+                onDestinationSelected: _selectPage,
+                destinations: [
+                  for (final page in _pages)
+                    NavigationDestination(icon: page.icon, label: page.title),
+                ],
+              ),
+        body: SafeArea(
+          top: false,
+          bottom: wide || !showNavigation,
+          child: Row(
+            children: [
+              if (wide && showNavigation)
+                LayoutBuilder(builder: (context, constraints) {
+                  // The keyboard can leave less height than the destinations.
+                  final minimumHeight = _pages.length * 72.0 + 16;
+                  return SingleChildScrollView(
+                    child: SizedBox(
+                      height: constraints.maxHeight < minimumHeight
+                          ? minimumHeight
+                          : constraints.maxHeight,
+                      child: NavigationRail(
+                        selectedIndex: _selectedIndex,
+                        onDestinationSelected: _selectPage,
+                        destinations: [
+                          for (final page in _pages)
+                            NavigationRailDestination(
+                              icon: Tooltip(
+                                  message: page.title, child: page.icon),
+                              label: Text(page.title),
+                            ),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+              if (wide && showNavigation)
+                VerticalDivider(
+                    width: 1, thickness: 1, color: colors.outlineVariant),
+              Expanded(
+                  key: const ValueKey('mobile-page'),
+                  child: _pages[_selectedIndex]),
+            ],
           ),
-          bottomNavigationBar: _pages.length < 2
-              ? null
-              : BottomNavigationBar(
-                  key: navigationBarKey,
-                  items: _pages
-                      .map((page) => BottomNavigationBarItem(
-                          icon: page.icon, label: page.title))
-                      .toList(),
-                  currentIndex: _selectedIndex,
-                  type: BottomNavigationBarType.fixed,
-                  backgroundColor: colors.surface,
-                  selectedItemColor: colors.primary,
-                  unselectedItemColor: colors.onSurfaceVariant,
-                  selectedFontSize: 12,
-                  unselectedFontSize: 12,
-                  selectedLabelStyle:
-                      const TextStyle(fontWeight: FontWeight.w700),
-                  onTap: (index) => setState(() {
-                    // close chat overlay when go chat page
-                    if (_selectedIndex != index) {
-                      _selectedIndex = index;
-                      if (isChatPageCurrentTab) {
-                        gFFI.chatModel.hideChatIconOverlay();
-                        gFFI.chatModel.hideChatWindowOverlay();
-                        gFFI.chatModel.mobileClearClientUnread(
-                            gFFI.chatModel.currentKey.connId);
-                      }
-                    }
-                  }),
-                ),
-          body: _pages.elementAt(_selectedIndex),
-        ));
+        ),
+      ),
+    );
   }
 
   Widget appTitle() {

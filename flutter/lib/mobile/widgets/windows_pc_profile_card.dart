@@ -333,28 +333,28 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
         _tailnetState != 'NeedsMachineAuth' &&
         _isTailnetAddress(profile?.tailnetHost ?? '');
     return Card(
-      margin: const EdgeInsets.fromLTRB(2, 0, 2, 12),
+      margin: const EdgeInsets.only(bottom: 16),
       elevation: 0,
       color: colors.surface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(16),
         side: BorderSide(color: colors.outlineVariant),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
-              children: [
+            LayoutBuilder(builder: (context, constraints) {
+              final heading = Row(children: [
                 DecoratedBox(
                   decoration: BoxDecoration(
                     color: colors.primaryContainer,
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: SizedBox.square(
-                    dimension: 42,
+                    dimension: 48,
                     child: Icon(
                       Icons.desktop_windows_outlined,
                       color: colors.onPrimaryContainer,
@@ -362,7 +362,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Semantics(
                     header: true,
@@ -375,26 +375,42 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
                     ),
                   ),
                 ),
-                if (profile != null)
-                  IconButton(
-                    tooltip: tr('Edit'),
-                    icon: const Icon(Icons.edit_outlined),
-                    onPressed: _busy ? null : () => _editProfile(profile),
-                  ),
-                if (profile != null)
+              ]);
+              if (profile == null) return heading;
+              final compact = constraints.maxWidth <
+                  24 * MediaQuery.textScalerOf(context).scale(16);
+              return Row(children: [
+                Expanded(child: heading),
+                IconButton(
+                  tooltip: tr('Edit'),
+                  icon: const Icon(Icons.edit_outlined),
+                  onPressed: _busy ? null : () => _editProfile(profile),
+                ),
+                if (compact)
+                  PopupMenuButton<bool>(
+                    enabled: !_busy,
+                    tooltip: tr('More'),
+                    onSelected: (add) =>
+                        add ? _editProfile() : _removeDevice(profile),
+                    itemBuilder: (_) => [
+                      PopupMenuItem(value: true, child: Text(tr('Add'))),
+                      PopupMenuItem(value: false, child: Text(tr('Remove'))),
+                    ],
+                  )
+                else ...[
                   IconButton(
                     tooltip: tr('Add'),
                     icon: const Icon(Icons.add),
                     onPressed: _busy ? null : () => _editProfile(),
                   ),
-                if (profile != null)
                   IconButton(
                     tooltip: tr('Remove'),
                     icon: const Icon(Icons.delete_outline),
                     onPressed: _busy ? null : () => _removeDevice(profile),
                   ),
-              ],
-            ),
+                ],
+              ]);
+            }),
             if (profile == null) ...[
               const SizedBox(height: 16),
               FilledButton.icon(
@@ -428,14 +444,14 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
                           if (id != null) _selectDevice(id);
                         },
                 ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
               DecoratedBox(
                 decoration: BoxDecoration(
                   color: colors.surfaceContainerHighest,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.all(14),
+                  padding: const EdgeInsets.all(16),
                   child: LayoutBuilder(builder: (context, constraints) {
                     final remote = _endpoint(
                       tr(_isDirectAccessEndpoint(profile.peerId)
@@ -462,13 +478,13 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
                     }
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [remote, const SizedBox(height: 10), streaming],
+                      children: [remote, const SizedBox(height: 8), streaming],
                     );
                   }),
                 ),
               ),
               if (widget.streamingAvailable && useEmbeddedTailnet) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 ..._tailnetControls(),
               ],
               const SizedBox(height: 16),
@@ -500,7 +516,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
                     30 * MediaQuery.textScalerOf(context).scale(16)) {
                   return Row(children: [
                     Expanded(child: desktop),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: 8),
                     Expanded(child: gaming),
                   ]);
                 }
@@ -513,7 +529,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
                   widget.connectTerminal != null ||
                   (widget.streamingAvailable &&
                       MatchDeskStreaming.supportsStreamProfileEditor)) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
                   children: [
@@ -565,7 +581,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
                   _androidHandoff &&
                   streamHost?.isNotEmpty == true)
                 Padding(
-                  padding: const EdgeInsets.only(top: 10),
+                  padding: const EdgeInsets.only(top: 8),
                   child: Text(
                     tr('Paste the copied host address in Moonlight.'),
                     style: theme.textTheme.bodySmall,
@@ -576,7 +592,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
             ],
             if (_actionError != null)
               Padding(
-                padding: const EdgeInsets.only(top: 10),
+                padding: const EdgeInsets.only(top: 8),
                 child: Semantics(
                   liveRegion: true,
                   child: Text(
@@ -695,6 +711,8 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
         }
 
         return AlertDialog(
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: Text(tr('Remote Computer')),
           scrollable: true,
           content: StatefulBuilder(

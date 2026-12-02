@@ -35,7 +35,7 @@ body {
 }
 
 #ab .left-pane {
-    border-radius: 1em;
+    border-radius: 16px;
     padding: 1em;
 }
 
@@ -86,9 +86,9 @@ div.sessions-tab svg {
 
 div.sessions-tab span.active {
     cursor: default;
-    border-radius: 3px;
-    background: color(bg);
-    color: color(text);
+    border-radius: 8px;
+    background: color(menu-hover);
+    color: color(accent);
 }
 
 div.search-id {
@@ -172,7 +172,8 @@ span.clear-input:hover {
     padding: 1.6em;
     border-spacing: 1em;
     background: color(bg);
-    border-radius: 1em;
+    border: color(border) solid 1px;
+    border-radius: 16px;
 }
 
 .card-connect {
@@ -226,7 +227,7 @@ div.recent-sessions-content {
 }
 
 div.remote-session {
-    border-radius: 1em;
+    border-radius: 16px;
     height: 140px;
     width: 220px;
     padding: 0;
@@ -300,7 +301,7 @@ div.remote-session .text {
     position: absolute;
     height: 3em;
     width: 100%;
-    border-radius: 0 0 1em 1em;
+    border-radius: 0 0 16px 16px;
     bottom: 0;
     flow: horizontal;
 }
@@ -325,7 +326,7 @@ svg#menu {
 
 svg#menu:hover {
     color: color(text);
-    border-radius: 1em;
+    border-radius: 16px;
     background: color(gray-bg);
 }
 
@@ -340,8 +341,9 @@ svg#edit {
 div.install-me, div.trust-me {
     margin-top: 0.5em;
     padding: 20px;
-    color: white;
-    background: linear-gradient(left,#e242bc,#f4727c);
+    color: color(text);
+    background: color(menu-hover);
+    border-radius: 16px;
 }
 
 div.trust-me > div:nth-child(1),
@@ -404,10 +406,9 @@ div.remote-session svg#menu {
     font-weight: bold;
     font-size: 1em;
     margin-top: 1em;
-    border-color: white;
-    border: 1px;
-    background: none;
-    color: white;
+    border: 1px solid color(button);
+    background: color(button);
+    color: color(bg);
 }
 
 svg#refresh-password {
@@ -426,12 +427,12 @@ li:disabled, li:disabled:hover {
 }
 
 .grey-text {
-    color: #888 !important;
+    color: color(lighter-text) !important;
 }
 
 input.grey-text,
 textarea.grey-text {
-    color: #888 !important;
+    color: color(lighter-text) !important;
 }
 
 @media platform == "OSX" {

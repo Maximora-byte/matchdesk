@@ -1,15 +1,15 @@
 html {
-    var(accent): #0071ff;
-    var(button): #2C8CFF;
-    var(gray-bg): #eee;
+    var(accent): #2355D8;
+    var(button): #2355D8;
+    var(gray-bg): #EFF2F5;
     var(bg): white;
-    var(border): #ccc;
-    var(hover-border): #999;
-    var(text): #222;
-    var(placeholder): #aaa;
-    var(lighter-text): #888;
-    var(light-text): #666;
-    var(menu-hover): #D7E4F2;
+    var(border): #CBD3DF;
+    var(hover-border): #64748B;
+    var(text): #182235;
+    var(placeholder): #536278;
+    var(lighter-text): #536278;
+    var(light-text): #46556A;
+    var(menu-hover): #DFE8FF;
     var(dark-red): #A72145;
     var(dark-yellow): #FBC732;
     var(dark-blue): #2E2459;
@@ -19,20 +19,22 @@ html {
     var(light-green): #D4EAB7;
     var(dark-green): #5CB85C;
     var(blood-red): #F82600;
-    var(gray-bg-osx): rgba(238, 238, 238, 0.75);
+    var(gray-bg-osx): #EFF2F5;
 }
 
 html.darktheme {
-    var(bg): #252525;
-    var(gray-bg): #141414;
-    var(menu-hover): #2D3033;
-    var(border): #555;
+    var(bg): #192234;
+    var(gray-bg): #101726;
+    var(menu-hover): #293A59;
+    var(border): #42516B;
 
-    var(text): white;
-    var(light-text): #999;
-    var(lighter-text): #777;
-    var(placeholder): #555;
-    var(gray-bg-osx): rgba(37, 37, 37, 0.75);
+    var(accent): #A9C2FF;
+    var(button): #A9C2FF;
+    var(text): #F1F4FB;
+    var(light-text): #C4CEDE;
+    var(lighter-text): #B1BED2;
+    var(placeholder): #A1B0C7;
+    var(gray-bg-osx): #101726;
 }
 
 body {
@@ -42,7 +44,7 @@ body {
 
 button.button {
     height: 2em;
-    border-radius: 0.5em;
+    border-radius: 10px;
     background: color(button);
     color: color(bg);
     border-color: color(button);
@@ -90,7 +92,7 @@ input[type=text], input[type=password], input[type=number] {
     width: *;
     font-size: 1.5em;
     border-color: color(border);
-    border-radius: 0;
+    border-radius: 8px;
     color: color(text);
     padding-left: 0.5em;
     background: color(bg);
@@ -100,7 +102,7 @@ input:empty {
     color: color(placeholder);
 }
 
-input.outline-focus:focus {
+button.button:focus, button.link:focus, input.outline-focus:focus {
     outline: color(button) solid 3px;
 }
 
@@ -167,7 +169,7 @@ header {
 
 @media platform == "OSX" {
     header {
-      background: linear-gradient(top,#E4E4E4,#D1D1D1);
+      background: color(bg);
     }
 }
 
@@ -177,7 +179,7 @@ header div.window-icon {
 
 @media platform != "OSX" {
 header {
-  background: white;
+  background: color(bg);
   height: 30px;
 }
 
@@ -396,7 +398,7 @@ menu li.line-through, menu li.line-through :hover {
 #tags span.active {
     background: color(button);
     border-color: color(button);
-    color: white;
+    color: color(bg);
 }
 
 #tags span:hover {
@@ -484,7 +486,7 @@ div.user-session .title {
 div.user-session select {
   width: 98%;
   height: 2em;
-  border-radius: 0.5em;
+  border-radius: 10px;
   border: color(border) solid 1px;
   background: color(bg);
   color: color(text);

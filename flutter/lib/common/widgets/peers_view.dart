@@ -55,10 +55,13 @@ class PeersModelName {
 final peerSearchText = "".obs;
 
 /// for peer sort, global obs value
-RxString? _peerSort;
-RxString get peerSort {
-  _peerSort ??= bind.getLocalFlutterOption(k: kOptionPeerSorting).obs;
-  return _peerSort!;
+final RxString peerSort = _loadPeerSort().obs;
+
+String _loadPeerSort() {
+  final saved = bind.getLocalFlutterOption(k: kOptionPeerSorting);
+  if (PeerSortType.values.contains(saved)) return saved;
+  bind.setLocalFlutterOption(k: kOptionPeerSorting, v: PeerSortType.remoteId);
+  return PeerSortType.remoteId;
 }
 
 // list for listener
@@ -187,25 +190,30 @@ class _PeersViewState extends State<_PeersView>
       child: Consumer<Peers>(builder: (context, peers, child) {
         if (peers.peers.isEmpty) {
           gFFI.peerTabModel.setCurrentTabCachedPeers([]);
+          final colors = Theme.of(context).colorScheme;
           return Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  Icons.sentiment_very_dissatisfied_rounded,
-                  color: Theme.of(context).tabBarTheme.labelColor,
-                  size: 40,
-                ).paddingOnly(bottom: 10),
-                Text(
-                  translate(
-                    _emptyMessages[widget.peers.loadEvent] ?? 'Empty',
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CircleAvatar(
+                    radius: 24,
+                    backgroundColor: colors.primaryContainer,
+                    foregroundColor: colors.onPrimaryContainer,
+                    child: const Icon(Icons.devices_rounded),
                   ),
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Theme.of(context).tabBarTheme.labelColor,
+                  const SizedBox(height: 12),
+                  Text(
+                    translate(
+                        _emptyMessages[widget.peers.loadEvent] ?? 'Empty'),
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           );
         } else {
@@ -237,6 +245,9 @@ class _PeersViewState extends State<_PeersView>
             var peers = snapshot.data!;
             if (peers.length > 1000) peers = peers.sublist(0, 1000);
             gFFI.peerTabModel.setCurrentTabCachedPeers(peers);
+            final scaler = MediaQuery.textScalerOf(context);
+            final lineGrowth =
+                (scaler.scale(16) - 16).clamp(0.0, double.infinity);
             buildOnePeer(Peer peer, bool isPortrait) {
               final visibilityChild = VisibilityDetector(
                 key: ValueKey(_cardId(peer.id)),
@@ -251,12 +262,17 @@ class _PeersViewState extends State<_PeersView>
               // and the peers change event will trigger _buildPeersView().
               return !isPortrait
                   ? Obx(() => peerCardUiType.value == PeerUiType.list
-                      ? Container(height: 45, child: visibilityChild)
+                      ? Container(
+                          height: 45 + 2 * lineGrowth, child: visibilityChild)
                       : peerCardUiType.value == PeerUiType.grid
                           ? SizedBox(
-                              width: 220, height: 140, child: visibilityChild)
+                              width: 220,
+                              height: 140 + 3 * lineGrowth,
+                              child: visibilityChild)
                           : SizedBox(
-                              width: 220, height: 42, child: visibilityChild))
+                              width: 220,
+                              height: 42 + 2 * lineGrowth,
+                              child: visibilityChild))
                   : Container(child: visibilityChild);
             }
 

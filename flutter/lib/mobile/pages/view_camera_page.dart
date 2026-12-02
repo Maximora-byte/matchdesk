@@ -211,9 +211,9 @@ class _ViewCameraPageState extends State<ViewCameraPage>
                     (keyboardIsVisible || _showGestureHelp)
                         ? Icons.expand_more
                         : Icons.expand_less,
-                    color: Colors.white,
+                    color: Theme.of(context).colorScheme.onPrimaryContainer,
                   ),
-                  backgroundColor: MyTheme.accent,
+                  backgroundColor: Theme.of(context).colorScheme.primaryContainer,
                   onPressed: () {
                     setState(() {
                       if (keyboardIsVisible) {
@@ -295,62 +295,78 @@ class _ViewCameraPageState extends State<ViewCameraPage>
   }
 
   Widget getBottomAppBar() {
+    final colors = Theme.of(context).colorScheme;
     return BottomAppBar(
-      elevation: 10,
-      color: MyTheme.accent,
+      elevation: 0,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      color: colors.surfaceContainerHigh,
       child: Row(
         mainAxisSize: MainAxisSize.max,
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: <Widget>[
-          Row(
-              children: <Widget>[
-                    IconButton(
-                      color: Colors.white,
-                      icon: Icon(Icons.clear),
-                      onPressed: () {
-                        clientClose(sessionId, gFFI);
-                      },
-                    ),
-                    IconButton(
-                      color: Colors.white,
-                      icon: Icon(Icons.tv),
-                      onPressed: () {
-                        setState(() => _showEdit = false);
-                        showOptions(context, widget.id, gFFI.dialogManager);
-                      },
-                    )
-                  ] +
-                  (isWeb
-                      ? []
-                      : <Widget>[
-                          futureBuilder(
-                              future: gFFI.invokeMethod(
-                                  "get_value", "KEY_IS_SUPPORT_VOICE_CALL"),
-                              hasData: (isSupportVoiceCall) => IconButton(
-                                    color: Colors.white,
-                                    icon: isAndroid && isSupportVoiceCall
-                                        ? SvgPicture.asset('assets/chat.svg',
-                                            colorFilter: ColorFilter.mode(
-                                                Colors.white, BlendMode.srcIn))
-                                        : Icon(Icons.message),
-                                    onPressed: () =>
-                                        isAndroid && isSupportVoiceCall
-                                            ? showChatOptions(widget.id)
-                                            : onPressedTextChat(widget.id),
-                                  ))
-                        ]) +
-                  [
-                    IconButton(
-                      color: Colors.white,
-                      icon: Icon(Icons.more_vert),
-                      onPressed: () {
-                        setState(() => _showEdit = false);
-                        showActions(widget.id);
-                      },
-                    ),
-                  ]),
+          Expanded(
+              child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                      children: <Widget>[
+                            IconButton(
+                              color: colors.onSurface,
+                              tooltip: translate('Disconnect'),
+                              icon: Icon(Icons.clear),
+                              onPressed: () {
+                                clientClose(sessionId, gFFI);
+                              },
+                            ),
+                            IconButton(
+                              color: colors.onSurface,
+                              tooltip: translate('Display Settings'),
+                              icon: Icon(Icons.tv),
+                              onPressed: () {
+                                setState(() => _showEdit = false);
+                                showOptions(
+                                    context, widget.id, gFFI.dialogManager);
+                              },
+                            )
+                          ] +
+                          (isWeb
+                              ? []
+                              : <Widget>[
+                                  futureBuilder(
+                                      future: gFFI.invokeMethod("get_value",
+                                          "KEY_IS_SUPPORT_VOICE_CALL"),
+                                      hasData: (isSupportVoiceCall) =>
+                                          IconButton(
+                                            color: colors.onSurface,
+                                            tooltip: translate('Chat'),
+                                            icon: isAndroid &&
+                                                    isSupportVoiceCall
+                                                ? SvgPicture.asset(
+                                                    'assets/chat.svg',
+                                                    colorFilter:
+                                                        ColorFilter.mode(
+                                                            colors.onSurface,
+                                                            BlendMode.srcIn))
+                                                : Icon(Icons.message),
+                                            onPressed: () => isAndroid &&
+                                                    isSupportVoiceCall
+                                                ? showChatOptions(widget.id)
+                                                : onPressedTextChat(widget.id),
+                                          ))
+                                ]) +
+                          [
+                            IconButton(
+                              color: colors.onSurface,
+                              tooltip: translate('More'),
+                              icon: Icon(Icons.more_vert),
+                              onPressed: () {
+                                setState(() => _showEdit = false);
+                                showActions(widget.id);
+                              },
+                            ),
+                          ]))),
           Obx(() => IconButton(
-                color: Colors.white,
+                color: colors.onSurface,
+                tooltip: translate('Hide'),
                 icon: Icon(Icons.expand_more),
                 onPressed: gFFI.ffiModel.waitForFirstImage.isTrue
                     ? null
