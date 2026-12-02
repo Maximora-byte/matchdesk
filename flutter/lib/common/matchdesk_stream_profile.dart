@@ -7,7 +7,21 @@ class MatchDeskStreamProfile {
     this.displayMode,
     this.trackpad,
     this.swapButtons,
+    this.hdr,
   });
+
+  static const office = MatchDeskStreamProfile(
+    resolution: '1920x1080',
+    fps: 60,
+    bitrate: 20000,
+    hdr: false,
+  );
+  static const game = MatchDeskStreamProfile(
+    resolution: '1920x1080',
+    fps: 120,
+    bitrate: 40000,
+    hdr: false,
+  );
 
   static const resolutions = [
     '1280x720',
@@ -28,6 +42,7 @@ class MatchDeskStreamProfile {
   final String? displayMode;
   final bool? trackpad;
   final bool? swapButtons;
+  final bool? hdr;
 
   factory MatchDeskStreamProfile.fromJson(Object? value) {
     if (value is! Map<String, dynamic>) return const MatchDeskStreamProfile();
@@ -39,6 +54,7 @@ class MatchDeskStreamProfile {
       displayMode: _valid(value['displayMode'], displayModes),
       trackpad: _valid(value['trackpad'], const [true, false]),
       swapButtons: _valid(value['swapButtons'], const [true, false]),
+      hdr: _valid(value['hdr'], const [true, false]),
     );
   }
 
@@ -53,6 +69,7 @@ class MatchDeskStreamProfile {
         if (displayMode case final value?) 'displayMode': value,
         if (trackpad case final value?) 'trackpad': value,
         if (swapButtons case final value?) 'swapButtons': value,
+        if (hdr case final value?) 'hdr': value,
       };
 
   bool get hasOverrides => toJson().isNotEmpty;
@@ -62,6 +79,7 @@ class MatchDeskStreamProfile {
           'resolution': value,
         if (_valid(fps, embeddedFrameRates) case final value?) 'fps': value,
         if (_valid(bitrate, bitrates) case final value?) 'bitrate': value,
+        if (hdr case final value?) 'hdr': value,
       };
 
   Map<String, Object> androidArguments() {

@@ -33,6 +33,7 @@ class _MatchDeskStreamProfileDialogState
   late String? _displayMode = widget.profile.displayMode;
   late bool? _trackpad = widget.profile.trackpad;
   late bool? _swapButtons = widget.profile.swapButtons;
+  late bool? _hdr = widget.profile.hdr;
 
   MatchDeskStreamProfile get _profile => MatchDeskStreamProfile(
         resolution: _resolution,
@@ -42,7 +43,17 @@ class _MatchDeskStreamProfileDialogState
         displayMode: _displayMode,
         trackpad: _trackpad,
         swapButtons: _swapButtons,
+        hdr: _hdr,
       );
+
+  void _applyPreset(MatchDeskStreamProfile preset) {
+    setState(() {
+      _resolution = preset.resolution;
+      _fps = preset.fps;
+      _bitrate = preset.bitrate;
+      _hdr = preset.hdr;
+    });
+  }
 
   String _tr(String value) => widget.translate(value);
 
@@ -105,6 +116,21 @@ class _MatchDeskStreamProfileDialogState
             Text(_tr(widget.androidHandoff
                 ? 'Apply these settings in Moonlight on Android.'
                 : 'These settings apply when MatchDesk starts Moonlight.')),
+            if (widget.embedded)
+              Wrap(
+                spacing: 8,
+                children: [
+                  OutlinedButton(
+                    onPressed: () =>
+                        _applyPreset(MatchDeskStreamProfile.office),
+                    child: Text(_tr('Office preset')),
+                  ),
+                  OutlinedButton(
+                    onPressed: () => _applyPreset(MatchDeskStreamProfile.game),
+                    child: Text(_tr('Game preset')),
+                  ),
+                ],
+              ),
             _field(
                 'Resolution',
                 _resolution,
@@ -119,6 +145,9 @@ class _MatchDeskStreamProfileDialogState
                 MatchDeskStreamProfile.bitrates,
                 (v) => '${v ~/ 1000} Mbps',
                 (v) => setState(() => _bitrate = v)),
+            if (widget.embedded)
+              _field('HDR', _hdr, const [true, false], _onOff,
+                  (v) => setState(() => _hdr = v)),
             if (!widget.embedded) ...[
               _field('Codec', _codec, MatchDeskStreamProfile.codecs, _codecName,
                   (v) => setState(() => _codec = v)),
