@@ -80,7 +80,7 @@ import CryptoKit
   private func embeddedStreamProfile(_ value: Any?) -> [String: NSNumber]? {
     guard let profile = value as? [String: Any] else { return nil }
     var overrides: [String: NSNumber] = [:]
-    for name in ["swapCommandControl", "swapButtons"] {
+    for name in ["swapCommandControl", "swapButtons", "requirePrivacy"] {
       if let enabled = profile[name] as? Bool {
         overrides[name] = NSNumber(value: enabled)
       }

@@ -661,7 +661,10 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
             useTailnet: useTailnet,
             streamProfile: peerId == current?.peerId
                 ? current?.streamProfile ?? const MatchDeskStreamProfile()
-                : const MatchDeskStreamProfile(),
+                : MatchDeskStreamProfile(
+                    requirePrivacy:
+                        current?.streamProfile.requirePrivacy ?? false,
+                  ),
             fileTargetConfirmation: current != null &&
                     peerId == current.peerId &&
                     host == current.host &&

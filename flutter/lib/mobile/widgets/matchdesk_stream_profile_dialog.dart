@@ -35,6 +35,7 @@ class _MatchDeskStreamProfileDialogState
   late bool? _trackpad = widget.profile.trackpad;
   late bool? _swapButtons = widget.profile.swapButtons;
   late bool? _hdr = widget.profile.hdr;
+  late bool _requirePrivacy = widget.profile.requirePrivacy;
 
   MatchDeskStreamProfile get _profile => MatchDeskStreamProfile(
         resolution: _resolution,
@@ -46,6 +47,7 @@ class _MatchDeskStreamProfileDialogState
         trackpad: _trackpad,
         swapButtons: _swapButtons,
         hdr: _hdr,
+        requirePrivacy: _requirePrivacy,
       );
 
   void _applyPreset(MatchDeskStreamProfile preset) {
@@ -148,6 +150,14 @@ class _MatchDeskStreamProfileDialogState
                 (v) => '${v ~/ 1000} Mbps',
                 (v) => setState(() => _bitrate = v)),
             if (widget.embedded) ...[
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                title: Text(_tr('Require host privacy')),
+                subtitle: Text(_tr(
+                    'Start streaming only when Sunshine confirms privacy.')),
+                value: _requirePrivacy,
+                onChanged: (v) => setState(() => _requirePrivacy = v),
+              ),
               _field('HDR', _hdr, const [true, false], _onOff,
                   (v) => setState(() => _hdr = v)),
               _field(

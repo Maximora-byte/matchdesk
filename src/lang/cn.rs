@@ -828,6 +828,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("install-directory-not-empty-tip", "所选文件夹不为空。安装可能删除现有数据。建议选择其他文件夹。"),
         ("Request approval", "请求批准"),
         ("Swap Command and Ctrl", "交换 Command 和 Ctrl"),
+        ("Require host privacy", "要求主机隐私屏"),
+        ("Start streaming only when Sunshine confirms privacy.", "仅在 Sunshine 确认隐私屏已启用时开始串流。"),
         ("Forever", "永久"),
         ("Pair in Moonlight", "在 Moonlight 中配对"),
         ("Paste the copied host address in Moonlight.", "在 Moonlight 中粘贴已复制的主机地址。"),
