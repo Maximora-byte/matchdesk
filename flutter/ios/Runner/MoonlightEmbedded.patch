@@ -2971,3 +2971,291 @@ index a4c8f34..a07cb1f 100644
      });
  }
  
+diff --git a/Limelight/Crypto/CryptoManager.h b/Limelight/Crypto/CryptoManager.h
+index b1fc76d..6103a0a 100644
+--- a/Limelight/Crypto/CryptoManager.h
++++ b/Limelight/Crypto/CryptoManager.h
+@@ -8,6 +8,8 @@
+ 
+ @interface CryptoManager : NSObject
+ 
+++ (BOOL) retireLegacyIdentityAtURL:(NSURL *)documents;
+++ (BOOL) prepareIdentity;
+ + (void) generateKeyPairUsingSSL;
+ + (NSData*) readCertFromFile;
+ + (NSData*) readKeyFromFile;
+diff --git a/Limelight/Crypto/CryptoManager.m b/Limelight/Crypto/CryptoManager.m
+index f9603cc..e3db509 100644
+--- a/Limelight/Crypto/CryptoManager.m
++++ b/Limelight/Crypto/CryptoManager.m
+@@ -8,6 +8,12 @@
+ 
+ #import "CryptoManager.h"
+ #import "mkcert.h"
++#import <Security/Security.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <string.h>
++#include <sys/stat.h>
++#include <unistd.h>
+ 
+ #include <openssl/sha.h>
+ #include <openssl/x509.h>
+@@ -169,56 +175,10 @@ static NSData* p12 = nil;
+     return signedData;
+ }
+ 
+-+ (NSData*) readCryptoObject:(NSString*)item {
+-#if TARGET_OS_TV
+-    return [[NSUserDefaults standardUserDefaults] dataForKey:item];
+-#else
+-    NSArray *paths = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
+-    NSString *documentsDirectory = [paths objectAtIndex:0];
+-    NSString *file = [documentsDirectory stringByAppendingPathComponent:item];
+-    return [NSData dataWithContentsOfFile:file];
+-#endif
+-}
+-
+-+ (void) writeCryptoObject:(NSString*)item data:(NSData*)data {
+-#if TARGET_OS_TV
+-    [[NSUserDefaults standardUserDefaults] setObject:data forKey:item];
+-#else
+-    NSArray *paths = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
+-    NSString *documentsDirectory = [paths objectAtIndex:0];
+-    NSString *file = [documentsDirectory stringByAppendingPathComponent:item];
+-    [data writeToFile:file atomically:NO];
+-#endif
+-}
+-
+-+ (NSData*) readCertFromFile {
+-    if (cert == nil) {
+-        cert = [CryptoManager readCryptoObject:@"client.crt"];
+-    }
+-    return cert;
+-}
+-
+-+ (NSData*) readP12FromFile {
+-    if (p12 == nil) {
+-        p12 = [CryptoManager readCryptoObject:@"client.p12"];
+-    }
+-    return p12;
+-}
+-
+-+ (NSData*) readKeyFromFile {
+-    if (key == nil) {
+-        key = [CryptoManager readCryptoObject:@"client.key"];
+-    }
+-    return key;
+-}
+-
+-+ (bool) keyPairExists {
+-    bool keyFileExists = [CryptoManager readCryptoObject:@"client.key"] != nil;
+-    bool p12FileExists = [CryptoManager readCryptoObject:@"client.p12"] != nil;
+-    bool certFileExists = [CryptoManager readCryptoObject:@"client.crt"] != nil;
+-    
+-    return keyFileExists && p12FileExists && certFileExists;
+-}
++// The embedded Runner exposes Documents through iOS file sharing.
+++ (NSData*) readCertFromFile { return cert; }
+++ (NSData*) readP12FromFile { return p12; }
+++ (NSData*) readKeyFromFile { return key; }
+ 
+ + (NSData *)getSignatureFromCert:(NSData *)cert {
+     BIO* bio = BIO_new_mem_buf([cert bytes], (int)[cert length]);
+@@ -283,26 +243,177 @@ static NSData* p12 = nil;
+     return data;
+ }
+ 
+-+ (void) generateKeyPairUsingSSL {
+-    static dispatch_once_t pred;
+-    dispatch_once(&pred, ^{
+-        if (![CryptoManager keyPairExists]) {
+-            Log(LOG_I, @"Generating Certificate... ");
+-            CertKeyPair certKeyPair = generateCertKeyPair();
+-            
+-            NSData* certData = [CryptoManager getCertFromCertKeyPair:&certKeyPair];
+-            NSData* p12Data = [CryptoManager getP12FromCertKeyPair:&certKeyPair];
+-            NSData* keyData = [CryptoManager getKeyFromCertKeyPair:&certKeyPair];
+-            
+-            freeCertKeyPair(certKeyPair);
+-            
+-            [CryptoManager writeCryptoObject:@"client.crt" data:certData];
+-            [CryptoManager writeCryptoObject:@"client.p12" data:p12Data];
+-            [CryptoManager writeCryptoObject:@"client.key" data:keyData];
+-            
+-            Log(LOG_I, @"Certificate created");
++// Old iPad builds wrote a small PKCS#12 bundle and two PEM files directly into
++// Documents. Never remove a file based on its name, or follow a shared symlink.
++// An empty result means absent or unrelated. A nil result means retry later.
++static NSData *readLegacyFile(NSURL *url) {
++    int fd = open(url.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
++    if (fd < 0) {
++        return errno == ENOENT || errno == ELOOP ? NSData.data : nil;
++    }
++    struct stat info;
++    NSData *contents = nil;
++    if (fstat(fd, &info) == 0) {
++        if (!S_ISREG(info.st_mode) || info.st_size <= 0 || info.st_size > 65536) {
++            contents = NSData.data;
++        } else {
++            NSMutableData *buffer = [NSMutableData dataWithLength:(NSUInteger)info.st_size];
++            if (read(fd, buffer.mutableBytes, buffer.length) == info.st_size) {
++                contents = buffer;
++            }
+         }
+-    });
++    }
++    close(fd);
++    return contents;
++}
++
++static BOOL removeLegacyFile(NSURL *url, NSData *expected) {
++    if (!expected.length) {
++        return YES;
++    }
++    __block BOOL ok = YES;
++    NSError *error = nil;
++    NSFileCoordinator *coordinator = [[NSFileCoordinator alloc] initWithFilePresenter:nil];
++    [coordinator coordinateWritingItemAtURL:url options:NSFileCoordinatorWritingForDeleting
++        error:&error byAccessor:^(NSURL *file) {
++            NSData *current = readLegacyFile(file);
++            ok = current != nil;
++            if ([current isEqualToData:expected]) {
++                ok = unlink(file.fileSystemRepresentation) == 0 || errno == ENOENT;
++            }
++        }];
++    return ok && (!error || ([error.domain isEqualToString:NSCocoaErrorDomain] &&
++        (error.code == NSFileNoSuchFileError || error.code == NSFileReadNoSuchFileError)));
++}
++
++static int noPassword(char *buffer, int size, int rwflag, void *userdata) {
++    return 0;
++}
++
+++ (BOOL) retireLegacyIdentityAtURL:(NSURL *)documents {
++    NSURL *crtURL = [documents URLByAppendingPathComponent:@"client.crt"];
++    NSURL *keyURL = [documents URLByAppendingPathComponent:@"client.key"];
++    NSURL *p12URL = [documents URLByAppendingPathComponent:@"client.p12"];
++    NSData *certPEM = readLegacyFile(crtURL);
++    if (!certPEM.length) {
++        return certPEM != nil;
++    }
++    BIO *bio = BIO_new_mem_buf(certPEM.bytes, (int)certPEM.length);
++    X509 *legacyCert = bio ? PEM_read_bio_X509(bio, NULL, NULL, NULL) : NULL;
++    BIO_free(bio);
++    const char *expected = "NVIDIA GameStream Client";
++    char name[128];
++    if (!legacyCert || X509_NAME_get_text_by_NID(X509_get_subject_name(legacyCert),
++            NID_commonName, name, sizeof(name)) != (int)strlen(expected) || strcmp(name, expected) != 0) {
++        X509_free(legacyCert);
++        return YES;
++    }
++
++    NSData *keyPEM = readLegacyFile(keyURL);
++    NSData *bundle = readLegacyFile(p12URL);
++    BOOL ok = keyPEM != nil && bundle != nil;
++    const char header[] = "-----BEGIN RSA PRIVATE KEY-----";
++    if (ok && keyPEM.length >= sizeof(header)-1 &&
++        memcmp(keyPEM.bytes, header, sizeof(header)-1) == 0) {
++        bio = BIO_new_mem_buf(keyPEM.bytes, (int)keyPEM.length);
++        EVP_PKEY *legacyKey = bio ? PEM_read_bio_PrivateKey(bio, NULL, noPassword, NULL) : NULL;
++        BIO_free(bio);
++        if (legacyKey && X509_check_private_key(legacyCert, legacyKey) == 1) {
++            ok = removeLegacyFile(keyURL, keyPEM);
++        }
++        EVP_PKEY_free(legacyKey);
++    }
++
++    // Legacy mkcert.c uses an unencrypted certificate bag and a one-iteration
++    // SHA-1 MAC. Authenticate that envelope without decrypting shared-file input.
++    NSData *der = [self pemToDer:certPEM];
++    if (ok && der.length && bundle.length &&
++        [bundle rangeOfData:der options:0 range:NSMakeRange(0, bundle.length)].location != NSNotFound) {
++        const unsigned char *cursor = bundle.bytes;
++        PKCS12 *container = d2i_PKCS12(NULL, &cursor, (long)bundle.length);
++        if (container && PKCS12_mac_present(container)) {
++            const ASN1_INTEGER *iterations = NULL;
++            const X509_ALGOR *algorithm = NULL;
++            PKCS12_get0_mac(NULL, &algorithm, NULL, &iterations, container);
++            const ASN1_OBJECT *oid = NULL;
++            X509_ALGOR_get0(&oid, NULL, NULL, algorithm);
++            if (OBJ_obj2nid(oid) == NID_sha1 && (!iterations || ASN1_INTEGER_get(iterations) == 1) &&
++                PKCS12_verify_mac(container, "limelight", -1) == 1) {
++                ok = removeLegacyFile(p12URL, bundle);
++            }
++        }
++        PKCS12_free(container);
++    }
++    X509_free(legacyCert);
++    // A public certificate is harmless and may have been placed here by the user.
++    return ok;
++}
++
++// Commit all three representations together so a failed write cannot split an identity.
+++ (BOOL) prepareIdentity {
++    @synchronized (self) {
++        if (key != nil) {
++            return YES;
++        }
++
++        NSDictionary *query = @{
++            (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
++            (__bridge id)kSecAttrService: @"RustDesk.Moonlight.Pairing",
++            (__bridge id)kSecAttrAccount: @"client-identity"
++        };
++        NSMutableDictionary *lookup = [query mutableCopy];
++        lookup[(__bridge id)kSecReturnData] = @YES;
++        CFTypeRef result = NULL;
++        OSStatus status = SecItemCopyMatching((__bridge CFDictionaryRef)lookup, &result);
++        NSData *stored = CFBridgingRelease(result);
++        NSDictionary *identity;
++        if (status == errSecItemNotFound) {
++            CertKeyPair pair = generateCertKeyPair();
++            if (!pair.x509 || !pair.pkey || !pair.p12) {
++                freeCertKeyPair(pair);
++                return NO;
++            }
++            identity = @{
++                @"cert": [self getCertFromCertKeyPair:&pair],
++                @"key": [self getKeyFromCertKeyPair:&pair],
++                @"p12": [self getP12FromCertKeyPair:&pair]
++            };
++            freeCertKeyPair(pair);
++            NSData *data = [NSPropertyListSerialization dataWithPropertyList:identity
++                format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
++            if (!data || ![identity[@"cert"] length] || ![identity[@"key"] length] ||
++                ![identity[@"p12"] length]) {
++                return NO;
++            }
++            NSMutableDictionary *item = [query mutableCopy];
++            item[(__bridge id)kSecValueData] = data;
++            item[(__bridge id)kSecAttrAccessible] = (__bridge id)kSecAttrAccessibleWhenUnlockedThisDeviceOnly;
++            if (SecItemAdd((__bridge CFDictionaryRef)item, NULL) != errSecSuccess) {
++                return NO;
++            }
++        } else if (status == errSecSuccess && stored) {
++            identity = [NSPropertyListSerialization propertyListWithData:stored
++                options:NSPropertyListImmutable format:nil error:nil];
++            if (![identity isKindOfClass:NSDictionary.class]) {
++                return NO;
++            }
++            for (NSString *name in @[@"cert", @"key", @"p12"]) {
++                if (![identity[name] isKindOfClass:NSData.class] || ![identity[name] length]) {
++                    return NO;
++                }
++            }
++        } else {
++            return NO;
++        }
++        cert = identity[@"cert"];
++        p12 = identity[@"p12"];
++        key = identity[@"key"];
++        return YES;
++    }
++}
++
+++ (void) generateKeyPairUsingSSL {
++    [self prepareIdentity];
+ }
+ 
+ @end

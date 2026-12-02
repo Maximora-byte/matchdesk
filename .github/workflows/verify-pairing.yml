@@ -1,0 +1,20 @@
+name: Verify iPad pairing
+on:
+  pull_request:
+    branches: [prototype/matchdesk-brand, integrate/ipad-pairing]
+    paths:
+      - '.github/workflows/verify-pairing.yml'
+      - 'verification/**'
+      - 'flutter/ios/Runner/MoonlightEmbedded.patch'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - run: bash verification/ipad.sh
