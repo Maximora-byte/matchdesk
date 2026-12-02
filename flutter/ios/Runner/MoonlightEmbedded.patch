@@ -889,19 +889,46 @@ index 4d23846..de52c08 100644
  - (id) initWithHost:(TemporaryHost*) host;
  - (id) initWithAddress:(NSString*) hostAddressPortString httpsPort:(unsigned short) httpsPort serverCert:(NSData*) serverCert;
 diff --git a/Limelight/Network/HttpManager.m b/Limelight/Network/HttpManager.m
-index 39bd354..fe26ef5 100644
+index 39bd354..01b22f6 100644
 --- a/Limelight/Network/HttpManager.m
 +++ b/Limelight/Network/HttpManager.m
-@@ -107,7 +107,7 @@
+@@ -11,6 +11,7 @@
+ #import "CryptoManager.h"
+ #import "TemporaryApp.h"
+ #import "ServerInfoResponse.h"
++#import <objc/runtime.h>
+ 
+ #include <libxml2/libxml/xmlreader.h>
+ #include <string.h>
+@@ -22,6 +23,9 @@
+ #define LONG_TIMEOUT_SEC 60
+ #define EXTRA_LONG_TIMEOUT_SEC 180
+ 
++static char matchDeskPairedServerKey;
++static char matchDeskRedirectedKey;
++
+ @implementation HttpManager {
+     NSString* _urlSafeHostName;
+     NSString* _baseHTTPURL;
+@@ -106,8 +110,9 @@
+ }
  
  - (void) executeRequestSynchronously:(HttpRequest*)request {
++    request.matchDeskPairedHTTPSResponse = NO;
      // This is a special case to handle failure of HTTPS port fetching
 -    if (!request.request) {
 +    if (!request.request || _host.loopbackClosed) {
          if (request.response) {
              request.response.statusCode = EHOSTDOWN;
              request.response.statusMessage = @"Host is unreachable";
-@@ -121,8 +121,12 @@
+@@ -116,13 +121,19 @@
+         return;
+     }
+ 
++    NSURL *requestURL = request.request.URL;
++    __block NSHTTPURLResponse *httpResponse = nil;
+     __block NSData* requestResp = nil;
+     __block NSError* respError = nil;
      __block dispatch_semaphore_t requestLock = dispatch_semaphore_create(0);
      
      Log(LOG_D, @"Making Request: %@", request);
@@ -916,7 +943,17 @@ index 39bd354..fe26ef5 100644
          
          if (error != NULL) {
              Log(LOG_D, @"Connection error: %@", error);
-@@ -142,13 +146,40 @@
+@@ -130,6 +141,9 @@
+         }
+         else {
+             Log(LOG_D, @"Received response: %@", response);
++            if ([response isKindOfClass:NSHTTPURLResponse.class]) {
++                httpResponse = (NSHTTPURLResponse *)response;
++            }
+ 
+             if (data != NULL) {
+                 Log(LOG_D, @"\n\nReceived data: %@\n\n", [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]);
+@@ -142,13 +156,45 @@
          }
          
          dispatch_semaphore_signal(requestLock);
@@ -947,6 +984,11 @@ index 39bd354..fe26ef5 100644
      [urlSession invalidateAndCancel];
      
      if (!respError && request.response) {
++        request.matchDeskPairedHTTPSResponse =
++            httpResponse.statusCode == 200 && [requestURL.scheme isEqualToString:@"https"] &&
++            [httpResponse.URL isEqual:requestURL] &&
++            objc_getAssociatedObject(urlSession, &matchDeskPairedServerKey) != nil &&
++            objc_getAssociatedObject(urlSession, &matchDeskRedirectedKey) == nil;
          [request.response populateWithData:requestResp];
 +
 +        if (_host.loopbackOnly && _host.uuid.length != 0 &&
@@ -959,19 +1001,95 @@ index 39bd354..fe26ef5 100644
          
          // If the fallback error code was detected, issue the fallback request
          if (request.response.statusCode == request.fallbackError && request.fallbackRequest != NULL) {
-@@ -349,6 +380,12 @@
+@@ -349,10 +395,18 @@
      return identityApp;
  }
  
 +- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task
 +    willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLRequest *)request
 +    completionHandler:(void (^)(NSURLRequest *))completionHandler {
++    objc_setAssociatedObject(session, &matchDeskRedirectedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 +    completionHandler(_host.loopbackOnly ? nil : request);
 +}
 +
  - (void)URLSession:(NSURLSession *)session didReceiveChallenge:(NSURLAuthenticationChallenge *)challenge completionHandler:(nonnull void (^)(NSURLSessionAuthChallengeDisposition, NSURLCredential * __nullable))completionHandler {
      // Allow untrusted server certificates
      if([challenge.protectionSpace.authenticationMethod isEqualToString:NSURLAuthenticationMethodServerTrust])
+     {
++        objc_setAssociatedObject(session, &matchDeskPairedServerKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+         if (SecTrustGetCertificateCount(challenge.protectionSpace.serverTrust) != 1) {
+             Log(LOG_E, @"Server certificate count mismatch");
+             completionHandler(NSURLSessionAuthChallengePerformDefaultHandling, NULL);
+@@ -373,7 +427,7 @@
+             return;
+         }
+         
+-        if (!CFEqual(actualCertData, (__bridge CFDataRef)_serverCert)) {
++        if (_serverCert.length == 0 || !CFEqual(actualCertData, (__bridge CFDataRef)_serverCert)) {
+             Log(LOG_E, @"Server certificate mismatch");
+             CFRelease(actualCertData);
+             completionHandler(NSURLSessionAuthChallengePerformDefaultHandling, NULL);
+@@ -382,6 +436,7 @@
+         
+         CFRelease(actualCertData);
+         
++        objc_setAssociatedObject(session, &matchDeskPairedServerKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+         // Allow TLS handshake to proceed
+         completionHandler(NSURLSessionAuthChallengeUseCredential,
+                           [NSURLCredential credentialForTrust: challenge.protectionSpace.serverTrust]);
+diff --git a/Limelight/Network/HttpRequest.h b/Limelight/Network/HttpRequest.h
+index ace3da2..9124d3e 100644
+--- a/Limelight/Network/HttpRequest.h
++++ b/Limelight/Network/HttpRequest.h
+@@ -14,6 +14,7 @@
+ @property (nonatomic) NSURLRequest* request;
+ @property (nonatomic) int fallbackError;
+ @property (nonatomic) NSURLRequest* fallbackRequest;
++@property (nonatomic) BOOL matchDeskPairedHTTPSResponse;
+ 
+ + (instancetype) requestForResponse:(id<Response>)response withUrlRequest:(NSURLRequest*)req fallbackError:(int)error fallbackRequest:(NSURLRequest*) fallbackReq;
+ + (instancetype) requestForResponse:(id<Response>)response withUrlRequest:(NSURLRequest*)req;
+diff --git a/Limelight/Network/HttpResponse.h b/Limelight/Network/HttpResponse.h
+index 70478a5..15bfac6 100644
+--- a/Limelight/Network/HttpResponse.h
++++ b/Limelight/Network/HttpResponse.h
+@@ -22,6 +22,8 @@ static NSString* TAG_STATUS_MESSAGE = @"status_message";
+ @interface HttpResponse : NSObject <Response>
+ 
+ - (void) populateWithData:(NSData*)data;
++@property (nonatomic, readonly) BOOL matchDeskPrivacyActive;
++
+ - (void) parseData;
+ - (NSString*) getStringTag:(NSString*)tag;
+ - (BOOL) getIntTag:(NSString *)tag value:(NSInteger*)value;
+diff --git a/Limelight/Network/HttpResponse.m b/Limelight/Network/HttpResponse.m
+index 5cb398d..b2f881d 100644
+--- a/Limelight/Network/HttpResponse.m
++++ b/Limelight/Network/HttpResponse.m
+@@ -8,6 +8,7 @@
+ 
+ #import "HttpResponse.h"
+ #import "TemporaryApp.h"
++#import "MatchDeskPrivacyState.h"
+ #import <libxml2/libxml/xmlreader.h>
+ 
+ @implementation HttpResponse {
+@@ -39,6 +40,7 @@
+ }
+ 
+ - (void) parseData {
++    _matchDeskPrivacyActive = NO;
+     _elements = [[NSMutableDictionary alloc] init];
+     xmlDocPtr docPtr = xmlParseMemory([self.data bytes], (int)[self.data length]);
+     if (docPtr == NULL) {
+@@ -53,6 +55,7 @@
+         return;
+     }
+ 
++    _matchDeskPrivacyActive = MatchDeskPrivacyStateIsActive(node);
+     xmlChar* statusStr = xmlGetProp(node, (const xmlChar*)[TAG_STATUS_CODE UTF8String]);
+     if (statusStr != NULL) {
+         int status = (int)[[NSString stringWithUTF8String:(const char*)statusStr] longLongValue];
 diff --git a/Limelight/Network/MDNSManager.h b/Limelight/Network/MDNSManager.h
 index 1c50994..bc9a18d 100644
 --- a/Limelight/Network/MDNSManager.h
@@ -985,6 +1103,38 @@ index 1c50994..bc9a18d 100644
  
  - (id) initWithCallback:(id<MDNSCallback>) callback;
  - (void) searchForHosts;
+diff --git a/Limelight/Network/MatchDeskPrivacyState.h b/Limelight/Network/MatchDeskPrivacyState.h
+new file mode 100644
+index 0000000..8f75b62
+--- /dev/null
++++ b/Limelight/Network/MatchDeskPrivacyState.h
+@@ -0,0 +1,26 @@
++#pragma once
++
++#include <stdbool.h>
++#include <libxml/tree.h>
++
++static inline bool MatchDeskPrivacyStateIsActive(xmlNodePtr root) {
++    if (root == NULL || !xmlStrEqual(root->name, BAD_CAST "root")) {
++        return false;
++    }
++
++    xmlNodePtr state = NULL;
++    for (xmlNodePtr child = root->children; child != NULL; child = child->next) {
++        if (child->type == XML_ELEMENT_NODE && child->ns == NULL &&
++            xmlStrEqual(child->name, BAD_CAST "MatchDeskPrivacyState")) {
++            if (state != NULL) {
++                return false;
++            }
++            state = child;
++        }
++    }
++
++    xmlNodePtr value = state == NULL ? NULL : state->children;
++    return value != NULL && value->next == NULL &&
++           (value->type == XML_TEXT_NODE || value->type == XML_CDATA_SECTION_NODE) &&
++           xmlStrEqual(value->content, BAD_CAST "active");
++}
 diff --git a/Limelight/Network/ServerInfoResponse.m b/Limelight/Network/ServerInfoResponse.m
 index e210369..68251c9 100644
 --- a/Limelight/Network/ServerInfoResponse.m
@@ -1230,10 +1380,15 @@ index 4d308cd..8b38fb2 100644
 +}
  @end
 diff --git a/Limelight/Stream/StreamManager.h b/Limelight/Stream/StreamManager.h
-index 277d6fe..6c5dcab 100644
+index 277d6fe..cbec4f2 100644
 --- a/Limelight/Stream/StreamManager.h
 +++ b/Limelight/Stream/StreamManager.h
-@@ -14,6 +14,7 @@
+@@ -11,9 +11,12 @@
+ 
+ @interface StreamManager : NSOperation
+ 
++@property (atomic, readonly) BOOL matchDeskPrivacyConfirmed;
++
  - (id) initWithConfig:(StreamConfiguration*)config renderView:(UIView*)view connectionCallbacks:(id<ConnectionCallbacks>)callback;
  
  - (void) stopStream;
@@ -1242,7 +1397,7 @@ index 277d6fe..6c5dcab 100644
  - (NSString*) getStatsOverlayText;
  
 diff --git a/Limelight/Stream/StreamManager.m b/Limelight/Stream/StreamManager.m
-index e776fee..69a0720 100644
+index e776fee..65aebe2 100644
 --- a/Limelight/Stream/StreamManager.m
 +++ b/Limelight/Stream/StreamManager.m
 @@ -7,6 +7,7 @@
@@ -1253,7 +1408,7 @@ index e776fee..69a0720 100644
  #import "CryptoManager.h"
  #import "HttpManager.h"
  #import "Utils.h"
-@@ -17,14 +18,18 @@
+@@ -17,14 +18,22 @@
  #import "HttpRequest.h"
  #import "IdManager.h"
  
@@ -1262,6 +1417,10 @@ index e776fee..69a0720 100644
 +
  #include <Limelight.h>
  
++@interface StreamManager ()
++@property (atomic, readwrite) BOOL matchDeskPrivacyConfirmed;
++@end
++
  @implementation StreamManager {
      StreamConfiguration* _config;
  
@@ -1273,8 +1432,11 @@ index e776fee..69a0720 100644
  }
  
  - (id) initWithConfig:(StreamConfiguration*)config renderView:(UIView*)view connectionCallbacks:(id<ConnectionCallbacks>)callbacks {
-@@ -40,8 +45,8 @@
+@@ -38,10 +47,11 @@
+ }
+ 
  - (void)main {
++    self.matchDeskPrivacyConfirmed = NO;
      [CryptoManager generateKeyPairUsingSSL];
      
 -    HttpManager* hMan = [[HttpManager alloc] initWithAddress:_config.host httpsPort:_config.httpsPort
@@ -1284,7 +1446,7 @@ index e776fee..69a0720 100644
      
      ServerInfoResponse* serverInfoResp = [[ServerInfoResponse alloc] init];
      [hMan executeRequestSynchronously:[HttpRequest requestForResponse:serverInfoResp withUrlRequest:[hMan newServerInfoRequest:false]
-@@ -81,6 +86,9 @@
+@@ -81,24 +91,41 @@
      _config.gfeVersion = gfeVersion;
      
      // resumeApp and launchApp handle calling launchFailed
@@ -1292,9 +1454,18 @@ index e776fee..69a0720 100644
 +        return;
 +    }
      NSString* sessionUrl;
++    BOOL privacyConfirmed = NO;
      if ([serverState hasSuffix:@"_SERVER_BUSY"]) {
          // App already running, resume it
-@@ -94,11 +102,23 @@
+-        if (![self resumeApp:hMan receiveSessionUrl:&sessionUrl]) {
++        if (![self resumeApp:hMan receiveSessionUrl:&sessionUrl privacyConfirmed:&privacyConfirmed]) {
+             return;
+         }
+     } else {
+         // Start app
+-        if (![self launchApp:hMan receiveSessionUrl:&sessionUrl]) {
++        if (![self launchApp:hMan receiveSessionUrl:&sessionUrl privacyConfirmed:&privacyConfirmed]) {
+             return;
          }
      }
      
@@ -1316,17 +1487,19 @@ index e776fee..69a0720 100644
 +        if (self.cancelled) {
 +            return;
 +        }
++        self.matchDeskPrivacyConfirmed = privacyConfirmed;
          VideoDecoderRenderer* renderer = [[VideoDecoderRenderer alloc] initWithView:self->_renderView callbacks:self->_callbacks streamAspectRatio:(float)self->_config.width / (float)self->_config.height useFramePacing:self->_config.useFramePacing];
          self->_connection = [[Connection alloc] initWithConfig:self->_config renderer:renderer connectionCallbacks:self->_callbacks];
          NSOperationQueue* opQueue = [[NSOperationQueue alloc] init];
-@@ -108,7 +128,39 @@
+@@ -108,12 +135,47 @@
  
  - (void) stopStream
  {
 -    [_connection terminate];
 +    [self stopStreamWithCompletion:nil];
-+}
-+
+ }
+ 
+-- (BOOL) launchApp:(HttpManager*)hMan receiveSessionUrl:(NSString**)sessionUrl {
 +- (void)stopStreamWithCompletion:(void (^)(void))completion {
 +    if (!NSThread.isMainThread) {
 +        dispatch_async(dispatch_get_main_queue(), ^{
@@ -1336,6 +1509,7 @@ index e776fee..69a0720 100644
 +    }
 +
 +    [self cancel];
++    self.matchDeskPrivacyConfirmed = NO;
 +    if (_stopping == nil) {
 +        dispatch_group_t stopping = dispatch_group_create();
 +        _stopping = stopping;
@@ -1357,10 +1531,44 @@ index e776fee..69a0720 100644
 +    if (completion != nil) {
 +        dispatch_group_notify(_stopping, dispatch_get_main_queue(), completion);
 +    }
++}
++
++- (BOOL) launchApp:(HttpManager*)hMan receiveSessionUrl:(NSString**)sessionUrl privacyConfirmed:(BOOL *)privacyConfirmed {
+     HttpResponse* launchResp = [[HttpResponse alloc] init];
+-    [hMan executeRequestSynchronously:[HttpRequest requestForResponse:launchResp withUrlRequest:[hMan newLaunchOrResumeRequest:@"launch" config:_config]]];
++    HttpRequest *request = [HttpRequest requestForResponse:launchResp
++                                           withUrlRequest:[hMan newLaunchOrResumeRequest:@"launch" config:_config]];
++    [hMan executeRequestSynchronously:request];
+     NSString *gameSession = [launchResp getStringTag:@"gamesession"];
+     if (![launchResp isStatusOk]) {
+         [_callbacks launchFailed:launchResp.statusMessage];
+@@ -126,12 +188,15 @@
+     }
+     
+     *sessionUrl = [launchResp getStringTag:@"sessionUrl0"];
++    *privacyConfirmed = request.matchDeskPairedHTTPSResponse && launchResp.matchDeskPrivacyActive;
+     return TRUE;
  }
  
- - (BOOL) launchApp:(HttpManager*)hMan receiveSessionUrl:(NSString**)sessionUrl {
-@@ -178,13 +230,20 @@
+-- (BOOL) resumeApp:(HttpManager*)hMan receiveSessionUrl:(NSString**)sessionUrl {
++- (BOOL) resumeApp:(HttpManager*)hMan receiveSessionUrl:(NSString**)sessionUrl privacyConfirmed:(BOOL *)privacyConfirmed {
+     HttpResponse* resumeResp = [[HttpResponse alloc] init];
+-    [hMan executeRequestSynchronously:[HttpRequest requestForResponse:resumeResp withUrlRequest:[hMan newLaunchOrResumeRequest:@"resume" config:_config]]];
++    HttpRequest *request = [HttpRequest requestForResponse:resumeResp
++                                           withUrlRequest:[hMan newLaunchOrResumeRequest:@"resume" config:_config]];
++    [hMan executeRequestSynchronously:request];
+     NSString* resume = [resumeResp getStringTag:@"resume"];
+     if (![resumeResp isStatusOk]) {
+         [_callbacks launchFailed:resumeResp.statusMessage];
+@@ -144,6 +209,7 @@
+     }
+     
+     *sessionUrl = [resumeResp getStringTag:@"sessionUrl0"];
++    *privacyConfirmed = request.matchDeskPairedHTTPSResponse && resumeResp.matchDeskPrivacyActive;
+     return TRUE;
+ }
+ 
+@@ -178,13 +244,20 @@
          hostProcessingString = @"";
      }
      
@@ -2024,7 +2232,7 @@ index 1a79162..81586c2 100644
  @interface SettingsViewController : UIViewController
  @property (strong, nonatomic) IBOutlet UILabel *bitrateLabel;
 diff --git a/Limelight/ViewControllers/StreamFrameViewController.m b/Limelight/ViewControllers/StreamFrameViewController.m
-index a4c8f34..09124f3 100644
+index a4c8f34..a07cb1f 100644
 --- a/Limelight/ViewControllers/StreamFrameViewController.m
 +++ b/Limelight/ViewControllers/StreamFrameViewController.m
 @@ -12,6 +12,7 @@
@@ -2170,7 +2378,7 @@ index a4c8f34..09124f3 100644
  @implementation StreamFrameViewController {
      ControllerSupport *_controllerSupport;
      StreamManager *_streamMan;
-@@ -46,19 +175,37 @@
+@@ -46,19 +175,38 @@
      StreamView *_streamView;
      UIScrollView *_scrollView;
      BOOL _userIsInteracting;
@@ -2181,6 +2389,7 @@ index a4c8f34..09124f3 100644
      UIScreenEdgePanGestureRecognizer *_exitSwipeRecognizer;
 +    UIStackView *_matchDeskStreamToolbar;
 +    UIButton *_matchDeskStreamMenu;
++    UIImageView *_matchDeskPrivacyBadge;
 +    MatchDeskTouchLayoutEditor *_matchDeskTouchEditor;
  #endif
  }
@@ -2208,7 +2417,7 @@ index a4c8f34..09124f3 100644
  #endif
  }
  
-@@ -156,21 +303,36 @@
+@@ -156,21 +304,36 @@
                                     connectionCallbacks:self];
      NSOperationQueue* opQueue = [[NSOperationQueue alloc] init];
      [opQueue addOperation:_streamMan];
@@ -2251,7 +2460,7 @@ index a4c8f34..09124f3 100644
  
  #if 0
      // FIXME: This doesn't work reliably on iPad for some reason. Showing and hiding the keyboard
-@@ -209,6 +371,217 @@
+@@ -209,6 +372,227 @@
      [self.view addSubview:_stageLabel];
      [self.view addSubview:_spinner];
      [self.view addSubview:_tipLabel];
@@ -2323,6 +2532,16 @@ index a4c8f34..09124f3 100644
 +    }
 +
 +    _matchDeskStreamToolbar = [[UIStackView alloc] initWithArrangedSubviews:@[_matchDeskStreamMenu, back]];
++    if (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad) {
++        UIImage *shield = [UIImage systemImageNamed:@"lock.shield.fill"];
++        _matchDeskPrivacyBadge = [[UIImageView alloc] initWithImage:shield];
++        _matchDeskPrivacyBadge.tintColor = UIColor.systemMintColor;
++        _matchDeskPrivacyBadge.contentMode = UIViewContentModeCenter;
++        _matchDeskPrivacyBadge.isAccessibilityElement = YES;
++        _matchDeskPrivacyBadge.accessibilityLabel = @"Host privacy confirmed at stream start";
++        _matchDeskPrivacyBadge.hidden = YES;
++        [_matchDeskStreamToolbar insertArrangedSubview:_matchDeskPrivacyBadge atIndex:0];
++    }
 +    _matchDeskStreamToolbar.spacing = 8;
 +    _matchDeskStreamToolbar.translatesAutoresizingMaskIntoConstraints = NO;
 +    [self.view addSubview:_matchDeskStreamToolbar];
@@ -2469,7 +2688,7 @@ index a4c8f34..09124f3 100644
  }
  
  - (UIView *)viewForZoomingInScrollView:(UIScrollView *)scrollView {
-@@ -216,8 +589,13 @@
+@@ -216,8 +600,13 @@
  }
  
  - (void)willMoveToParentViewController:(UIViewController *)parent {
@@ -2483,7 +2702,7 @@ index a4c8f34..09124f3 100644
          [_controllerSupport cleanup];
          [UIApplication sharedApplication].idleTimerDisabled = NO;
          [_streamMan stopStream];
-@@ -253,12 +631,31 @@
+@@ -253,12 +642,31 @@
  }
  #endif
  
@@ -2520,7 +2739,7 @@ index a4c8f34..09124f3 100644
  }
  
  - (void)updateOverlayText:(NSString*)text {
-@@ -287,6 +684,24 @@
+@@ -287,6 +695,24 @@
          [self.view addSubview:_overlayView];
      }
      
@@ -2545,7 +2764,7 @@ index a4c8f34..09124f3 100644
      if (text != nil) {
          // We set our bounds to the maximum width in order to work around a bug where
          // sizeToFit interacts badly with the UITextView's line breaks, causing the
-@@ -306,13 +721,45 @@
+@@ -306,13 +732,46 @@
  }
  
  - (void) returnToMainFrame {
@@ -2568,6 +2787,7 @@ index a4c8f34..09124f3 100644
 +    }
 +    _returningToMain = YES;
 +#if !TARGET_OS_TV
++    _matchDeskPrivacyBadge.hidden = YES;
 +    [self closeMatchDeskTouchEditor];
 +    [_streamView matchDeskReleaseInputs];
 +    if (self.streamConfig.matchDeskTouchProfileKey != nil) {
@@ -2592,7 +2812,7 @@ index a4c8f34..09124f3 100644
  }
  
  // This will fire if the user opens control center or gets a low battery message
-@@ -322,6 +769,10 @@
+@@ -322,6 +781,10 @@
      }
      
  #if !TARGET_OS_TV
@@ -2603,7 +2823,7 @@ index a4c8f34..09124f3 100644
      // Terminate the stream if the app is inactive for 60 seconds
      Log(LOG_I, @"Starting inactivity termination timer");
      _inactivityTimer = [NSTimer scheduledTimerWithTimeInterval:60
-@@ -341,6 +792,15 @@
+@@ -341,6 +804,15 @@
  }
  
  - (void)applicationDidBecomeActive:(NSNotification *)notification {
@@ -2619,7 +2839,7 @@ index a4c8f34..09124f3 100644
      // Stop the background timer, since we're foregrounded again
      if (_inactivityTimer != nil) {
          Log(LOG_I, @"Stopping inactivity timer after becoming active again");
-@@ -350,7 +810,7 @@
+@@ -350,7 +822,7 @@
  }
  
  // This fires when the home button is pressed
@@ -2628,7 +2848,7 @@ index a4c8f34..09124f3 100644
      Log(LOG_I, @"Terminating stream immediately for backgrounding");
  
      if (_inactivityTimer != nil) {
-@@ -370,6 +830,9 @@
+@@ -370,6 +842,9 @@
  - (void) connectionStarted {
      Log(LOG_I, @"Connection started");
      dispatch_async(dispatch_get_main_queue(), ^{
@@ -2638,7 +2858,7 @@ index a4c8f34..09124f3 100644
          // Leave the spinner spinning until it's obscured by
          // the first frame of video.
          self->_stageLabel.hidden = YES;
-@@ -379,13 +842,24 @@
+@@ -379,24 +854,45 @@
          
          [self->_controllerSupport connectionEstablished];
          
@@ -2655,8 +2875,9 @@ index a4c8f34..09124f3 100644
 +            if ([saved isKindOfClass:NSNumber.class]) {
 +                showStats = saved.boolValue;
 +            }
++            self->_matchDeskPrivacyBadge.hidden = !self->_streamMan.matchDeskPrivacyConfirmed;
 +            self->_matchDeskStreamMenu.enabled = YES;
-         }
++        }
 +#endif
 +        if (showStats) {
 +            [self setStatsOverlayEnabled:YES];
@@ -2664,13 +2885,18 @@ index a4c8f34..09124f3 100644
 +#if !TARGET_OS_TV
 +        if (self->_matchDeskStreamToolbar != nil) {
 +            [self updateMatchDeskStreamMenu];
-+        }
+         }
 +#endif
      });
  }
  
-@@ -393,10 +867,14 @@
+ - (void)connectionTerminated:(int)errorCode {
      Log(LOG_I, @"Connection terminated: %d", errorCode);
++#if !TARGET_OS_TV
++    dispatch_async(dispatch_get_main_queue(), ^{
++        self->_matchDeskPrivacyBadge.hidden = YES;
++    });
++#endif
      
      unsigned int portFlags = LiGetPortFlagsFromTerminationErrorCode(errorCode);
 -    unsigned int portTestResults = LiTestClientConnectivity(CONN_TEST_SERVER, 443, portFlags);
@@ -2685,7 +2911,7 @@ index a4c8f34..09124f3 100644
          [UIApplication sharedApplication].idleTimerDisabled = NO;
          
          NSString* title;
-@@ -464,6 +942,9 @@
+@@ -464,6 +960,9 @@
          [conTermAlert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
              [self returnToMainFrame];
          }]];
@@ -2695,7 +2921,7 @@ index a4c8f34..09124f3 100644
          [self presentViewController:conTermAlert animated:YES completion:nil];
      });
  
-@@ -476,6 +957,12 @@
+@@ -476,6 +975,12 @@
          NSString* lowerCase = [NSString stringWithFormat:@"%s in progress...", stageName];
          NSString* titleCase = [[[lowerCase substringToIndex:1] uppercaseString] stringByAppendingString:[lowerCase substringFromIndex:1]];
          [self->_stageLabel setText:titleCase];
@@ -2708,7 +2934,7 @@ index a4c8f34..09124f3 100644
          [self->_stageLabel sizeToFit];
          self->_stageLabel.center = CGPointMake(self.view.frame.size.width / 2, self->_stageLabel.center.y);
      });
-@@ -487,10 +974,14 @@
+@@ -487,10 +992,14 @@
  - (void) stageFailed:(const char*)stageName withError:(int)errorCode portTestFlags:(int)portTestFlags {
      Log(LOG_I, @"Stage %s failed: %d", stageName, errorCode);
      
@@ -2724,7 +2950,7 @@ index a4c8f34..09124f3 100644
          [UIApplication sharedApplication].idleTimerDisabled = NO;
          
          NSString* message = [NSString stringWithFormat:@"%s failed with error %d", stageName, errorCode];
-@@ -521,6 +1012,9 @@
+@@ -521,6 +1030,9 @@
      
      dispatch_async(dispatch_get_main_queue(), ^{
          // Allow the display to go to sleep now
@@ -2734,7 +2960,7 @@ index a4c8f34..09124f3 100644
          [UIApplication sharedApplication].idleTimerDisabled = NO;
          
          UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Connection Error"
-@@ -616,7 +1110,9 @@
+@@ -616,7 +1128,9 @@
  - (void) setHdrMode:(bool)enabled {
      Log(LOG_I, @"HDR is now: %s", enabled ? "active" : "inactive");
      dispatch_async(dispatch_get_main_queue(), ^{
