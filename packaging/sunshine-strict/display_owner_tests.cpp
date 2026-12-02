@@ -3,12 +3,21 @@
 
 #include <array>
 #include <cassert>
+#include <iostream>
 
 int wmain(int argc, wchar_t *argv[]) {
   using matchdesk_display_owner::lease;
   if (argc == 3) {
+    const std::wstring_view action(argv[1]);
     const auto child = lease::open(argv[2], false);
-    ExitProcess(child && child->claim() ? 0 : 1);
+    if ((action != L"--claim" && action != L"--hold") || !child || !child->claim()) {
+      ExitProcess(1);
+    }
+    if (action == L"--hold") {
+      std::cout << "HELD" << std::endl;
+      std::cin.get();
+    }
+    ExitProcess(0);
   }
 
   const auto check_acl = [](const wchar_t *sddl, bool permitted) {
@@ -73,6 +82,17 @@ int wmain(int argc, wchar_t *argv[]) {
   assert(recovery && recovery->has_record());
   assert(recovery->clear_after_restore());
   recovery.reset();
+
+  auto live_after_restore = lease::open(scope, false);
+  assert(live_after_restore && live_after_restore->claim());
+  assert(live_after_restore->clear_after_restore());
+  if (run_child() != 0) {
+    return 42;  // An idle live producer must no longer reserve the physical display.
+  }
+  assert(!live_after_restore->claim());
+  recovery = lease::open(scope, false);
+  assert(recovery && recovery->has_record());
+  assert(recovery->clear_after_restore());
 
   assert(snapshot.store({1}));
   assert(!lease::open(scope, false));  // A snapshot without an owner is never replayed.
