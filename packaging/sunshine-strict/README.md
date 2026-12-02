@@ -5,7 +5,7 @@
 ## 构建与检查
 
 1. 从 [Sunshine 上游](https://github.com/SunshineStream/Sunshine)检出标签 `v2026.914.233613` 对应的提交 `63d35f702ee9e362e43263742981836ec0710384`。按上游 Windows 构建流程准备该提交的子模块、MSVC、Windows SDK 和编码依赖。
-2. 从 Sunshine 根目录对本目录的 `sunshine-v2026.914.233613.patch` 执行 `git apply --check --whitespace=error` 后再应用，并将 `matchdesk_strict_display.h` 复制到 Sunshine 的 `src` 目录。
+2. 从 Sunshine 根目录对本目录的 `sunshine-v2026.914.233613.patch` 执行 `git apply --check --whitespace=error` 后再应用，并将 `matchdesk_strict_display.h` 和 `matchdesk_display_owner.h` 复制到 Sunshine 的 `src` 目录。
 3. 初始化 Sunshine 子模块，并在 `third-party/libdisplaydevice` 中应用 `libdisplaydevice-6e9722f-topology-recovery.patch`。该补丁固定对应 `6e9722f89103320c948dc1199066c9e17a69e88a`。
 4. 编译 Sunshine 的完整 Windows 发行目标。策略测试使用 Win32 `User32` 和 `Advapi32`，配套流水线还验证文件原子替换与显示器拓扑变更的写入顺序。
 
@@ -46,6 +46,10 @@ dd_resolution_option = disabled
 dd_refresh_rate_option = disabled
 dd_hdr_option = disabled
 ~~~
+
+受管理模式仅支持由 Windows 服务以 LocalSystem 身份启动到当前物理控制台的 Sunshine。在安装该预览构建后，用管理员 Windows PowerShell 运行本目录的 `Initialize-DisplayRecoveryScope.ps1`。它在 ProgramData 创建 `MatchDeskDisplayRecovery`，只授予 LocalSystem 和内置管理员访问权限。启用前结束旧的受管理串流，确认旧构建已经恢复显示布局及清除原配置目录中的 `display_device.state`。
+
+一个预览服务进程在运行期间独占控制台恢复范围。内核在进程退出时释放文件句柄，已写入的所有者记录会保留。进程先发布 `console.owner`，再在同一目录写入 `sunshine.state`，最后改变显示拓扑。重启后只会重放 Sunshine 所拥有的记录。成功恢复并清除快照后，才会清除所有者记录。遇到其他所有者、损坏记录或不可验证的路径时，服务会保留记录并拒绝更改显示布局。记录和驱动状态应由本机管理员检查，恢复前保留本机输入渠道。
 
 受管理模式每次只允许一个待建立或正在运行的串流。管理范围是活动显示输出的拓扑，分辨率、刷新率和 HDR 配置在 Windows 上预设。Sunshine 切换布局前核对已批准的虚拟屏仍处于活动状态、GDI 捕获源一致且没有镜像到其他目标。在切换前，Sunshine 将显示拓扑恢复记录写入同目录临时文件并刷到磁盘，再原子替换恢复文件。写入失败、旧记录仍待恢复或记录无法读取时，启动请求失败。切换成功后确认该虚拟屏是唯一活动目标，再允许启动。捕获和发送帧时沿用严格模式的检查。显示准备、编码器初始化或启动失败，以及 RTSP 握手超时，都会请求恢复原布局。已连接的会话断开时，Sunshine 根据断开恢复设置还原。服务重启后 Sunshine 使用保存在磁盘上的显示状态重试还原。
 
