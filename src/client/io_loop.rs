@@ -63,7 +63,7 @@ use scrap::CodecFormat;
 use std::{
     collections::{HashMap, HashSet},
     ffi::c_void,
-    num::NonZeroI64,
+    num::{NonZeroI64, NonZeroU64},
     path::PathBuf,
     sync::{
         atomic::{AtomicUsize, Ordering},
@@ -83,6 +83,8 @@ pub struct Remote<T: InvokeUiSession> {
     write_jobs: Vec<fs::TransferJob>,
     remove_jobs: HashMap<i32, RemoveJob>,
     timer: crate::RustDeskInterval,
+    upload_limit: Option<NonZeroU64>,
+    next_upload_at: Option<Instant>,
     last_update_jobs_status: (Instant, HashMap<i32, u64>),
     // Set after PeerInfo for this round, not when the transport connects.
     is_connected: bool,
@@ -138,6 +140,10 @@ impl<T: InvokeUiSession> Remote<T> {
             write_jobs: Vec::new(),
             remove_jobs: Default::default(),
             timer: crate::rustdesk_interval(time::interval(SEC30)),
+            upload_limit: client::file_upload_limit::upload_limit(&LocalConfig::get_option(
+                keys::OPTION_FILE_UPLOAD_LIMIT_MIB,
+            )),
+            next_upload_at: None,
             last_update_jobs_status: (Instant::now(), Default::default()),
             is_connected: false,
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -339,9 +345,27 @@ impl<T: InvokeUiSession> Remote<T> {
                                 break;
                             }
                             if !self.read_jobs.is_empty() {
+                                if let Some(next) = self.next_upload_at.filter(|next| *next > Instant::now()) {
+                                    // A newly queued job may wake the timer early.
+                                    self.timer = crate::rustdesk_interval(time::interval_at(next, MILLI1));
+                                    continue;
+                                }
+                                let progress = self.upload_limit.and_then(|_| {
+                                    self.read_jobs.iter().find(|job| !job.is_last_job)
+                                        .map(|job| (job.id(), job.transferred()))
+                                });
                                 if let Err(err) = fs::handle_read_jobs(&mut self.read_jobs, &mut peer).await {
                                     self.handler.msgbox("error", "Connection Error", &err.to_string(), "");
                                     break;
+                                }
+                                if let (Some(limit), Some((id, before))) = (self.upload_limit, progress) {
+                                    let bytes = fs::get_job_immutable(id, &self.read_jobs)
+                                        .map_or(0, |job| job.transferred().saturating_sub(before));
+                                    if bytes != 0 {
+                                        let next = Instant::now() + client::file_upload_limit::upload_block_delay(limit, bytes);
+                                        self.next_upload_at = Some(next);
+                                        self.timer = crate::rustdesk_interval(time::interval_at(next, MILLI1));
+                                    }
                                 }
                                 self.update_jobs_status();
                             } else {

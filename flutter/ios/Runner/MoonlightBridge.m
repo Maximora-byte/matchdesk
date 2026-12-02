@@ -1,10 +1,15 @@
 #import "MoonlightBridge.h"
+#import "CryptoManager.h"
 #import "MainFrameViewController.h"
 #import <AVFoundation/AVFoundation.h>
 
 #include <arpa/inet.h>
 
 @implementation MoonlightBridge
+
++ (BOOL)retireLegacyIdentityAtURL:(NSURL *)documents {
+    return [CryptoManager retireLegacyIdentityAtURL:documents];
+}
 
 + (NSString *)normalizedAddress:(NSString *)input {
     NSString *address = [input stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
@@ -78,14 +83,10 @@
     return port == nil ? labels : [NSString stringWithFormat:@"%@:%@", labels, port];
 }
 
-+ (NSError *)presentFrom:(UIViewController *)presenter address:(NSString *)address
-           streamProfile:(NSDictionary<NSString *, NSNumber *> *)streamProfile completion:(void (^)(void))completion {
-    return [self presentFrom:presenter address:address loopbackOnly:NO streamProfile:streamProfile onExit:nil completion:completion];
-}
-
 + (NSError *)presentFrom:(UIViewController *)presenter address:(NSString *)address loopbackOnly:(BOOL)loopbackOnly
            streamProfile:(NSDictionary<NSString *, NSNumber *> *)streamProfile
-                  onExit:(void (^)(void))onExit completion:(void (^)(void))completion {
+          openFilesTitle:(NSString *)openFilesTitle
+                  onExit:(void (^)(BOOL openFiles))onExit completion:(void (^)(void))completion {
     if (loopbackOnly && ![address isEqualToString:@"127.0.0.1:47989"] && ![address isEqualToString:@"127.0.0.1"]) {
         return [self errorWithMessage:@"The Tailnet forwarder did not provide the expected loopback endpoint."];
     }
@@ -95,6 +96,10 @@
     NSString *storyboardName = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad ? @"iPad" : @"iPhone";
     if ([NSBundle.mainBundle URLForResource:storyboardName withExtension:@"storyboardc"] == nil) {
         return [self errorWithMessage:@"The embedded Moonlight storyboard is missing."];
+    }
+
+    if (![CryptoManager prepareIdentity]) {
+        return [self errorWithMessage:@"Moonlight could not access its pairing identity. Unlock the device and try again."];
     }
 
     UIStoryboard *storyboard = [UIStoryboard storyboardWithName:storyboardName bundle:NSBundle.mainBundle];
@@ -116,8 +121,11 @@
     NSString *audioCategory = audioSession.category;
     NSString *audioMode = audioSession.mode;
     AVAudioSessionCategoryOptions audioOptions = audioSession.categoryOptions;
+    hostPicker.matchDeskOpenFilesTitle = openFilesTitle;
+    __weak MainFrameViewController *weakHostPicker = hostPicker;
     __weak SWRevealViewController *weakReveal = reveal;
     hostPicker.embeddedExitHandler = ^{
+        BOOL openFiles = weakHostPicker.matchDeskOpenFilesRequested;
         void (^finishExit)(void) = ^{
             if (![audioSession.category isEqualToString:audioCategory] ||
                 ![audioSession.mode isEqualToString:audioMode] || audioSession.categoryOptions != audioOptions) {
@@ -126,9 +134,7 @@
                     NSLog(@"Moonlight could not restore RustDesk audio: %@", error);
                 }
             }
-            if (onExit != nil) {
-                onExit();
-            }
+            onExit(openFiles);
         };
         UIViewController *currentPresenter = weakReveal.presentingViewController;
         if (currentPresenter == nil) {

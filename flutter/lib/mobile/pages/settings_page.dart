@@ -796,6 +796,23 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
                 onPressed: (context) {
                   changeSocks5Proxy();
                 }),
+          if (!disabledSettings && !bind.isIncomingOnly())
+            _getPopupDialogRadioEntry(
+              title: 'File upload limit',
+              list: [
+                _RadioEntry('Unlimited', ''),
+                for (final speed in [1, 2, 4, 8, 16])
+                  _RadioEntry('$speed MiB/s', '$speed'),
+              ],
+              getter: () =>
+                  bind.mainGetLocalOption(key: kOptionFileUploadLimitMib),
+              asyncSetter: isOptionFixed(kOptionFileUploadLimitMib)
+                  ? null
+                  : (value) => bind.mainSetLocalOption(
+                        key: kOptionFileUploadLimitMib,
+                        value: value,
+                      ),
+            ),
           if (isAndroid && !bind.isOutgoingOnly())
             SettingsTile(
                 title: Text(translate('Deploy')),

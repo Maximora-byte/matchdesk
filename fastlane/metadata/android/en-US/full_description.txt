@@ -2,4 +2,4 @@ Use MatchDesk on your phone or tablet to control a remote computer or stream gam
 
 Connect to a computer running RustDesk using its device ID. For game streaming, pair MatchDesk with Sunshine and select a published app or game. MatchDesk uses the open-source RustDesk and Moonlight projects.
 
-https://github.com/Maximora-byte/rustdesk-moonlight-ipad
+https://github.com/Maximora-byte/matchdesk
