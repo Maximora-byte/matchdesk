@@ -6,7 +6,8 @@
 
 1. 从 [Sunshine 上游](https://github.com/SunshineStream/Sunshine)检出标签 `v2026.914.233613` 对应的提交 `63d35f702ee9e362e43263742981836ec0710384`。按上游 Windows 构建流程准备该提交的子模块、MSVC、Windows SDK 和编码依赖。
 2. 从 Sunshine 根目录对本目录的 `sunshine-v2026.914.233613.patch` 执行 `git apply --check --whitespace=error` 后再应用，并将 `matchdesk_strict_display.h` 复制到 Sunshine 的 `src` 目录。
-3. 编译 Sunshine 的完整 Windows 发行目标。此开发包中的策略测试单独链接 Win32 `User32`，它与完整应用构建分别验收。
+3. 初始化 Sunshine 子模块，并在 `third-party/libdisplaydevice` 中应用 `libdisplaydevice-6e9722f-topology-recovery.patch`。该补丁固定对应 `6e9722f89103320c948dc1199066c9e17a69e88a`。
+4. 编译 Sunshine 的完整 Windows 发行目标。策略测试使用 Win32 `User32` 和 `Advapi32`，配套流水线还验证文件原子替换与显示器拓扑变更的写入顺序。
 
 在 Windows 的 Visual Studio x64 开发者命令提示符，可以从本目录构建单独的只读探测器和测试。
 
@@ -41,9 +42,12 @@ matchdesk_strict_display = managed
 dd_configuration_option = ensure_only_display
 dd_config_revert_on_disconnect = enabled
 dd_config_revert_delay = 0
+dd_resolution_option = disabled
+dd_refresh_rate_option = disabled
+dd_hdr_option = disabled
 ~~~
 
-受管理模式每次只允许一个待建立或正在运行的串流。Sunshine 切换布局前核对已批准的虚拟屏仍处于活动状态、GDI 捕获源一致且没有镜像到其他目标。切换后确认该虚拟屏是唯一活动目标，再允许启动。捕获和发送帧时沿用严格模式的检查。显示准备、编码器初始化或启动失败，以及 RTSP 握手超时，都会请求恢复原布局。已连接的会话断开时，Sunshine 根据断开恢复设置还原。服务重启后 Sunshine 使用保存在磁盘上的显示状态重试还原。
+受管理模式每次只允许一个待建立或正在运行的串流。管理范围是活动显示输出的拓扑，分辨率、刷新率和 HDR 配置在 Windows 上预设。Sunshine 切换布局前核对已批准的虚拟屏仍处于活动状态、GDI 捕获源一致且没有镜像到其他目标。在切换前，Sunshine 将显示拓扑恢复记录写入同目录临时文件并刷到磁盘，再原子替换恢复文件。写入失败、旧记录仍待恢复或记录无法读取时，启动请求失败。切换成功后确认该虚拟屏是唯一活动目标，再允许启动。捕获和发送帧时沿用严格模式的检查。显示准备、编码器初始化或启动失败，以及 RTSP 握手超时，都会请求恢复原布局。已连接的会话断开时，Sunshine 根据断开恢复设置还原。服务重启后 Sunshine 使用保存在磁盘上的显示状态重试还原。
 
 受管理模式用于只有 Sunshine 的独立 Windows 测试主机。它会在变更显示布局前拒绝已注册的 RustDesk 或 MatchDesk 服务，包括已停止的服务，以及当前运行的已知同名程序。无法读取服务或进程状态时也会拒绝。已开始的会话定期复查，发现冲突会结束会话并请求恢复原布局。可以用 `strict_display_probe.exe --check-managed-host` 预检。
 
