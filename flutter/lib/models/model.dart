@@ -125,6 +125,7 @@ class FfiModel with ChangeNotifier {
   bool _androidDocumentPickerActive = false;
   bool _androidDocumentPickerInterruptedConnection = false;
   bool _viewOnly = false;
+  String? _remoteClipboard;
   bool _showMyCursor = false;
   WeakReference<FFI> parent;
   late final SessionID sessionId;
@@ -148,6 +149,9 @@ class FfiModel with ChangeNotifier {
   setPermissions(Map<String, bool> permissions) {
     _permissions.clear();
     _permissions.addAll(permissions);
+    if (_permissions['clipboard'] == false) {
+      clearRemoteClipboard();
+    }
   }
 
   bool? get secure => _secure;
@@ -225,6 +229,9 @@ class FfiModel with ChangeNotifier {
       if (k == 'name' || k.isEmpty) return;
       _permissions[k] = v == 'true';
     });
+    if (_permissions['clipboard'] == false) {
+      clearRemoteClipboard();
+    }
     // Only inited at remote page
     if (parent.target?.connType == ConnType.defaultConn) {
       KeyboardEnabledState.find(id).value = _permissions['keyboard'] != false;
@@ -306,7 +313,25 @@ class FfiModel with ChangeNotifier {
     }
   }
 
+  void receiveRemoteClipboard(String text) {
+    if (!viewOnly && _permissions['clipboard'] != false) {
+      _remoteClipboard = text.isEmpty ? null : text;
+    }
+  }
+
+  void clearRemoteClipboard() => _remoteClipboard = null;
+
+  Future<bool> copyRemoteClipboard() async {
+    final text = _remoteClipboard;
+    if (text == null || viewOnly || _permissions['clipboard'] == false) {
+      return false;
+    }
+    await Clipboard.setData(ClipboardData(text: text));
+    return true;
+  }
+
   clearPermissions() {
+    clearRemoteClipboard();
     _inputBlocked = false;
     _permissions.clear();
   }
@@ -356,7 +381,14 @@ class FfiModel with ChangeNotifier {
       } else if (name == 'cursor_position') {
         await parent.target?.cursorModel.updateCursorPosition(evt, peerId);
       } else if (name == 'clipboard') {
-        Clipboard.setData(ClipboardData(text: evt['content']));
+        final content = evt['content'] as String?;
+        if (content != null) {
+          if (isIOS) {
+            receiveRemoteClipboard(content);
+          } else {
+            Clipboard.setData(ClipboardData(text: content));
+          }
+        }
       } else if (name == 'permission') {
         updatePermission(evt, peerId);
       } else if (name == 'chat_client_mode') {
@@ -1837,6 +1869,7 @@ class FfiModel with ChangeNotifier {
     }
     if (_viewOnly != value) {
       _viewOnly = value;
+      if (value) clearRemoteClipboard();
       notifyListeners();
     }
   }

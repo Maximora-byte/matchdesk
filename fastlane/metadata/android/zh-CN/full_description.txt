@@ -2,4 +2,4 @@
 
 填写电脑的 RustDesk 设备 ID 即可发起远程连接。串流时先将 MatchDesk 与 Sunshine 配对，再选择已发布的应用或游戏。MatchDesk 使用 RustDesk 与 Moonlight 开源项目。
 
-https://github.com/Maximora-byte/rustdesk-moonlight-ipad
+https://github.com/Maximora-byte/matchdesk

@@ -1,5 +1,5 @@
 name: 🐞 Bug report
-description: Thanks for taking the time to fill out this bug report! Please fill the form in **English**
+description: Report a MatchDesk bug. You can write in English or Chinese.
 labels: ["bug"]
 body:
   - type: textarea
@@ -35,10 +35,10 @@ body:
   - type: input
     id: version
     attributes:
-      label: RustDesk Version(s) on local (controlling) side and remote (controlled) side
-      description: What RustDesk version(s) do you see this bug on? local (controlling) side -> remote (controlled) side.
+      label: Client and host versions
+      description: Include the MatchDesk build or commit and the RustDesk or Sunshine version on the host.
       placeholder: |
-        1.1.9 -> 1.1.8
+        MatchDesk preview build -> Sunshine version
     validations:
       required: true
   - type: textarea
@@ -52,4 +52,4 @@ body:
     id: context
     attributes:
       label: Additional Context
-      description: Add any additonal context about the problem here
+      description: Add any additional context about the problem here
