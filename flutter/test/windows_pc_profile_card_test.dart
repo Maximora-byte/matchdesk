@@ -466,6 +466,62 @@ void main() {
     });
   }, variant: ios);
 
+  testWidgets('file page closes without streaming and offers explicit resume',
+      (tester) async {
+    const certificate =
+        '3475ba1daacff2f92c8f5a6f8cf5fe26cc676daf3bbc7252d5b9b99f46604bb6';
+    final launches = <Object?>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(_channel, (call) async {
+      if (call.method != 'open') throw MissingPluginException();
+      launches.add(call.arguments);
+      return launches.length == 1
+          ? {'certificateDigest': certificate, 'appId': '7'}
+          : null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(_channel, null));
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Builder(builder: (context) {
+          return WindowsPcProfileCard(
+            initialProfile: '{"peerId":"office","host":"gaming-pc.local",'
+                '"streamProfile":{"fps":120,"requirePrivacy":true}}',
+            saveProfile: (_) async {},
+            connectDesktop: (_) {},
+            connectFiles: (_) => Navigator.of(context).push(MaterialPageRoute(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Close file page'),
+                ),
+              ),
+            )),
+            translate: (name) => name,
+          );
+        }),
+      ),
+    ));
+
+    await tester.tap(find.text('Game streaming'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Close file page'));
+    await tester.pumpAndSettle();
+    expect(launches, hasLength(1));
+
+    await tester.tap(find.text('Resume stream'));
+    await tester.pumpAndSettle();
+    expect(launches.last, {
+      'host': 'gaming-pc.local',
+      'streamProfile': {'requirePrivacy': true, 'fps': 120},
+      'openFilesTitle': 'Leave stream and transfer files',
+      'resumeAppId': '7',
+      'resumeCertificateDigest': certificate,
+    });
+  }, variant: ios);
+
   testWidgets(
       'stream file handoff confirms the saved endpoint and host identity',
       (tester) async {

@@ -845,6 +845,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Office preset", "办公预设"),
         ("Game preset", "游戏预设"),
         ("Confirm file transfer target", "确认文件传输目标"),
+        ("Resume stream", "恢复串流"),
         ("Confirm that both addresses belong to the same computer.", "请确认两个地址属于同一台电脑。"),
         ("Apply these settings in Moonlight on Android.", "请在 Android 上的 Moonlight 中手动应用这些设置。"),
         ("These settings apply when MatchDesk starts Moonlight.", "MatchDesk 启动 Moonlight 时会应用这些设置。"),

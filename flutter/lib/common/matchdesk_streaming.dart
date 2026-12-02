@@ -6,6 +6,8 @@ import 'package:path/path.dart' as path;
 
 import 'matchdesk_stream_profile.dart';
 
+typedef MatchDeskFileHandoff = ({String certificateDigest, String? appId});
+
 class MatchDeskStreaming {
   static const _embeddedChannel = MethodChannel('rustdesk/moonlight');
   static const _androidChannel = MethodChannel('matchdesk/moonlight-launcher');
@@ -13,6 +15,7 @@ class MatchDeskStreaming {
       MethodChannel('com.maximora.matchdesk/moonlight');
   static const _flatpakAppId = 'com.moonlight_stream.Moonlight';
   static final _certificateDigest = RegExp(r'^[0-9a-f]{64}$');
+  static final _appId = RegExp(r'^[0-9]{1,10}$');
   static final _hostCharacters = RegExp(r'^[A-Za-z0-9.:\[\]-]+$');
 
   static bool get isAndroid =>
@@ -55,26 +58,46 @@ class MatchDeskStreaming {
     }
   }
 
-  static Future<String?> open({
+  static Future<MatchDeskFileHandoff?> open({
     required String host,
     bool useTailnet = false,
     String? openFilesTitle,
+    MatchDeskFileHandoff? resume,
     MatchDeskStreamProfile profile = const MatchDeskStreamProfile(),
   }) async {
     if (supportsEmbeddedTailnet) {
+      final resumeAppId = resume?.appId;
+      if (resume != null &&
+          (resumeAppId == null ||
+              !_appId.hasMatch(resumeAppId) ||
+              !_certificateDigest.hasMatch(resume.certificateDigest))) {
+        throw PlatformException(code: 'invalid_resume');
+      }
       final overrides = profile.embeddedArguments();
       final response = await _embeddedChannel.invokeMethod<Object>('open', {
         'host': host,
         if (useTailnet) 'useTailnet': true,
         if (overrides.isNotEmpty) 'streamProfile': overrides,
         if (openFilesTitle != null) 'openFilesTitle': openFilesTitle,
+        if (resume != null) ...{
+          'resumeAppId': resumeAppId,
+          'resumeCertificateDigest': resume.certificateDigest,
+        },
       });
-      if (openFilesTitle != null &&
-          response is String &&
-          _certificateDigest.hasMatch(response)) {
-        return response;
+      if (openFilesTitle == null) return null;
+      final digest = response is Map ? response['certificateDigest'] : response;
+      if (digest is! String || !_certificateDigest.hasMatch(digest)) {
+        return null;
       }
-      return null;
+      final appId = response is Map ? response['appId'] : null;
+      return (
+        certificateDigest: digest,
+        appId: appId is String && _appId.hasMatch(appId) ? appId : null,
+      );
+    }
+    if (resume != null) {
+      throw MissingPluginException(
+          'Stream resume requires embedded Moonlight.');
     }
     if (!isAndroid && !canPairHost) {
       throw MissingPluginException('No Moonlight client on this platform.');

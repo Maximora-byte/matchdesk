@@ -135,6 +135,14 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
   final _devices = <String, _WindowsPcProfile>{};
   String? _selectedId;
   _WindowsPcProfile? get _profile => _devices[_selectedId];
+  ({String route, MatchDeskFileHandoff handoff})? _pendingResume;
+
+  String _streamRoute(_WindowsPcProfile profile) => jsonEncode([
+        profile.peerId,
+        profile.useTailnet,
+        profile.useTailnet ? profile.tailnetHost : profile.host,
+        profile.streamProfile.toJson(),
+      ]);
   bool _busy = false;
   bool _embeddedAndroidPlayer = false;
   String? _actionError;
@@ -509,6 +517,17 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
                 Wrap(
                   spacing: 8,
                   children: [
+                    if (widget.streamingAvailable &&
+                        _pendingResume?.route == _streamRoute(profile))
+                      TextButton.icon(
+                        onPressed:
+                            _busy || (useEmbeddedTailnet && !tailnetCanOpen)
+                                ? null
+                                : () => _openGame(profile,
+                                    resume: _pendingResume?.handoff),
+                        icon: const Icon(Icons.play_arrow),
+                        label: Text(tr('Resume stream')),
+                      ),
                     if (widget.connectFiles case final connectFiles?)
                       TextButton.icon(
                         onPressed:
@@ -806,22 +825,25 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
         Map.of(_devices)..[profile.peerId] = updated, profile.peerId);
   }
 
-  Future<void> _openGame(_WindowsPcProfile profile) async {
+  Future<void> _openGame(_WindowsPcProfile profile,
+      {MatchDeskFileHandoff? resume}) async {
     setState(() {
       _actionError = null;
       _busy = true;
+      if (resume == null) _pendingResume = null;
     });
     try {
-      final certificateDigest = await MatchDeskStreaming.open(
+      final handoff = await MatchDeskStreaming.open(
         host: profile.useTailnet ? profile.tailnetHost : profile.host,
         useTailnet: profile.useTailnet,
         profile: profile.streamProfile,
+        resume: resume,
         openFilesTitle: widget.connectFiles == null
             ? null
             : widget.translate('Leave stream and transfer files'),
       );
-      if (mounted && certificateDigest != null) {
-        await _openFilesFromStream(profile, certificateDigest);
+      if (mounted && handoff != null) {
+        await _openFilesFromStream(profile, handoff);
       }
     } on MissingPluginException {
       _showError(widget.translate(
@@ -839,7 +861,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
   }
 
   Future<void> _openFilesFromStream(
-      _WindowsPcProfile profile, String certificateDigest) async {
+      _WindowsPcProfile profile, MatchDeskFileHandoff handoff) async {
     final connectFiles = widget.connectFiles;
     if (connectFiles == null) return;
     final rustDeskIdentity =
@@ -851,7 +873,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
       rustDeskIdentity,
       profile.useTailnet,
       streamHost,
-      certificateDigest,
+      handoff.certificateDigest,
     ]);
     if (profile.fileTargetConfirmation != confirmation) {
       final tr = widget.translate;
@@ -900,7 +922,13 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
       await _saveDevices(
           Map.of(_devices)..[profile.peerId] = updated, profile.peerId);
     }
-    if (mounted) connectFiles(profile.peerId);
+    if (mounted) {
+      if (handoff.appId != null) {
+        setState(() =>
+            _pendingResume = (route: _streamRoute(profile), handoff: handoff));
+      }
+      connectFiles(profile.peerId);
+    }
   }
 
   Future<void> _pairGame(_WindowsPcProfile profile) async {

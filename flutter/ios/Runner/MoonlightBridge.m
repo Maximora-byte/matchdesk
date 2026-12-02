@@ -86,7 +86,9 @@
 + (NSError *)presentFrom:(UIViewController *)presenter address:(NSString *)address loopbackOnly:(BOOL)loopbackOnly
            streamProfile:(NSDictionary<NSString *, NSNumber *> *)streamProfile
           openFilesTitle:(NSString *)openFilesTitle
-                  onExit:(void (^)(NSData *certificate))onExit completion:(void (^)(void))completion {
+                resumeAppId:(NSString *)resumeAppId
+     resumeCertificateDigest:(NSString *)resumeCertificateDigest
+                  onExit:(void (^)(NSData *certificate, NSString *appId))onExit completion:(void (^)(void))completion {
     if (loopbackOnly && ![address isEqualToString:@"127.0.0.1:47989"] && ![address isEqualToString:@"127.0.0.1"]) {
         return [self errorWithMessage:@"The Tailnet forwarder did not provide the expected loopback endpoint."];
     }
@@ -122,10 +124,13 @@
     NSString *audioMode = audioSession.mode;
     AVAudioSessionCategoryOptions audioOptions = audioSession.categoryOptions;
     hostPicker.matchDeskOpenFilesTitle = openFilesTitle;
+    hostPicker.matchDeskResumeAppId = resumeAppId;
+    hostPicker.matchDeskResumeCertificateDigest = resumeCertificateDigest;
     __weak MainFrameViewController *weakHostPicker = hostPicker;
     __weak SWRevealViewController *weakReveal = reveal;
     hostPicker.embeddedExitHandler = ^{
         NSData *certificate = weakHostPicker.matchDeskOpenFilesCertificate;
+        NSString *appId = weakHostPicker.matchDeskOpenFilesAppId;
         void (^finishExit)(void) = ^{
             if (![audioSession.category isEqualToString:audioCategory] ||
                 ![audioSession.mode isEqualToString:audioMode] || audioSession.categoryOptions != audioOptions) {
@@ -134,7 +139,7 @@
                     NSLog(@"Moonlight could not restore RustDesk audio: %@", error);
                 }
             }
-            onExit(certificate);
+            onExit(certificate, appId);
         };
         UIViewController *currentPresenter = weakReveal.presentingViewController;
         if (currentPresenter == nil) {
