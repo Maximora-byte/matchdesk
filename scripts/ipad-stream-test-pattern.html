@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MatchDesk 串流验收图</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: dark; font: 16px system-ui, sans-serif; }
+  body { margin: 0; background: #111820; color: #e7edf5; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; padding: 1rem; }
+  h1 { flex: 1 1 13rem; margin: 0; font-size: 1.25rem; }
+  button {
+    padding: .5rem .8rem; border: 1px solid #718397; border-radius: .3rem;
+    background: #1c2b3a; color: inherit; cursor: pointer; font: inherit;
+  }
+  output { display: block; }
+  main { margin: 0 1rem 1rem; }
+  canvas { display: block; width: 100%; background: #10151c; }
+  #chart { height: 310px; }
+  #motion { height: 125px; margin-top: 1rem; }
+  output { padding: .75rem 0; color: #c3d4e8; font-variant-numeric: tabular-nums; }
+</style>
+<header>
+  <h1>MatchDesk 串流验收图</h1>
+  <button id="fullscreen" type="button">全屏</button>
+  <button id="reset" type="button">重置源帧统计</button>
+  <button id="download" type="button">保存源帧统计</button>
+</header>
+<main>
+  <canvas id="chart" role="img" aria-label="细字和单像素、双像素、四像素彩条"></canvas>
+  <canvas id="motion" role="img" aria-label="移动方块和源帧编号"></canvas>
+  <output id="stats">正在等待源帧</output>
+</main>
+<script>
+  const chart = document.querySelector('#chart');
+  const motion = document.querySelector('#motion');
+  const stats = document.querySelector('#stats');
+  const motionContext = motion.getContext('2d');
+  let frames = 0;
+  let elapsedMs = 0;
+  let longestIntervalMs = 0;
+  let previous;
+  let lastLabel = 0;
+
+  function resizeCanvas(canvas) {
+    const bounds = canvas.getBoundingClientRect();
+    canvas.width = Math.round(bounds.width * devicePixelRatio);
+    canvas.height = Math.round(bounds.height * devicePixelRatio);
+  }
+
+  function drawChart() {
+    resizeCanvas(chart);
+    resizeCanvas(motion);
+    const scale = devicePixelRatio;
+    const context = chart.getContext('2d');
+    const details = [
+      'Win32 / iPadOS  0123456789  O0 I1 l|',
+      'const latencyMs = renderTime - inputTime;',
+      '[] {} <> :; , . ! ? | / \\ @ # % &',
+    ];
+    context.fillStyle = '#e7edf5';
+    for (const [index, size] of [11, 14, 18].entries()) {
+      context.font = `${size * scale}px "Cascadia Mono", Consolas, monospace`;
+      context.fillText(details[index], 12 * scale, (24 + index * 26) * scale);
+    }
+
+    const margin = Math.round(12 * scale);
+    const stripeWidth = Math.max(0, chart.width - 2 * margin);
+    const stripeHeight = Math.round(24 * scale);
+    context.font = `${14 * scale}px system-ui`;
+    for (const [index, pixels] of [1, 2, 4].entries()) {
+      const labelY = (125 + index * 60) * scale;
+      context.fillStyle = '#e7edf5';
+      context.fillText(`${pixels} 个设备像素宽`, margin, labelY);
+      const stripeY = Math.round(labelY + 8 * scale);
+      for (let x = 0; x < stripeWidth; x += pixels) {
+        context.fillStyle = (x / pixels) % 2 === 0 ? '#ff4670' : '#238cff';
+        context.fillRect(margin + x, stripeY, Math.min(pixels, stripeWidth - x), stripeHeight);
+      }
+    }
+  }
+
+  function report() {
+    return {
+      canvasWidthPx: chart.width,
+      canvasHeightPx: chart.height,
+      devicePixelRatio,
+      sourceIntervals: frames,
+      elapsedMs: Math.round(elapsedMs),
+      averageSourceFps: elapsedMs ? Math.round(frames * 100000 / elapsedMs) / 100 : null,
+      longestSourceIntervalMs: Math.round(longestIntervalMs * 100) / 100,
+    };
+  }
+
+  function render(now) {
+    if (previous !== undefined) {
+      const interval = now - previous;
+      elapsedMs += interval;
+      longestIntervalMs = Math.max(longestIntervalMs, interval);
+      frames++;
+    }
+    previous = now;
+
+    const scale = devicePixelRatio;
+    const size = Math.round(34 * scale);
+    const trackLength = Math.max(1, motion.width - size);
+    const x = Math.floor(elapsedMs * scale * 0.45) % trackLength;
+    motionContext.clearRect(0, 0, motion.width, motion.height);
+    motionContext.fillStyle = '#edfc75';
+    motionContext.fillRect(x, 15 * scale, size, size);
+    motionContext.font = `${26 * scale}px "Cascadia Mono", Consolas, monospace`;
+    motionContext.fillStyle = '#e7edf5';
+    motionContext.fillText(String(frames).padStart(7, '0'), 12 * scale, 94 * scale);
+
+    if (now - lastLabel >= 500) {
+      const source = report();
+      stats.textContent =
+        `源帧间隔 ${source.sourceIntervals} · 平均 ${source.averageSourceFps ?? '—'} FPS · ` +
+        `画布 ${source.canvasWidthPx} × ${source.canvasHeightPx} px`;
+      lastLabel = now;
+    }
+    requestAnimationFrame(render);
+  }
+
+  document.querySelector('#fullscreen').addEventListener('click', async () => {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        await document.documentElement.requestFullscreen();
+      }
+    } catch (error) {
+      window.alert(error.message);
+    }
+  });
+  document.querySelector('#reset').addEventListener('click', () => {
+    frames = 0;
+    elapsedMs = 0;
+    longestIntervalMs = 0;
+    previous = undefined;
+    stats.textContent = '正在等待源帧';
+  });
+  document.querySelector('#download').addEventListener('click', () => {
+    const contents = JSON.stringify(report(), null, 2);
+    const url = URL.createObjectURL(new Blob([contents], {type: 'application/json'}));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'matchdesk-source-frames.json';
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+  document.addEventListener('visibilitychange', () => { previous = undefined; });
+  window.addEventListener('resize', drawChart);
+  drawChart();
+  requestAnimationFrame(render);
+</script>
+</html>

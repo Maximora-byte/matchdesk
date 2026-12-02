@@ -26,6 +26,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable keyboard/mouse", "允许控制键盘/鼠标"),
         ("Enable clipboard", "允许同步剪贴板"),
         ("Enable file transfer", "允许传输文件"),
+        ("File upload limit", "文件上传限速"),
+        ("Unlimited", "不限速"),
         ("Enable TCP tunneling", "允许建立 TCP 隧道"),
         ("IP Whitelisting", "IP 白名单"),
         ("ID/Relay Server", "ID/中继服务器"),
@@ -836,6 +838,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Invalid input", "输入格式不正确"),
         ("Wake on LAN", "网络唤醒"),
         ("Streaming settings", "串流设置"),
+        ("Leave stream and transfer files", "退出串流并传输文件"),
         ("Apply these settings in Moonlight on Android.", "请在 Android 上的 Moonlight 中手动应用这些设置。"),
         ("These settings apply when MatchDesk starts Moonlight.", "MatchDesk 启动 Moonlight 时会应用这些设置。"),
         ("Display mode", "显示模式"),
@@ -843,5 +846,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Borderless", "无边框"),
         ("Trackpad mode", "触控板模式"),
         ("Swap gamepad buttons", "交换手柄 AB、XY 键"),
+        ("Remote ID or direct address", "远程 ID 或直连地址"),
+        ("Enter a RustDesk ID or a direct address.", "请输入 RustDesk ID 或直连地址。"),
     ].iter().cloned().collect();
 }

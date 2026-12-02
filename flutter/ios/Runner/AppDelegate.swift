@@ -27,6 +27,30 @@ import CoreData
     }
   }
 
+  // Only earlier embedded Moonlight installations used these reserved filenames.
+  // Never import an identity from the user-writable file-sharing directory.
+  private static func retireSharedMoonlightIdentity() throws {
+    let marker = "MoonlightSharedIdentityRetiredV1"
+    guard !UserDefaults.standard.bool(forKey: marker) else { return }
+    let files = FileManager.default
+    let support = try files.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                appropriateFor: nil, create: false)
+    let database = support.appendingPathComponent("RustDeskMoonlight.sqlite")
+    var info = stat()
+    if lstat(database.path, &info) == 0 {
+      let documents = try files.url(for: .documentDirectory, in: .userDomainMask,
+                                    appropriateFor: nil, create: false)
+      guard MoonlightBridge.retireLegacyIdentity(at: documents) else {
+        throw NSError(domain: "RustDesk.Moonlight", code: 3, userInfo: [
+          NSLocalizedDescriptionKey: "Could not finish retiring the old Moonlight pairing files."
+        ])
+      }
+    } else if errno != ENOENT {
+      throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+    }
+    UserDefaults.standard.set(true, forKey: marker)
+  }
+
   private func prepareMoonlightStore() throws {
     guard managedObjectContext == nil else { return }
     guard let modelURL = Bundle.main.url(forResource: "Limelight", withExtension: "momd"),
@@ -151,16 +175,26 @@ import CoreData
         return
       }
       let streamProfile = self.embeddedStreamProfile(arguments["streamProfile"])
+      let openFilesTitle = arguments["openFilesTitle"] as? String
+      let didPresent = {
+        if openFilesTitle == nil { result(nil) }
+      }
+      let didExit: (Bool) -> Void = { openFiles in
+        if openFilesTitle != nil { result(openFiles) }
+      }
       if arguments["useTailnet"] as? Bool == true {
 #if MOONLIGHT_TAILNET
-        self.openTailnetMoonlight(from: controller, peer: host, streamProfile: streamProfile, result: result)
+        self.openTailnetMoonlight(from: controller, peer: host, streamProfile: streamProfile,
+                                  openFilesTitle: openFilesTitle, didPresent: didPresent,
+                                  didExit: didExit, result: result)
 #else
         result(FlutterError(code: "tailnet_unavailable", message: "This build does not include in-app Tailscale.", details: nil))
 #endif
         return
       }
-      if let error = MoonlightBridge.present(from: controller, address: address, streamProfile: streamProfile,
-                                             completion: { result(nil) }) {
+      if let error = MoonlightBridge.present(from: controller, address: address, loopbackOnly: false,
+                                             streamProfile: streamProfile, openFilesTitle: openFilesTitle,
+                                             onExit: didExit, completion: didPresent) {
         result(FlutterError(code: "presentation_unavailable", message: error.localizedDescription, details: nil))
       }
     }
@@ -169,7 +203,9 @@ import CoreData
 
 #if MOONLIGHT_TAILNET
   private func openTailnetMoonlight(from controller: FlutterViewController, peer: String,
-                                   streamProfile: [String: NSNumber]?, result: @escaping FlutterResult) {
+                                   streamProfile: [String: NSNumber]?, openFilesTitle: String?,
+                                   didPresent: @escaping () -> Void, didExit: @escaping (Bool) -> Void,
+                                   result: @escaping FlutterResult) {
     let tailnet = moonlightTailnet
     let sceneGeneration = tailnetSceneGeneration
     tailnet.open(peer: peer) { [weak self, weak controller] outcome in
@@ -186,13 +222,14 @@ import CoreData
           result(FlutterError(code: "window_unavailable", message: "Return to MatchDesk before opening game streaming.", details: nil))
           return
         }
-        let onExit = { [weak self] in
-          if self?.tailnetSceneGeneration == sceneGeneration {
-            tailnet.closeForwarding()
-          }
+        let onExit: (Bool) -> Void = { [weak self] openFiles in
+          let isCurrentScene = self?.tailnetSceneGeneration == sceneGeneration
+          if isCurrentScene { tailnet.closeForwarding() }
+          didExit(openFiles && isCurrentScene)
         }
         if let error = MoonlightBridge.present(from: controller, address: address, loopbackOnly: true,
-                                               streamProfile: streamProfile, onExit: onExit, completion: { result(nil) }) {
+                                               streamProfile: streamProfile, openFilesTitle: openFilesTitle,
+                                               onExit: onExit, completion: didPresent) {
           tailnet.closeForwarding()
           result(FlutterError(code: "presentation_unavailable", message: error.localizedDescription, details: nil))
         }
@@ -221,6 +258,15 @@ import CoreData
     } catch {
       NSLog("Failed to configure audio mixing: %@", error.localizedDescription)
     }
+#if MOONLIGHT_PROTOTYPE
+    DispatchQueue.global(qos: .utility).async {
+      do {
+        try AppDelegate.retireSharedMoonlightIdentity()
+      } catch {
+        NSLog("Moonlight identity cleanup will retry at next launch: %@", error.localizedDescription)
+      }
+    }
+#endif
     dummyMethodToEnforceBundling();
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
