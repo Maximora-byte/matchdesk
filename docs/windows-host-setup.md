@@ -42,3 +42,16 @@ $hostTools = Join-Path $env:ProgramFiles 'RustDesk Windows Host'
 在 Windows 上准备 Inno Setup 6.4.3 后运行 `packaging/windows-host/Build-WindowsHost.ps1 -IsccPath <ISCC.exe>`。输出在 `dist/windows-host`。GitHub Actions 在一次性 Windows runner 上验证安装、自动启动、重复安装和卸载。真实 Tailnet 入网、PIN 配对及硬件串流需要用实际设备验收。
 
 无人值守验收时，先在 Windows 重启未登录的情况下通过 RustDesk 连上。在进入正常桌面会话后，检查游戏串流的画面、音频和输入。锁屏或物理显示器断开时的捕获取决于 GPU、驱动和当前会话。 [完整验收流程](matchdesk-unattended.md)
+
+## 显示恢复配对候选预检
+
+准备同一轮验收使用的 RustDesk 和 Sunshine x64 可执行文件，并从各自可信构建记录获取 SHA-256 和声明的所有权协议版本。安装目录或本仓库的 `packaging/windows-host` 目录都可运行：
+
+```powershell
+& (Join-Path $hostTools 'Test-DisplayRecoveryCandidatePair.ps1') `
+  -RustDeskPath $rustDeskCandidate -RustDeskSha256 $trustedRustDeskSha256 `
+  -SunshinePath $sunshineCandidate -SunshineSha256 $trustedSunshineSha256 `
+  -DeclaredOwnerProtocol matchdesk-display-owner-v1
+```
+
+保留输出的配对哈希，把它和实际开机运行的两个程序的构建记录一起存入验收笔记。预检读取文件并校验 x64 PE 格式，输出中的协议版本来自构建人员的声明。共享所有权、接管与断线恢复由后续真机验收确认。
