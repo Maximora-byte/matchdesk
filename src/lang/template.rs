@@ -825,6 +825,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Renew trust", ""),
         ("install-directory-not-empty-tip", ""),
         ("Request approval", ""),
+        ("Swap Command and Ctrl", ""),
         ("Forever", ""),
         ("Pair in Moonlight", ""),
         ("Paste the copied host address in Moonlight.", ""),

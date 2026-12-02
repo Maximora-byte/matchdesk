@@ -827,6 +827,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Renew trust", "延长信任有效期"),
         ("install-directory-not-empty-tip", "所选文件夹不为空。安装可能删除现有数据。建议选择其他文件夹。"),
         ("Request approval", "请求批准"),
+        ("Swap Command and Ctrl", "交换 Command 和 Ctrl"),
         ("Forever", "永久"),
         ("Pair in Moonlight", "在 Moonlight 中配对"),
         ("Paste the copied host address in Moonlight.", "在 Moonlight 中粘贴已复制的主机地址。"),
