@@ -64,6 +64,27 @@ Sunshine 在空闲时只读取显示设备列表。每次要改变显示拓扑�
 
 验收期间保留本机恢复入口。在串流结束后使用 RustDesk 隐私模式或其他显示布局工具。遇到持续恢复失败时，接回已断开的显示器，检查 Sunshine 日志，并在 Windows 显示设置里恢复布局。
 
+## 可选的受管理扩展屏
+
+预览 Sunshine 可在串流期间激活指定的虚拟显示器，同时保留当前实体主屏。沿用上文的受保护恢复目录、虚拟显示器 ID 和设备接口路径，只把显示模式改为 `extend`，并使用 `ensure_active`。
+
+~~~ini
+matchdesk_strict_display = extend
+matchdesk_strict_monitor_path_hex = REPLACE_WITH_HEX_FROM_THE_PROBE
+output_name = {01234567-89ab-cdef-0123-456789abcdef}
+capture = ddx
+dd_configuration_option = ensure_active
+dd_config_revert_on_disconnect = enabled
+dd_config_revert_delay = 0
+dd_resolution_option = disabled
+dd_refresh_rate_option = disabled
+dd_hdr_option = disabled
+~~~
+
+Sunshine 在持有 Windows 控制台锁时先核对配置中的虚拟输出及实体主屏，再保存可恢复的拓扑记录。启用后要求虚拟屏使用独立显示源，实体主屏保持原有目标。仅在此时允许采集指定输出。串流期间若主屏或虚拟输出改变，会停止会话并走已验证的恢复流程。已镜像到实体屏的虚拟显示器需要先在 Windows 中改为独立扩展屏。
+
+使用普通串流请求打开该扩展屏。预览不会在扩展屏模式发布严格防窥状态，显式要求主机防窥的请求会在改屏前被拒绝。已有的 `Set-StreamPrivacy.ps1 -Mode Extend` 继续作为常规 Sunshine 扩展配置使用。
+
 ### 配对主机试验
 
 默认遵循上述独立主机要求。管理员可以在专用测试机上显式批准实现同一显示恢复协议的 MatchDesk 控制端服务。受保护目录中使用固定文件名 `MatchDesk.exe`，先完成并校验文件，再原子写入无 BOM 的 ASCII 文件 `console.trial`，最后启动批准的服务。

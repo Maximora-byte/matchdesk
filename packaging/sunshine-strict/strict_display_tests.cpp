@@ -19,6 +19,21 @@ int main() {
   constexpr auto path = "\\\\?\\DISPLAY#VIRTUAL#1";
   assert(valid_profile("required", true, "ddx", id, path));
   assert(valid_managed_profile("managed", true, true, "ddx", id, path));
+  assert(advertises_privacy("required"));
+  assert(advertises_privacy("managed"));
+  assert(managed("extend"));
+  assert(!advertises_privacy("extend"));
+  assert(!required("extend"));
+  assert(valid_managed_profile("extend", true, true, "ddx", id, path));
+  assert(!valid_managed_profile("extend", false, true, "ddx", id, path));
+  assert(!topology_ok("extend", path));  // No managed extension guard owns the output.
+  assert(!can_capture("extend", path, "\\\\.\\DISPLAY1"));
+
+  const physical_primary_outputs primary {{0, 1, 5}};
+  assert(primary_outputs_retained(primary, primary));
+  assert(!primary_outputs_retained(primary, {}));
+  assert(!primary_outputs_retained({}, {}));
+  assert(!primary_outputs_retained(primary, {{0, 1, 6}}));
   assert(coexisting_host_permitted(host_observation::absent, host_observation::absent));
   assert(!coexisting_host_permitted(host_observation::present, host_observation::absent));
   assert(!coexisting_host_permitted(host_observation::absent, host_observation::present));
