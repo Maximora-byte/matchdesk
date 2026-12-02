@@ -349,7 +349,7 @@ index f2020e6..464425b 100644
     * @brief Configure the display device using the provided configuration.
     *
 diff --git a/src/nvhttp.cpp b/src/nvhttp.cpp
-index 8e33cad..494717b 100644
+index 8e33cad..91f6fbf 100644
 --- a/src/nvhttp.cpp
 +++ b/src/nvhttp.cpp
 @@ -25,6 +25,8 @@
@@ -361,7 +361,29 @@ index 8e33cad..494717b 100644
  #include "file_handler.h"
  #include "globals.h"
  #include "httpcommon.h"
-@@ -1321,6 +1323,57 @@ namespace nvhttp {
+@@ -1197,6 +1199,11 @@ namespace nvhttp {
+     return codec_mode_flags;
+   }
+ 
++  static bool strict_privacy_configured() {
++    const auto &mode = config::video.matchdesk_strict_display;
++    return mode == "required" || matchdesk_strict_display::managed(mode);
++  }
++
+   /**
+    * @brief Build the GameStream server-info response.
+    *
+@@ -1235,6 +1242,9 @@ namespace nvhttp {
+     // For HTTP requests, use a placeholder MAC address that Moonlight knows to ignore.
+     if constexpr (std::is_same_v<SunshineHTTPS, T>) {
+       tree.put("root.mac", platf::get_mac_address(net::addr_to_normalized_string(local_endpoint.address())));
++      if (pair_status && strict_privacy_configured()) {
++        tree.put("root.MatchDeskPrivacyPolicy", "strict");
++      }
+     } else {
+       tree.put("root.mac", "00:00:00:00:00:00");
+     }
+@@ -1321,6 +1331,76 @@ namespace nvhttp {
      }
    }
  
@@ -372,23 +394,42 @@ index 8e33cad..494717b 100644
 +    return true;
 +  }
 +
-+  static bool reject_unverified_display(pt::ptree &tree, const char *session_field) {
++  static bool reject_unverified_display(pt::ptree &tree, const char *session_field, bool *confirmed = nullptr) {
++    if (confirmed) {
++      *confirmed = false;
++    }
 +    const auto &video = config::video;
-+    if (!matchdesk_strict_display::required(video.matchdesk_strict_display)) {
++    const auto mode = video.matchdesk_strict_display;
++    if (!matchdesk_strict_display::required(mode)) {
 +      return false;
 +    }
-+    if (matchdesk_strict_display::managed(video.matchdesk_strict_display) && !matchdesk_trial_host::managed_host_allowed()) {
++    if (matchdesk_strict_display::managed(mode) && !matchdesk_trial_host::managed_host_allowed()) {
 +      return reject_display(tree, session_field, "Managed display privacy requires a host without a RustDesk or MatchDesk service or process");
 +    }
-+    const bool valid = matchdesk_strict_display::managed(video.matchdesk_strict_display) ||
++    const bool valid = matchdesk_strict_display::managed(mode) ||
 +                       matchdesk_strict_display::valid_profile(
-+                         video.matchdesk_strict_display, video.dd.configuration_option == config::video_t::dd_t::config_option_e::disabled,
++                         mode, video.dd.configuration_option == config::video_t::dd_t::config_option_e::disabled,
 +                         video.capture, video.output_name, video.matchdesk_strict_monitor_path);
-+    if (valid && matchdesk_strict_display::can_capture(video.matchdesk_strict_display, video.matchdesk_strict_monitor_path,
++    if (valid && matchdesk_strict_display::can_capture(mode, video.matchdesk_strict_monitor_path,
 +                                                       display_device::map_output_name(video.output_name))) {
++      if (confirmed) {
++        *confirmed = true;
++      }
 +      return false;
 +    }
 +    return reject_display(tree, session_field, "Strict display privacy requires the approved virtual output to be the only active target");
++  }
++
++  static bool reject_unconfirmed_privacy(pt::ptree &tree, const char *session_field, bool requested, bool available) {
++    return requested && !available &&
++           reject_display(tree, session_field, "The requested strict display privacy could not be confirmed");
++  }
++
++  static void accept_verified_session(pt::ptree &tree, const char *session_field, bool privacy_confirmed) {
++    tree.put(session_field, 1);
++    if (privacy_confirmed) {
++      tree.put("root.MatchDeskPrivacyState", "active");
++    }
 +  }
 +
 +  static bool prepare_managed_display(pt::ptree &tree, const char *session_field,
@@ -419,7 +460,7 @@ index 8e33cad..494717b 100644
    /**
     * @brief Launch the requested application for a GameStream session.
     *
-@@ -1333,6 +1386,8 @@ namespace nvhttp {
+@@ -1333,6 +1413,8 @@ namespace nvhttp {
  
      pt::ptree tree;
      bool revert_display_configuration {false};
@@ -428,8 +469,18 @@ index 8e33cad..494717b 100644
      auto g = util::fail_guard([&]() {
        std::ostringstream data;
  
-@@ -1376,15 +1431,21 @@ namespace nvhttp {
+@@ -1374,17 +1456,31 @@ namespace nvhttp {
+       return;
+     }
  
++    const bool require_privacy = get_arg(args, "matchDeskRequirePrivacy", "0") == "1";
++    if (reject_unconfirmed_privacy(tree, "root.gamesession", require_privacy, strict_privacy_configured())) {
++      return;
++    }
++    if (!managed && rtsp_stream::launch_session_pending()) {
++      reject_display(tree, "root.gamesession", "Another streaming session is waiting to connect");
++      return;
++    }
      host_audio = util::from_view(get_arg(args, "localAudioPlayMode"));
      auto launch_session = make_launch_session(host_audio, args);
 +    if (managed) {
@@ -456,20 +507,40 @@ index 8e33cad..494717b 100644
  
        // Probe encoders again before streaming to ensure our chosen
        // encoder matches the active GPU (which could have changed
-@@ -1420,6 +1481,12 @@ namespace nvhttp {
+@@ -1420,6 +1516,21 @@ namespace nvhttp {
          return;
        }
      }
-+    if (reject_unverified_display(tree, "root.gamesession")) {
++    bool privacy_confirmed = false;
++    if (reject_unverified_display(tree, "root.gamesession", &privacy_confirmed) ||
++        reject_unconfirmed_privacy(tree, "root.gamesession", require_privacy, privacy_confirmed)) {
 +      if (appid > 0) {
 +        proc::proc.terminate();
 +      }
 +      return;
 +    }
++    if (!rtsp_stream::launch_session_raise(launch_session)) {
++      if (appid > 0) {
++        proc::proc.terminate();
++      }
++      reject_display(tree, "root.gamesession", "Another streaming session is waiting to connect");
++      return;
++    }
  
      tree.put("root.<xmlattr>.status_code", 200);
      tree.put(
-@@ -1450,7 +1517,13 @@ namespace nvhttp {
+@@ -1431,9 +1542,7 @@ namespace nvhttp {
+         static_cast<int>(net::map_port(rtsp_stream::RTSP_SETUP_PORT))
+       )
+     );
+-    tree.put("root.gamesession", 1);
+-
+-    rtsp_stream::launch_session_raise(launch_session);
++    accept_verified_session(tree, "root.gamesession", privacy_confirmed);
+ 
+     // Stream was started successfully, we will revert the config when the app or session terminates
+     revert_display_configuration = false;
+@@ -1450,7 +1559,13 @@ namespace nvhttp {
      print_req<SunshineHTTPS>(request);
  
      pt::ptree tree;
@@ -483,7 +554,23 @@ index 8e33cad..494717b 100644
        std::ostringstream data;
  
        if (tree.empty()) {
-@@ -1491,12 +1564,19 @@ namespace nvhttp {
+@@ -1483,6 +1598,15 @@ namespace nvhttp {
+       return;
+     }
+ 
++    const bool require_privacy = get_arg(args, "matchDeskRequirePrivacy", "0") == "1";
++    if (reject_unconfirmed_privacy(tree, "root.resume", require_privacy, strict_privacy_configured())) {
++      return;
++    }
++
++    if (!managed && rtsp_stream::launch_session_pending()) {
++      reject_display(tree, "root.resume", "Another streaming session is waiting to connect");
++      return;
++    }
+     // Newer Moonlight clients send localAudioPlayMode on /resume too,
+     // so we should use it if it's present in the args and there are
+     // no active sessions we could be interfering with.
+@@ -1491,12 +1615,19 @@ namespace nvhttp {
        host_audio = util::from_view(get_arg(args, "localAudioPlayMode"));
      }
      const auto launch_session = make_launch_session(host_audio, args);
@@ -507,20 +594,30 @@ index 8e33cad..494717b 100644
  
        // Probe encoders again before streaming to ensure our chosen
        // encoder matches the active GPU (which could have changed
-@@ -1522,6 +1602,9 @@ namespace nvhttp {
+@@ -1522,6 +1653,15 @@ namespace nvhttp {
        return;
      }
  
-+    if (reject_unverified_display(tree, "root.resume")) {
++    bool privacy_confirmed = false;
++    if (reject_unverified_display(tree, "root.resume", &privacy_confirmed) ||
++        reject_unconfirmed_privacy(tree, "root.resume", require_privacy, privacy_confirmed)) {
++      return;
++    }
++    if (!rtsp_stream::launch_session_raise(launch_session)) {
++      reject_display(tree, "root.resume", "Another streaming session is waiting to connect");
 +      return;
 +    }
      tree.put("root.<xmlattr>.status_code", 200);
      tree.put(
        "root.sessionUrl0",
-@@ -1535,6 +1618,7 @@ namespace nvhttp {
-     tree.put("root.resume", 1);
- 
-     rtsp_stream::launch_session_raise(launch_session);
+@@ -1532,9 +1672,8 @@ namespace nvhttp {
+         static_cast<int>(net::map_port(rtsp_stream::RTSP_SETUP_PORT))
+       )
+     );
+-    tree.put("root.resume", 1);
+-
+-    rtsp_stream::launch_session_raise(launch_session);
++    accept_verified_session(tree, "root.resume", privacy_confirmed);
 +    revert_display_configuration = false;
    }
  
@@ -550,7 +647,7 @@ index 151b8a6..c71236c 100644
        if (hwdevice_type == mem_type_e::dxgi) {
          auto disp = std::make_shared<dxgi::display_ddup_vram_t>();
 diff --git a/src/rtsp.cpp b/src/rtsp.cpp
-index c7135dd..0f947d8 100644
+index c7135dd..2ea01fc 100644
 --- a/src/rtsp.cpp
 +++ b/src/rtsp.cpp
 @@ -28,6 +28,9 @@ extern "C" {
@@ -563,16 +660,43 @@ index c7135dd..0f947d8 100644
  #include "stream.h"
  #include "sync.h"
  #include "video.h"
-@@ -605,9 +608,17 @@ namespace rtsp_stream {
+@@ -592,25 +595,43 @@ namespace rtsp_stream {
+      *       the session will be discarded.
+      * @param launch_session Streaming session information.
+      */
+-    void session_raise(std::shared_ptr<launch_session_t> launch_session) {
++    [[nodiscard]] bool session_raise(std::shared_ptr<launch_session_t> launch_session) {
++      std::lock_guard launch_lock {launch_event_mutex};
+       // If a launch event is still pending, don't overwrite it.
+       if (launch_event.view(0s)) {
+-        return;
++        return false;
+       }
+ 
+-      // Raise the new launch session to prepare for the RTSP handshake
++      // Raise the new launch session to prepare for the RTSP handshake.
++      const auto id = launch_session->id;
+       launch_event.raise(std::move(launch_session));
+ 
+       // Arm the timer to expire this launch session if the client times out
        raised_timer.expires_after(config::stream.ping_timeout);
-       raised_timer.async_wait([this](const boost::system::error_code &ec) {
+-      raised_timer.async_wait([this](const boost::system::error_code &ec) {
++      raised_timer.async_wait([this, id](const boost::system::error_code &ec) {
          if (!ec) {
+-          auto discarded = launch_event.pop(0s);
 +          const bool managed = matchdesk_strict_display::managed(config::video.matchdesk_strict_display);
 +          std::unique_lock display_lock {matchdesk_strict_display::launch_mutex, std::defer_lock};
 +          if (managed) {
 +            display_lock.lock();
 +          }
-           auto discarded = launch_event.pop(0s);
++          std::shared_ptr<launch_session_t> discarded;
++          {
++            std::lock_guard launch_lock {launch_event_mutex};
++            // An old timeout can be delivered after the launch slot was reused.
++            if (auto pending = launch_event.view(0s); pending && pending->id == id) {
++              discarded = launch_event.try_pop();
++            }
++          }
            if (discarded) {
              BOOST_LOG(debug) << "Event timeout: "sv << discarded->unique_id;
 +            if (managed && session_count() == 0) {
@@ -581,18 +705,53 @@ index c7135dd..0f947d8 100644
            }
          }
        });
-@@ -746,6 +757,10 @@ namespace rtsp_stream {
-     server.session_raise(std::move(launch_session));
-   }
++      return true;
+     }
  
-+  bool launch_session_pending() {
-+    return bool(server.launch_event.view(0s));
+     /**
+@@ -618,6 +639,7 @@ namespace rtsp_stream {
+      * @param launch_session_id The ID of the session to clear.
+      */
+     void session_clear(uint32_t launch_session_id) {
++      std::lock_guard launch_lock {launch_event_mutex};
+       // We currently only support a single pending RTSP session,
+       // so the ID should always match the one for that session.
+       auto launch_session = launch_event.view(0s);
+@@ -626,7 +648,7 @@ namespace rtsp_stream {
+           BOOST_LOG(error) << "Attempted to clear unexpected session: "sv << launch_session_id << " vs "sv << launch_session->id;
+         } else {
+           raised_timer.cancel();
+-          launch_event.pop();
++          launch_event.try_pop();
+         }
+       }
+     }
+@@ -732,6 +754,7 @@ namespace rtsp_stream {
+ 
+     boost::asio::io_context io_context;
+     tcp::acceptor acceptor {io_context};
++    std::mutex launch_event_mutex;  ///< Serializes pending-session writes and timer changes.
+     boost::asio::steady_timer raised_timer {io_context};
+ 
+     std::shared_ptr<socket_t> next_socket;
+@@ -741,9 +764,14 @@ namespace rtsp_stream {
+ 
+   /**
+    * @brief Queue a launch session until the RTSP client connects.
++   * @return True if the session was queued, or false when another launch is pending.
+    */
+-  void launch_session_raise(std::shared_ptr<launch_session_t> launch_session) {
+-    server.session_raise(std::move(launch_session));
++  bool launch_session_raise(std::shared_ptr<launch_session_t> launch_session) {
++    return server.session_raise(std::move(launch_session));
 +  }
 +
-   void launch_session_clear(uint32_t launch_session_id) {
-     server.session_clear(launch_session_id);
++  bool launch_session_pending() {
++    return bool(server.launch_event.view(0s));
    }
-@@ -1299,6 +1314,18 @@ namespace rtsp_stream {
+ 
+   void launch_session_clear(uint32_t launch_session_id) {
+@@ -1299,6 +1327,18 @@ namespace rtsp_stream {
        return;
      }
  
@@ -612,18 +771,20 @@ index c7135dd..0f947d8 100644
      server->insert(stream_session);
  
 diff --git a/src/rtsp.h b/src/rtsp.h
-index 8fa8dd6..7b71ac9 100644
+index 8fa8dd6..f43c561 100644
 --- a/src/rtsp.h
 +++ b/src/rtsp.h
-@@ -53,6 +53,8 @@ namespace rtsp_stream {
+@@ -51,7 +51,9 @@ namespace rtsp_stream {
+    *
+    * @param launch_session Session state prepared by the GameStream launch handler.
     */
-   void launch_session_raise(std::shared_ptr<launch_session_t> launch_session);
- 
-+  bool launch_session_pending();
+-  void launch_session_raise(std::shared_ptr<launch_session_t> launch_session);
++  [[nodiscard]] bool launch_session_raise(std::shared_ptr<launch_session_t> launch_session);
 +
++  bool launch_session_pending();
+ 
    /**
     * @brief Clear state for the specified launch session.
-    * @param launch_session_id The ID of the session to clear.
 diff --git a/src/stream.cpp b/src/stream.cpp
 index 1291c9c..21d61b3 100644
 --- a/src/stream.cpp
