@@ -12,7 +12,7 @@ NS_ASSUME_NONNULL_BEGIN
                       loopbackOnly:(BOOL)loopbackOnly
                      streamProfile:(nullable NSDictionary<NSString *, NSNumber *> *)streamProfile
                     openFilesTitle:(nullable NSString *)openFilesTitle
-                            onExit:(void (^)(BOOL openFiles))onExit
+                            onExit:(void (^)(NSData * _Nullable certificate))onExit
                         completion:(void (^)(void))completion
     NS_SWIFT_NAME(present(from:address:loopbackOnly:streamProfile:openFilesTitle:onExit:completion:));
 

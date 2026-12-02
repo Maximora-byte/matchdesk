@@ -1428,7 +1428,7 @@ index 550ea60..872c4bc 100644
              if (completion) {
                  completion();
 diff --git a/Limelight/ViewControllers/MainFrameViewController.h b/Limelight/ViewControllers/MainFrameViewController.h
-index 5461ec9..9a3dd23 100644
+index 5461ec9..6e7c8e7 100644
 --- a/Limelight/ViewControllers/MainFrameViewController.h
 +++ b/Limelight/ViewControllers/MainFrameViewController.h
 @@ -15,6 +15,8 @@
@@ -1446,7 +1446,7 @@ index 5461ec9..9a3dd23 100644
  
 +@property (nonatomic, copy) void (^embeddedExitHandler)(void);
 +@property (nonatomic, copy) NSString *matchDeskOpenFilesTitle;
-+@property (nonatomic) BOOL matchDeskOpenFilesRequested;
++@property (nonatomic, copy) NSData *matchDeskOpenFilesCertificate;
 +@property (nonatomic, weak) StreamManager *embeddedLoopbackStream;
 +- (void)openEmbeddedHostWhenVisible:(NSString *)address loopbackOnly:(BOOL)loopbackOnly
 +                      streamProfile:(NSDictionary<NSString *, NSNumber *> *)streamProfile;
@@ -2024,7 +2024,7 @@ index 1a79162..81586c2 100644
  @interface SettingsViewController : UIViewController
  @property (strong, nonatomic) IBOutlet UILabel *bitrateLabel;
 diff --git a/Limelight/ViewControllers/StreamFrameViewController.m b/Limelight/ViewControllers/StreamFrameViewController.m
-index a4c8f34..1765f91 100644
+index a4c8f34..09124f3 100644
 --- a/Limelight/ViewControllers/StreamFrameViewController.m
 +++ b/Limelight/ViewControllers/StreamFrameViewController.m
 @@ -12,6 +12,7 @@
@@ -2396,7 +2396,7 @@ index a4c8f34..1765f91 100644
 +    if (_returningToMain || picker == nil) {
 +        return;
 +    }
-+    picker.matchDeskOpenFilesRequested = YES;
++    picker.matchDeskOpenFilesCertificate = self.streamConfig.serverCert;
 +    [self returnToRustDesk];
 +}
 +

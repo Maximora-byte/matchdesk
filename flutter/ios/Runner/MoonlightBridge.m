@@ -86,7 +86,7 @@
 + (NSError *)presentFrom:(UIViewController *)presenter address:(NSString *)address loopbackOnly:(BOOL)loopbackOnly
            streamProfile:(NSDictionary<NSString *, NSNumber *> *)streamProfile
           openFilesTitle:(NSString *)openFilesTitle
-                  onExit:(void (^)(BOOL openFiles))onExit completion:(void (^)(void))completion {
+                  onExit:(void (^)(NSData *certificate))onExit completion:(void (^)(void))completion {
     if (loopbackOnly && ![address isEqualToString:@"127.0.0.1:47989"] && ![address isEqualToString:@"127.0.0.1"]) {
         return [self errorWithMessage:@"The Tailnet forwarder did not provide the expected loopback endpoint."];
     }
@@ -125,7 +125,7 @@
     __weak MainFrameViewController *weakHostPicker = hostPicker;
     __weak SWRevealViewController *weakReveal = reveal;
     hostPicker.embeddedExitHandler = ^{
-        BOOL openFiles = weakHostPicker.matchDeskOpenFilesRequested;
+        NSData *certificate = weakHostPicker.matchDeskOpenFilesCertificate;
         void (^finishExit)(void) = ^{
             if (![audioSession.category isEqualToString:audioCategory] ||
                 ![audioSession.mode isEqualToString:audioMode] || audioSession.categoryOptions != audioOptions) {
@@ -134,7 +134,7 @@
                     NSLog(@"Moonlight could not restore RustDesk audio: %@", error);
                 }
             }
-            onExit(openFiles);
+            onExit(certificate);
         };
         UIViewController *currentPresenter = weakReveal.presentingViewController;
         if (currentPresenter == nil) {
