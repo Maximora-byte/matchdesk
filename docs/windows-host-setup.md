@@ -42,3 +42,50 @@ $hostTools = Join-Path $env:ProgramFiles 'RustDesk Windows Host'
 在 Windows 上准备 Inno Setup 6.4.3 后运行 `packaging/windows-host/Build-WindowsHost.ps1 -IsccPath <ISCC.exe>`。输出在 `dist/windows-host`。GitHub Actions 在一次性 Windows runner 上验证安装、自动启动、重复安装和卸载。真实 Tailnet 入网、PIN 配对及硬件串流需要用实际设备验收。
 
 无人值守验收时，先在 Windows 重启未登录的情况下通过 RustDesk 连上。在进入正常桌面会话后，检查游戏串流的画面、音频和输入。锁屏或物理显示器断开时的捕获取决于 GPU、驱动和当前会话。 [完整验收流程](matchdesk-unattended.md)
+
+## 显示恢复配对候选预检
+
+准备同一轮验收使用的 RustDesk 和 Sunshine x64 可执行文件，并从各自可信构建记录获取 SHA-256 和声明的所有权协议版本。安装目录或本仓库的 `packaging/windows-host` 目录都可运行：
+
+```powershell
+& (Join-Path $hostTools 'Test-DisplayRecoveryCandidatePair.ps1') `
+  -RustDeskPath $rustDeskCandidate -RustDeskSha256 $trustedRustDeskSha256 `
+  -SunshinePath $sunshineCandidate -SunshineSha256 $trustedSunshineSha256 `
+  -DeclaredOwnerProtocol matchdesk-display-owner-v1
+```
+
+保留输出的配对哈希，把它和实际开机运行的两个程序的构建记录一起存入验收笔记。预检读取文件并校验 x64 PE 格式，输出中的协议版本来自构建人员的声明。共享所有权、接管与断线恢复由后续真机验收确认。
+
+## 共享显示所有权试验
+
+从同一 `verify/windows-paired-display-trial` 提交的运行下载 RustDesk 和 Sunshine 两个工件。将各自的 GitHub 工件解包到单独目录，使用运行页的完整提交 SHA 核对两份清单和文件。下面的工具会读取 Sunshine ZIP 内的主程序与服务包装器，验证后再解开该 ZIP。
+
+```powershell
+$pair = & .\packaging\windows-host\Test-DisplayRecoveryTrialArtifacts.ps1 `
+  -RustDeskArtifactDirectory $rustDeskArtifactDir -SunshineArtifactDirectory $sunshineArtifactDir `
+  -ExpectedSourceCommit $verifiedGitCommit | ConvertFrom-Json
+Expand-Archive -LiteralPath $pair.sunshineArchive -DestinationPath $sunshineLabDirectory
+$rustDeskCandidate = $pair.rustDeskPath
+$trustedRustDeskSha256 = $pair.rustDeskSha256
+$sunshineCandidate = Join-Path $sunshineLabDirectory $pair.sunshineEntry
+$trustedSunshineSha256 = $pair.sunshineSha256
+```
+
+在专用的 x64 Windows 验收主机上，先准备已声明支持 `matchdesk-display-owner-v1` 的两套构建。RustDesk 候选可执行文件需要直接支持 `--service` 和 `--server`，不能依赖启动时切换到另一个可执行文件。保留可信构建的两个 SHA-256。使用管理员 Windows PowerShell 运行仓库中的初始化和暂存工具。
+
+```powershell
+& .\packaging\sunshine-strict\Initialize-DisplayRecoveryScope.ps1
+$trial = & .\packaging\windows-host\Stage-DisplayRecoveryTrial.ps1 `
+  -RustDeskPath $rustDeskCandidate -RustDeskSha256 $trustedRustDeskSha256 `
+  -SunshinePath $sunshineCandidate -SunshineSha256 $trustedSunshineSha256 |
+  ConvertFrom-Json
+```
+
+工具在受保护范围验证 ACL、取得显示锁并核对两个构建。它先暂存并重新哈希 RustDesk 镜像，再发布 `console.trial`。已有试验文件、待恢复记录或已注册的 RustDesk／MatchDesk 服务时会拒绝暂存。普通安装包的服务设置继续按现有流程处理。
+
+验收主机可以用输出的服务名和命令行注册手动启动的试验服务。仓库生成的原生 RustDesk 候选件默认使用 RustDesk 服务名。若兼容定制构建声明使用 MatchDesk，暂存时传入 `-ServiceName MatchDesk`。服务启动后，配对 Sunshine 构建会验证现场运行的 LocalSystem 服务、控制台子进程和进程创建时间。再按照[严格 Sunshine 真机验收](../packaging/sunshine-strict/README.md#真机验收)测试显示接管和恢复。
+
+```powershell
+New-Service -Name $trial.serviceName -BinaryPathName $trial.serviceImageCommand -StartupType Manual
+Start-Service -Name $trial.serviceName
+```

@@ -35,6 +35,8 @@ Source: "Install-Sunshine.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "Open-Host.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "Set-StreamPrivacy.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "Test-StrictSunshineCandidate.ps1"; DestDir: "{app}"; Flags: ignoreversion
+Source: "Read-VerifiedX64Candidate.ps1"; DestDir: "{app}"; Flags: ignoreversion
+Source: "Test-DisplayRecoveryCandidatePair.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "payloads.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\flutter\windows\runner\resources\app_icon.ico"; DestDir: "{app}"; DestName: "MatchDesk.ico"; Flags: ignoreversion
 
