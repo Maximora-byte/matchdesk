@@ -5,7 +5,7 @@
 ## 构建与检查
 
 1. 从 [Sunshine 上游](https://github.com/SunshineStream/Sunshine)检出标签 `v2026.914.233613` 对应的提交 `63d35f702ee9e362e43263742981836ec0710384`。按上游 Windows 构建流程准备该提交的子模块、MSVC、Windows SDK 和编码依赖。
-2. 从 Sunshine 根目录对本目录的 `sunshine-v2026.914.233613.patch` 执行 `git apply --check --whitespace=error` 后再应用，并将 `matchdesk_strict_display.h` 和 `matchdesk_display_owner.h` 复制到 Sunshine 的 `src` 目录。
+2. 从 Sunshine 根目录对本目录的 `sunshine-v2026.914.233613.patch` 执行 `git apply --check --whitespace=error` 后再应用，并将 `matchdesk_strict_display.h` 、`matchdesk_display_owner.h` 和 `matchdesk_trial_host.h` 复制到 Sunshine 的 `src` 目录。
 3. 初始化 Sunshine 子模块，并在 `third-party/libdisplaydevice` 中应用 `libdisplaydevice-6e9722f-topology-recovery.patch`。该补丁固定对应 `6e9722f89103320c948dc1199066c9e17a69e88a`。
 4. 编译 Sunshine 的完整 Windows 发行目标。策略测试使用 Win32 `User32` 和 `Advapi32`，配套流水线还验证文件原子替换与显示器拓扑变更的写入顺序。
 
@@ -58,6 +58,17 @@ Sunshine 在空闲时只读取显示设备列表。每次要改变显示拓扑�
 该准入检查覆盖已知服务和可执行文件名。改名后的便携程序、Windows 显示设置和驱动热插拔仍可能改变布局，串流会继续依据显示拓扑检查停止输出。两套远控的共享所有权与崩溃恢复仍待实现。需要共享的版本应在变更前持久保存布局，只有记录的所有者可重放恢复，成功还原后才释放所有权。
 
 验收期间保留本机恢复入口。在串流结束后使用 RustDesk 隐私模式或其他显示布局工具。遇到持续恢复失败时，接回已断开的显示器，检查 Sunshine 日志，并在 Windows 显示设置里恢复布局。
+
+### 配对主机试验
+
+默认遵循上述独立主机要求。管理员可以在专用测试机上显式批准实现同一显示恢复协议的 MatchDesk 控制端服务。受保护目录中使用固定文件名 `MatchDesk.exe`，先完成并校验文件，再原子写入无 BOM 的 ASCII 文件 `console.trial`，最后启动批准的服务。
+
+~~~text
+matchdesk-display-owner-v1-trial
+这里替换为 64 位小写 SHA-256
+~~~
+
+只能存在一个 `MatchDesk` 或 `RustDesk` 服务，服务命令为 `"<作用域绝对路径>\MatchDesk.exe" --service`。Sunshine 每次检查运行的 LocalSystem 服务及其当前物理控制台中的同映像直接子进程，核对批准后的创建时间以及由匹配的 RustDesk 主机写出的实时能力记录 `console.host`。另行启动的同名程序、旧进程、哈希或权限不符、以及缺失的实时记录都会关闭配对入口。候选预检的输出用于比对文件身份，批准文件和实时能力记录必须各自成立。验收中应覆盖两个协议都连接、任一持锁时另一方改屏被拒绝、释放后切换控制，以及两种后端各自的崩溃恢复。
 
 ## 真机验收
 
