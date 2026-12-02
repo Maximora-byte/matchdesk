@@ -19,6 +19,11 @@ int main() {
   constexpr auto path = "\\\\?\\DISPLAY#VIRTUAL#1";
   assert(valid_profile("required", true, "ddx", id, path));
   assert(valid_managed_profile("managed", true, true, "ddx", id, path));
+  assert(coexisting_host_permitted(host_observation::absent, host_observation::absent));
+  assert(!coexisting_host_permitted(host_observation::present, host_observation::absent));
+  assert(!coexisting_host_permitted(host_observation::absent, host_observation::present));
+  assert(!coexisting_host_permitted(host_observation::unknown, host_observation::absent));
+  assert(!coexisting_host_permitted(host_observation::absent, host_observation::unknown));
   assert(!valid_managed_profile("managed", false, true, "ddx", id, path));
   assert(!valid_managed_profile("managed", true, false, "ddx", id, path));
   assert(!valid_managed_profile("required", true, true, "ddx", id, path));
