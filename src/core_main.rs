@@ -396,6 +396,14 @@ pub fn core_main() -> Option<CoreMainAction> {
             }
             #[cfg(windows)]
             hbb_common::allow_err!(crate::privacy_mode::restore_display_on_start());
+            #[cfg(windows)]
+            let _display_host = match crate::privacy_mode::publish_live_display_host() {
+                Ok(host) => host,
+                Err(error) => {
+                    log::warn!("Managed display host capability is unavailable: {error}");
+                    None
+                }
+            };
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             {
                 crate::start_server(true, false);
