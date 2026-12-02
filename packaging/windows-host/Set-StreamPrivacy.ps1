@@ -102,6 +102,38 @@ function Set-StreamPrivacyFile([string]$Path, [byte[]]$Original, [string]$Update
     }
 }
 
+function Invoke-StreamDisplayProfileChange(
+    [string]$Path,
+    [byte[]]$OriginalBytes,
+    [string]$Original,
+    [string]$Updated,
+    [Text.Encoding]$Encoding,
+    [scriptblock]$Restart
+) {
+    $changed = $Original -cne $Updated
+    if ($changed) { Set-StreamPrivacyFile $Path $OriginalBytes $Updated $Encoding }
+    if (-not $Restart) { return }
+
+    try {
+        & $Restart
+    } catch {
+        if (-not $changed) { throw }
+        $restartError = $_
+        $savedBytes = [byte[]]($Encoding.GetPreamble() + $Encoding.GetBytes($Updated))
+        try {
+            Set-StreamPrivacyFile $Path $savedBytes $Original $Encoding
+        } catch {
+            throw "Sunshine restart failed ($restartError). Could not restore the previous configuration ($_)"
+        }
+        try {
+            & $Restart
+        } catch {
+            throw "Sunshine restart failed ($restartError). MatchDesk restored the previous configuration but Sunshine could not restart ($_)."
+        }
+        throw "Sunshine restart failed ($restartError). MatchDesk restored the previous configuration and restarted Sunshine."
+    }
+}
+
 if ($MyInvocation.InvocationName -ne '.') {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     try {
@@ -138,12 +170,18 @@ if ($MyInvocation.InvocationName -ne '.') {
         }
     }
 
-    if ($updated -cne $configuration) {
-        if (-not $PSCmdlet.ShouldProcess($target, 'Change only the MatchDesk stream privacy block')) { return }
-        Set-StreamPrivacyFile $target $bytes $updated $encoding
-        Write-Output 'Configuration saved. End active streams and restart SunshineService before using it.'
-    }
+    $changed = $updated -cne $configuration
+    if ($changed -and -not $PSCmdlet.ShouldProcess($target, 'Change only the MatchDesk stream privacy block')) { return }
+
+    $restart = $null
     if ($RestartSunshine -and $PSCmdlet.ShouldProcess('SunshineService', 'Restart the managed service')) {
-        Restart-Service -Name SunshineService
+        $restart = {
+            Restart-Service -Name SunshineService -ErrorAction Stop
+            (Get-Service -Name SunshineService).WaitForStatus('Running', [TimeSpan]::FromSeconds(15))
+        }
+    }
+    Invoke-StreamDisplayProfileChange $target $bytes $configuration $updated $encoding $restart
+    if ($changed -and -not $restart) {
+        Write-Output 'Configuration saved. End active streams and restart SunshineService before using it.'
     }
 }

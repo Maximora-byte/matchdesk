@@ -31,7 +31,9 @@ Restart-Service SunshineService
 Restart-Service SunshineService
 ```
 
-状态查询只读取配置。停用会移除 MatchDesk 写入的配置块。正式使用前，应在现场观察实体屏幕的同时从 iPad 检查串流，并实测断网、驱动更新或显示器热插拔后能否恢复。建议在另一台设备保留独立的 RustDesk 连接用于恢复。
+状态查询只读取配置。停用会移除 MatchDesk 写入的配置块。使用 `-RestartSunshine` 应用或停用时，若服务重启失败，工具会尝试原子恢复修改前的配置，再重启服务。正式使用前，应在现场观察实体屏幕的同时从 iPad 检查串流，并实测断网、驱动更新或显示器热插拔后能否恢复。建议在另一台设备保留独立的 RustDesk 连接用于恢复。
+
+[严格隔离预览的构建和现场验收步骤](../packaging/sunshine-strict/README.md)包含会话启停、断线和服务恢复测试。
 
 ## 在 iPad 显示独立扩展屏
 

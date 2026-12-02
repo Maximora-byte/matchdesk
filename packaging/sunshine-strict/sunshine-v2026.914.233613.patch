@@ -46,7 +46,7 @@ index 7861538..f7fb086 100644
      /**
       * @brief Display-device integration settings.
 diff --git a/src/nvhttp.cpp b/src/nvhttp.cpp
-index 8e33cad..0e3201f 100644
+index 8e33cad..0337dc4 100644
 --- a/src/nvhttp.cpp
 +++ b/src/nvhttp.cpp
 @@ -25,6 +25,7 @@
@@ -57,36 +57,77 @@ index 8e33cad..0e3201f 100644
  #include "file_handler.h"
  #include "globals.h"
  #include "httpcommon.h"
-@@ -1321,6 +1322,24 @@ namespace nvhttp {
+@@ -1321,6 +1322,51 @@ namespace nvhttp {
      }
    }
  
++  static bool reject_display(pt::ptree &tree, const char *session_field, const char *message) {
++    tree.put("root.<xmlattr>.status_code", 503);
++    tree.put("root.<xmlattr>.status_message", message);
++    tree.put(session_field, 0);
++    return true;
++  }
++
 +  static bool reject_unverified_display(pt::ptree &tree, const char *session_field) {
 +    const auto &video = config::video;
 +    if (!matchdesk_strict_display::required(video.matchdesk_strict_display)) {
 +      return false;
 +    }
-+    if (matchdesk_strict_display::valid_profile(
-+          video.matchdesk_strict_display, video.dd.configuration_option == config::video_t::dd_t::config_option_e::disabled,
-+          video.capture, video.output_name, video.matchdesk_strict_monitor_path) &&
-+        matchdesk_strict_display::can_capture(video.matchdesk_strict_display, video.matchdesk_strict_monitor_path,
-+                                              display_device::map_output_name(video.output_name))) {
++    const bool valid = matchdesk_strict_display::managed(video.matchdesk_strict_display) ||
++                       matchdesk_strict_display::valid_profile(
++                         video.matchdesk_strict_display, video.dd.configuration_option == config::video_t::dd_t::config_option_e::disabled,
++                         video.capture, video.output_name, video.matchdesk_strict_monitor_path);
++    if (valid && matchdesk_strict_display::can_capture(video.matchdesk_strict_display, video.matchdesk_strict_monitor_path,
++                                                       display_device::map_output_name(video.output_name))) {
 +      return false;
 +    }
-+    tree.put("root.<xmlattr>.status_code", 503);
-+    tree.put("root.<xmlattr>.status_message", "Strict display privacy requires the approved virtual output to be the only active target");
-+    tree.put(session_field, 0);
-+    return true;
++    return reject_display(tree, session_field, "Strict display privacy requires the approved virtual output to be the only active target");
++  }
++
++  static bool prepare_managed_display(pt::ptree &tree, const char *session_field,
++                                      const rtsp_stream::launch_session_t &session, bool &revert_on_failure) {
++    const auto &video = config::video;
++    if (!matchdesk_strict_display::valid_managed_profile(
++          video.matchdesk_strict_display, video.dd.configuration_option == config::video_t::dd_t::config_option_e::ensure_only_display,
++          video.dd.config_revert_on_disconnect, video.capture, video.output_name, video.matchdesk_strict_monitor_path)) {
++      return reject_display(tree, session_field, "Managed display privacy is misconfigured");
++    }
++    if (rtsp_stream::session_count() || rtsp_stream::launch_session_pending()) {
++      return reject_display(tree, session_field, "Managed display privacy allows one session at a time");
++    }
++    if (!matchdesk_strict_display::active_target_matches(video.matchdesk_strict_monitor_path,
++                                                         display_device::map_output_name(video.output_name))) {
++      return reject_display(tree, session_field, "The approved virtual output must already be active and independent");
++    }
++
++    // Sunshine records the original layout before applying the requested topology.
++    revert_on_failure = true;
++    display_device::configure_display(video, session);
++    return reject_unverified_display(tree, session_field);
 +  }
 +
    /**
     * @brief Launch the requested application for a GameStream session.
     *
-@@ -1376,15 +1395,16 @@ namespace nvhttp {
+@@ -1333,6 +1379,8 @@ namespace nvhttp {
+ 
+     pt::ptree tree;
+     bool revert_display_configuration {false};
++    const bool managed = matchdesk_strict_display::managed(config::video.matchdesk_strict_display);
++    std::unique_lock display_lock {matchdesk_strict_display::launch_mutex, std::defer_lock};
+     auto g = util::fail_guard([&]() {
+       std::ostringstream data;
+ 
+@@ -1376,15 +1424,21 @@ namespace nvhttp {
  
      host_audio = util::from_view(get_arg(args, "localAudioPlayMode"));
      auto launch_session = make_launch_session(host_audio, args);
-+    if (reject_unverified_display(tree, "root.gamesession")) {
++    if (managed) {
++      display_lock.lock();
++      if (prepare_managed_display(tree, "root.gamesession", *launch_session, revert_display_configuration)) {
++        return;
++      }
++    } else if (reject_unverified_display(tree, "root.gamesession")) {
 +      return;
 +    }
  
@@ -105,7 +146,7 @@ index 8e33cad..0e3201f 100644
  
        // Probe encoders again before streaming to ensure our chosen
        // encoder matches the active GPU (which could have changed
-@@ -1420,6 +1440,12 @@ namespace nvhttp {
+@@ -1420,6 +1474,12 @@ namespace nvhttp {
          return;
        }
      }
@@ -118,11 +159,30 @@ index 8e33cad..0e3201f 100644
  
      tree.put("root.<xmlattr>.status_code", 200);
      tree.put(
-@@ -1491,12 +1517,14 @@ namespace nvhttp {
+@@ -1450,7 +1510,13 @@ namespace nvhttp {
+     print_req<SunshineHTTPS>(request);
+ 
+     pt::ptree tree;
++    bool revert_display_configuration = false;
++    const bool managed = matchdesk_strict_display::managed(config::video.matchdesk_strict_display);
++    std::unique_lock display_lock {matchdesk_strict_display::launch_mutex, std::defer_lock};
+     auto g = util::fail_guard([&]() {
++      if (revert_display_configuration) {
++        display_device::revert_configuration();
++      }
+       std::ostringstream data;
+ 
+       if (tree.empty()) {
+@@ -1491,12 +1557,19 @@ namespace nvhttp {
        host_audio = util::from_view(get_arg(args, "localAudioPlayMode"));
      }
      const auto launch_session = make_launch_session(host_audio, args);
-+    if (reject_unverified_display(tree, "root.resume")) {
++    if (managed) {
++      display_lock.lock();
++      if (prepare_managed_display(tree, "root.resume", *launch_session, revert_display_configuration)) {
++        return;
++      }
++    } else if (reject_unverified_display(tree, "root.resume")) {
 +      return;
 +    }
  
@@ -137,7 +197,7 @@ index 8e33cad..0e3201f 100644
  
        // Probe encoders again before streaming to ensure our chosen
        // encoder matches the active GPU (which could have changed
-@@ -1522,6 +1550,9 @@ namespace nvhttp {
+@@ -1522,6 +1595,9 @@ namespace nvhttp {
        return;
      }
  
@@ -147,6 +207,14 @@ index 8e33cad..0e3201f 100644
      tree.put("root.<xmlattr>.status_code", 200);
      tree.put(
        "root.sessionUrl0",
+@@ -1535,6 +1611,7 @@ namespace nvhttp {
+     tree.put("root.resume", 1);
+ 
+     rtsp_stream::launch_session_raise(launch_session);
++    revert_display_configuration = false;
+   }
+ 
+   /**
 diff --git a/src/platform/windows/display_base.cpp b/src/platform/windows/display_base.cpp
 index 151b8a6..c71236c 100644
 --- a/src/platform/windows/display_base.cpp
@@ -171,6 +239,80 @@ index 151b8a6..c71236c 100644
      if (config::video.capture == "ddx" || config::video.capture.empty()) {
        if (hwdevice_type == mem_type_e::dxgi) {
          auto disp = std::make_shared<dxgi::display_ddup_vram_t>();
+diff --git a/src/rtsp.cpp b/src/rtsp.cpp
+index c7135dd..f92ebe7 100644
+--- a/src/rtsp.cpp
++++ b/src/rtsp.cpp
+@@ -28,6 +28,8 @@ extern "C" {
+ #include "logging.h"
+ #include "network.h"
+ #include "rtsp.h"
++#include "display_device.h"
++#include "matchdesk_strict_display.h"
+ #include "stream.h"
+ #include "sync.h"
+ #include "video.h"
+@@ -605,9 +607,17 @@ namespace rtsp_stream {
+       raised_timer.expires_after(config::stream.ping_timeout);
+       raised_timer.async_wait([this](const boost::system::error_code &ec) {
+         if (!ec) {
++          const bool managed = matchdesk_strict_display::managed(config::video.matchdesk_strict_display);
++          std::unique_lock display_lock {matchdesk_strict_display::launch_mutex, std::defer_lock};
++          if (managed) {
++            display_lock.lock();
++          }
+           auto discarded = launch_event.pop(0s);
+           if (discarded) {
+             BOOST_LOG(debug) << "Event timeout: "sv << discarded->unique_id;
++            if (managed && session_count() == 0) {
++              display_device::revert_configuration();
++            }
+           }
+         }
+       });
+@@ -746,6 +756,10 @@ namespace rtsp_stream {
+     server.session_raise(std::move(launch_session));
+   }
+ 
++  bool launch_session_pending() {
++    return bool(server.launch_event.view(0s));
++  }
++
+   void launch_session_clear(uint32_t launch_session_id) {
+     server.session_clear(launch_session_id);
+   }
+@@ -1299,6 +1313,18 @@ namespace rtsp_stream {
+       return;
+     }
+ 
++    const bool managed = matchdesk_strict_display::managed(config::video.matchdesk_strict_display);
++    std::unique_lock display_lock {matchdesk_strict_display::launch_mutex, std::defer_lock};
++    if (managed) {
++      display_lock.lock();
++      auto pending = server->launch_event.view(0s);
++      if (!pending || pending->id != session.id || server->session_count() != 0 ||
++          !matchdesk_strict_display::topology_ok(config::video.matchdesk_strict_display, config::video.matchdesk_strict_monitor_path)) {
++        respond(sock, session, &option, 503, "Display privacy unavailable", req->sequenceNumber, {});
++        return;
++      }
++    }
++
+     auto stream_session = stream::session::alloc(config, session);
+     server->insert(stream_session);
+ 
+diff --git a/src/rtsp.h b/src/rtsp.h
+index 8fa8dd6..7b71ac9 100644
+--- a/src/rtsp.h
++++ b/src/rtsp.h
+@@ -53,6 +53,8 @@ namespace rtsp_stream {
+    */
+   void launch_session_raise(std::shared_ptr<launch_session_t> launch_session);
+ 
++  bool launch_session_pending();
++
+   /**
+    * @brief Clear state for the specified launch session.
+    * @param launch_session_id The ID of the session to clear.
 diff --git a/src/stream.cpp b/src/stream.cpp
 index 1291c9c..bea6030 100644
 --- a/src/stream.cpp
