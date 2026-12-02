@@ -26,6 +26,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable keyboard/mouse", "允许控制键盘/鼠标"),
         ("Enable clipboard", "允许同步剪贴板"),
         ("Enable file transfer", "允许传输文件"),
+        ("File upload limit", "文件上传限速"),
+        ("Unlimited", "不限速"),
         ("Enable TCP tunneling", "允许建立 TCP 隧道"),
         ("IP Whitelisting", "IP 白名单"),
         ("ID/Relay Server", "ID/中继服务器"),
@@ -851,5 +853,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Borderless", "无边框"),
         ("Trackpad mode", "触控板模式"),
         ("Swap gamepad buttons", "交换手柄 AB、XY 键"),
+        ("Remote ID or direct address", "远程 ID 或直连地址"),
+        ("Enter a RustDesk ID or a direct address.", "请输入 RustDesk ID 或直连地址。"),
     ].iter().cloned().collect();
 }

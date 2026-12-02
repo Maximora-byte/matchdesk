@@ -1,0 +1,35 @@
+name: Verify Linux build image
+
+on:
+  pull_request:
+    branches: [prototype/matchdesk-brand]
+    paths:
+      - '.github/workflows/verify-linux-build-image.yml'
+      - 'Dockerfile'
+      - 'entrypoint.sh'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-build-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - name: Build the development image
+        run: |
+          context="$RUNNER_TEMP/linux-build-image"
+          mkdir "$context"
+          git archive HEAD Dockerfile entrypoint.sh | tar -x -C "$context"
+          docker build --progress=plain -t matchdesk-build-verification "$context"
+      - name: Verify the tools and entrypoint
+        run: |
+          docker run --rm --entrypoint sh matchdesk-build-verification -ec '
+            cmake --version | grep -Fx "cmake version 3.30.6"
+            test -x /entrypoint.sh
+            /vcpkg/vcpkg list | grep -E "^libvpx[[:space:]:]"
+          '

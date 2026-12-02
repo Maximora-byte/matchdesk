@@ -2,4 +2,4 @@ Con MatchDesk, controla un ordenador remoto o juega por streaming desde la misma
 
 Conéctate a un ordenador con RustDesk mediante su ID. Para jugar por streaming, vincula MatchDesk con Sunshine y elige una aplicación o un juego publicado. MatchDesk se basa en los proyectos de código abierto RustDesk y Moonlight.
 
-https://github.com/Maximora-byte/rustdesk-moonlight-ipad
+https://github.com/Maximora-byte/matchdesk

@@ -1,4 +1,7 @@
-use super::{PrivacyMode, PrivacyModeState, INVALID_PRIVACY_MODE_CONN_ID, NO_PHYSICAL_DISPLAYS};
+use super::{
+    windows_display_recovery::DisplayRecovery, PrivacyMode, PrivacyModeState,
+    INVALID_PRIVACY_MODE_CONN_ID, NO_PHYSICAL_DISPLAYS,
+};
 use crate::{platform::windows::reg_display_settings, virtual_display_manager};
 use hbb_common::{allow_err, bail, config::Config, log, ResultType};
 use std::{
@@ -16,7 +19,7 @@ use winapi::{
     um::{
         wingdi::{
             DEVMODEW, DISPLAY_DEVICEW, DISPLAY_DEVICE_ACTIVE, DISPLAY_DEVICE_ATTACHED_TO_DESKTOP,
-            DISPLAY_DEVICE_MIRRORING_DRIVER, DISPLAY_DEVICE_PRIMARY_DEVICE, DM_POSITION,
+            DISPLAY_DEVICE_MIRRORING_DRIVER, DM_POSITION,
         },
         winuser::{
             ChangeDisplaySettingsExW, EnumDisplayDevicesW, EnumDisplaySettingsExW,
@@ -34,7 +37,6 @@ const CONFIG_KEY_REG_RECOVERY: &str = "reg_recovery";
 struct Display {
     dm: DEVMODEW,
     name: [WCHAR; 32],
-    primary: bool,
 }
 
 pub struct PrivacyModeImpl {
@@ -43,6 +45,7 @@ pub struct PrivacyModeImpl {
     displays: Vec<Display>,
     virtual_displays: Vec<Display>,
     virtual_displays_added: Vec<u32>,
+    recovery: Option<DisplayRecovery>,
 }
 
 struct TurnOnGuard<'a> {
@@ -67,9 +70,9 @@ impl<'a> DerefMut for TurnOnGuard<'a> {
 impl<'a> Drop for TurnOnGuard<'a> {
     fn drop(&mut self) {
         if !self.succeeded {
-            self.privacy_mode
-                .turn_off_privacy(INVALID_PRIVACY_MODE_CONN_ID, None)
-                .ok();
+            allow_err!(self
+                .privacy_mode
+                .turn_off_privacy(INVALID_PRIVACY_MODE_CONN_ID, None));
         }
     }
 }
@@ -82,6 +85,7 @@ impl PrivacyModeImpl {
             displays: Vec::new(),
             virtual_displays: Vec::new(),
             virtual_displays_added: Vec::new(),
+            recovery: None,
         }
     }
 
@@ -92,8 +96,7 @@ impl PrivacyModeImpl {
 
         let mut i: DWORD = 0;
         loop {
-            #[allow(invalid_value)]
-            let mut dd: DISPLAY_DEVICEW = unsafe { std::mem::MaybeUninit::uninit().assume_init() };
+            let mut dd: DISPLAY_DEVICEW = unsafe { std::mem::zeroed() };
             dd.cb = std::mem::size_of::<DISPLAY_DEVICEW>() as _;
             let ok = unsafe { EnumDisplayDevicesW(std::ptr::null(), i, &mut dd as _, 0) };
             if ok == FALSE {
@@ -105,8 +108,7 @@ impl PrivacyModeImpl {
             {
                 continue;
             }
-            #[allow(invalid_value)]
-            let mut dm: DEVMODEW = unsafe { std::mem::MaybeUninit::uninit().assume_init() };
+            let mut dm: DEVMODEW = unsafe { std::mem::zeroed() };
             dm.dmSize = std::mem::size_of::<DEVMODEW>() as _;
             dm.dmDriverExtra = 0;
             unsafe {
@@ -131,11 +133,9 @@ impl PrivacyModeImpl {
                 }
             }
 
-            let primary = (dd.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE) > 0;
             let display = Display {
                 dm,
                 name: dd.DeviceName,
-                primary,
             };
 
             let ds = virtual_display_manager::get_cur_device_string();
@@ -147,15 +147,6 @@ impl PrivacyModeImpl {
             }
             self.displays.push(display);
         }
-    }
-
-    fn restore_plug_out_monitor(&mut self) {
-        let _ = virtual_display_manager::plug_out_monitor_indices(
-            &self.virtual_displays_added,
-            true,
-            false,
-        );
-        self.virtual_displays_added.clear();
     }
 
     #[inline]
@@ -176,8 +167,7 @@ impl PrivacyModeImpl {
         let display = &self.virtual_displays[0];
         let display_name = std::string::String::from_utf16(&display.name)?;
 
-        #[allow(invalid_value)]
-        let mut new_primary_dm: DEVMODEW = unsafe { std::mem::MaybeUninit::uninit().assume_init() };
+        let mut new_primary_dm: DEVMODEW = unsafe { std::mem::zeroed() };
         new_primary_dm.dmSize = std::mem::size_of::<DEVMODEW>() as _;
         new_primary_dm.dmDriverExtra = 0;
         unsafe {
@@ -221,8 +211,7 @@ impl PrivacyModeImpl {
 
             let mut i: DWORD = 0;
             loop {
-                #[allow(invalid_value)]
-                let mut dd: DISPLAY_DEVICEW = std::mem::MaybeUninit::uninit().assume_init();
+                let mut dd: DISPLAY_DEVICEW = std::mem::zeroed();
                 dd.cb = std::mem::size_of::<DISPLAY_DEVICEW>() as _;
                 if FALSE
                     == EnumDisplayDevicesW(NULL as _, i, &mut dd, EDD_GET_DEVICE_INTERFACE_NAME)
@@ -238,8 +227,7 @@ impl PrivacyModeImpl {
                     continue;
                 }
 
-                #[allow(invalid_value)]
-                let mut dm: DEVMODEW = std::mem::MaybeUninit::uninit().assume_init();
+                let mut dm: DEVMODEW = std::mem::zeroed();
                 dm.dmSize = std::mem::size_of::<DEVMODEW>() as _;
                 dm.dmDriverExtra = 0;
                 if FALSE
@@ -400,46 +388,23 @@ impl PrivacyModeImpl {
         Ok(())
     }
 
-    fn restore(&mut self) {
-        Self::restore_displays(&self.displays);
-        Self::restore_displays(&self.virtual_displays);
-        allow_err!(Self::commit_change_display(0));
+    fn restore(&mut self) -> ResultType<()> {
+        if let Some(recovery) = self.recovery.as_mut() {
+            let added = &mut self.virtual_displays_added;
+            if !recovery.restore(|| {
+                if !added.is_empty() {
+                    virtual_display_manager::plug_out_monitor_indices(added, false, false)?;
+                    added.clear();
+                }
+                Ok(())
+            })? {
+                bail!("Privacy display recovery snapshot is missing");
+            }
+            self.recovery = None;
+        }
         self.displays.clear();
         self.virtual_displays.clear();
-        let is_virtual_display_added = self.virtual_displays_added.len() > 0;
-        if is_virtual_display_added {
-            self.restore_plug_out_monitor();
-        } else {
-            // https://github.com/rustdesk/rustdesk/pull/12114#issuecomment-2983054370
-            // No virtual displays added, we need to change the display combination to force the display settings to be reloaded.
-            // This function changes the user behavior of the virtual displays.
-            // But it makes the privacy mode more stable.
-            // No need to restore the virtual displays. It's easy to notice that the virtual displays are plugged out.
-            let _ = virtual_display_manager::plug_out_monitor(-1, true, false);
-
-            // We can't replug the virtual dislays here.
-            // TODO: plug out + plug in the virtual displays (`IDD_IMPL_AMYUNI`) in a short time makes the server side crash.
-        }
-    }
-
-    fn restore_displays(displays: &[Display]) {
-        for display in displays {
-            unsafe {
-                let mut dm = display.dm.clone();
-                let flags = if display.primary {
-                    CDS_NORESET | CDS_UPDATEREGISTRY | CDS_SET_PRIMARY
-                } else {
-                    CDS_NORESET | CDS_UPDATEREGISTRY
-                };
-                ChangeDisplaySettingsExW(
-                    display.name.as_ptr(),
-                    &mut dm,
-                    std::ptr::null_mut(),
-                    flags,
-                    std::ptr::null_mut(),
-                );
-            }
-        }
+        Ok(())
     }
 }
 
@@ -465,12 +430,16 @@ impl PrivacyMode for PrivacyModeImpl {
             log::debug!("Privacy mode of conn {} is already on", conn_id);
             return Ok(true);
         }
+        if !Config::get_option(CONFIG_KEY_REG_RECOVERY).is_empty() {
+            bail!("Previous privacy mode display recovery is pending");
+        }
         self.set_displays();
         if self.displays.is_empty() {
             log::debug!("{}", NO_PHYSICAL_DISPLAYS);
             bail!(NO_PHYSICAL_DISPLAYS);
         }
 
+        self.recovery = Some(DisplayRecovery::begin()?);
         let is_async_mode = self.is_async_privacy_mode();
         let mut guard = TurnOnGuard {
             privacy_mode: self,
@@ -483,7 +452,10 @@ impl PrivacyMode for PrivacyModeImpl {
             bail!("No virtual displays.");
         }
 
-        let reg_connectivity_1 = reg_display_settings::read_reg_connectivity()?;
+        let Some(recovery) = &guard.recovery else {
+            bail!("Privacy display recovery was not initialized");
+        };
+        recovery.arm(&guard.virtual_displays[0].name)?;
         let primary_display_name = guard.set_primary_display()?;
         guard.disable_physical_displays()?;
         Self::commit_change_display(CDS_RESET)?;
@@ -493,18 +465,13 @@ impl PrivacyMode for PrivacyModeImpl {
             1920,
             1080
         ));
-        let reg_connectivity_2 = reg_display_settings::read_reg_connectivity()?;
-
-        if let Some(reg_recovery) =
-            reg_display_settings::diff_recent_connectivity(reg_connectivity_1, reg_connectivity_2)
-        {
-            Config::set_option(
-                CONFIG_KEY_REG_RECOVERY.to_owned(),
-                serde_json::to_string(&reg_recovery)?,
-            );
-        } else {
-            reset_config_reg_connectivity();
-        };
+        guard
+            .recovery
+            .as_ref()
+            .ok_or_else(|| {
+                hbb_common::anyhow::anyhow!("Privacy display recovery was not initialized")
+            })?
+            .verify_private_layout()?;
 
         // OpenInputDesktop and block the others' input ?
         guard.conn_id = conn_id;
@@ -521,15 +488,17 @@ impl PrivacyMode for PrivacyModeImpl {
         state: Option<PrivacyModeState>,
     ) -> ResultType<()> {
         self.check_off_conn_id(conn_id)?;
-        super::win_input::unhook()?;
+        let unhook = super::win_input::unhook();
         let _tmp_ignore_changed_holder = crate::display_service::temp_ignore_displays_changed();
-        self.restore();
-        // We need to force restore the registry connectivity.
-        // This is because the registry connection may be changed by `self.restore()`, but will not be fully restored.
-        restore_reg_connectivity(false, true);
+        let recovery = self.restore();
 
         if self.conn_id != INVALID_PRIVACY_MODE_CONN_ID {
             if let Some(state) = state {
+                let state = if unhook.is_ok() && recovery.is_ok() {
+                    state
+                } else {
+                    PrivacyModeState::OffUnknown
+                };
                 allow_err!(super::set_privacy_mode_state(
                     conn_id,
                     state,
@@ -537,10 +506,10 @@ impl PrivacyMode for PrivacyModeImpl {
                     1_000
                 ));
             }
-            self.conn_id = INVALID_PRIVACY_MODE_CONN_ID.to_owned();
+            self.conn_id = INVALID_PRIVACY_MODE_CONN_ID;
         }
 
-        Ok(())
+        recovery.and(unhook)
     }
 
     #[inline]
@@ -567,20 +536,21 @@ fn reset_config_reg_connectivity() {
     Config::set_option(CONFIG_KEY_REG_RECOVERY.to_owned(), "".to_owned());
 }
 
-pub fn restore_reg_connectivity(plug_out_monitors: bool, force: bool) {
+pub fn restore_display_on_start() -> ResultType<()> {
+    if DisplayRecovery::restore_on_start()? {
+        return Ok(());
+    }
+    restore_legacy_reg_connectivity()
+}
+
+fn restore_legacy_reg_connectivity() -> ResultType<()> {
     let config_recovery_value = Config::get_option(CONFIG_KEY_REG_RECOVERY);
     if config_recovery_value.is_empty() {
-        return;
+        return Ok(());
     }
-    if plug_out_monitors {
-        let _ = virtual_display_manager::plug_out_monitor(-1, true, false);
-    }
-    if let Ok(reg_recovery) =
-        serde_json::from_str::<reg_display_settings::RegRecovery>(&config_recovery_value)
-    {
-        if let Err(e) = reg_display_settings::restore_reg_connectivity(reg_recovery, force) {
-            log::error!("Failed restore_reg_connectivity, error: {}", e);
-        }
-    }
+    let reg_recovery =
+        serde_json::from_str::<reg_display_settings::RegRecovery>(&config_recovery_value)?;
+    reg_display_settings::restore_reg_connectivity(reg_recovery)?;
     reset_config_reg_connectivity();
+    Ok(())
 }

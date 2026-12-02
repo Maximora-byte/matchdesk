@@ -27,9 +27,15 @@ pub mod win_topmost_window;
 pub mod macos;
 
 #[cfg(windows)]
+mod windows_display_owner;
+#[cfg(windows)]
+pub(crate) use windows_display_owner::publish_live_display_host;
+#[cfg(windows)]
+mod windows_display_recovery;
+#[cfg(windows)]
 mod win_virtual_display;
 #[cfg(windows)]
-pub use win_virtual_display::restore_reg_connectivity;
+pub use win_virtual_display::restore_display_on_start;
 
 pub const INVALID_PRIVACY_MODE_CONN_ID: i32 = 0;
 pub const OCCUPIED: &'static str = "Privacy occupied by another one.";

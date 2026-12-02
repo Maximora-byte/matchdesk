@@ -673,12 +673,14 @@ audio_rechannel!(audio_rechannel_8_7, 8, 7);
 
 pub struct CheckTestNatType {
     is_direct: bool,
+    id_server: String,
 }
 
 impl CheckTestNatType {
     pub fn new() -> Self {
         Self {
             is_direct: Config::get_socks().is_none() && !config::use_ws(),
+            id_server: configured_rendezvous_server(),
         }
     }
 }
@@ -686,14 +688,19 @@ impl CheckTestNatType {
 impl Drop for CheckTestNatType {
     fn drop(&mut self) {
         let is_direct = Config::get_socks().is_none() && !config::use_ws();
-        if self.is_direct != is_direct {
+        if self.is_direct != is_direct || self.id_server != configured_rendezvous_server() {
             test_nat_type();
         }
     }
 }
 
 pub fn test_nat_type() {
-    test_ipv6_sync();
+    if configured_rendezvous_server().is_empty() {
+        return;
+    }
+    if get_ipv6_punch_enabled() {
+        test_ipv6_sync();
+    }
     use std::sync::atomic::{AtomicBool, Ordering};
     std::thread::spawn(move || {
         static IS_RUNNING: AtomicBool = AtomicBool::new(false);
@@ -738,7 +745,10 @@ pub fn test_nat_type() {
 async fn test_nat_type_() -> ResultType<bool> {
     log::info!("Testing nat ...");
     let start = std::time::Instant::now();
-    let server1 = Config::get_rendezvous_server();
+    let server1 = configured_rendezvous_server();
+    if server1.is_empty() {
+        return Ok(true);
+    }
     let server2 = crate::increase_port(&server1, -1);
     let mut msg_out = RendezvousMessage::new();
     let serial = Config::get_serial();
@@ -788,6 +798,23 @@ async fn test_nat_type_() -> ResultType<bool> {
     Ok(ok)
 }
 
+pub(crate) fn configured_rendezvous_servers() -> Vec<String> {
+    let exe = config::EXE_RENDEZVOUS_SERVER.read().unwrap().clone();
+    let custom = Config::get_option("custom-rendezvous-server");
+    let packaged = config::PROD_RENDEZVOUS_SERVER.read().unwrap().clone();
+    crate::id_server::select_id_server([exe.as_str(), custom.as_str(), packaged.as_str()])
+        .map(|host| vec![host.to_owned()])
+        .unwrap_or_default()
+}
+
+pub(crate) fn configured_rendezvous_server() -> String {
+    configured_rendezvous_servers()
+        .into_iter()
+        .next()
+        .map(|host| socket_client::check_port(host, RENDEZVOUS_PORT))
+        .unwrap_or_default()
+}
+
 pub async fn get_rendezvous_server(ms_timeout: u64) -> (String, Vec<String>, bool) {
     #[cfg(any(target_os = "android", target_os = "ios"))]
     let (mut a, mut b) = get_rendezvous_server_(ms_timeout);
@@ -817,8 +844,8 @@ pub async fn get_rendezvous_server(ms_timeout: u64) -> (String, Vec<String>, boo
 #[cfg(any(target_os = "android", target_os = "ios"))]
 fn get_rendezvous_server_(_ms_timeout: u64) -> (String, Vec<String>) {
     (
-        Config::get_rendezvous_server(),
-        Config::get_rendezvous_servers(),
+        configured_rendezvous_server(),
+        configured_rendezvous_servers(),
     )
 }
 
@@ -843,7 +870,7 @@ pub async fn get_nat_type(ms_timeout: u64) -> i32 {
 // used for client to test which server is faster in case stop-servic=Y
 #[tokio::main(flavor = "current_thread")]
 async fn test_rendezvous_server_() {
-    let servers = Config::get_rendezvous_servers();
+    let servers = configured_rendezvous_servers();
     if servers.len() <= 1 {
         return;
     }
@@ -1308,7 +1335,7 @@ fn get_api_server_(api: String, custom: String) -> String {
             return format!("http://{}", s);
         }
     }
-    "https://admin.rustdesk.com".to_owned()
+    String::new()
 }
 
 #[inline]
@@ -1359,7 +1386,7 @@ pub fn get_local_option(key: &str) -> String {
         || key == keys::OPTION_ENABLE_WEBRTC
     {
         if v.is_empty() {
-            if !is_public(&Config::get_rendezvous_server()) {
+            if !is_public(&configured_rendezvous_server()) {
                 return "N".to_owned();
             }
         }
@@ -1453,7 +1480,7 @@ fn tcp_proxy_log_target(url: &str) -> String {
 
 #[inline]
 fn get_tcp_proxy_addr() -> String {
-    check_port(Config::get_rendezvous_server(), RENDEZVOUS_PORT)
+    configured_rendezvous_server()
 }
 
 /// Send an HTTP request via the rendezvous server's TCP proxy using protobuf.
@@ -2457,7 +2484,7 @@ pub fn create_symmetric_key_msg(their_pk_b: [u8; 32]) -> (Bytes, Bytes, secretbo
 
 #[inline]
 pub fn using_public_server() -> bool {
-    crate::get_custom_rendezvous_server(get_option("custom-rendezvous-server")).is_empty()
+    is_public(&configured_rendezvous_server())
 }
 
 pub struct ThrottledInterval {
