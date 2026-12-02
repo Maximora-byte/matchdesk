@@ -10,6 +10,13 @@ on:
       - 'src/core_main.rs'
       - '.github/workflows/matchdesk-windows-privacy.yml'
   workflow_dispatch:
+    inputs:
+      trial_candidate:
+        description: Build the standalone x64 RustDesk trial service
+        type: boolean
+        default: false
+  push:
+    branches: [verify/windows-paired-display-trial]
 
 permissions:
   contents: read
@@ -73,7 +80,46 @@ jobs:
           toolchain: stable
           targets: x86_64-pc-windows-msvc
       - name: Check Windows host Rust
+        if: github.event_name != 'push' && !inputs.trial_candidate
         run: cargo check --locked --lib --target x86_64-pc-windows-msvc
+      - name: Build the standalone RustDesk trial service
+        if: github.event_name == 'push' || inputs.trial_candidate
+        run: cargo build --locked --release --bin rustdesk --target x86_64-pc-windows-msvc
+      - name: Verify the trial service executable and record its digest
+        if: github.event_name == 'push' || inputs.trial_candidate
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $output = New-Item -ItemType Directory -Path 'trial-rustdesk'
+          $candidateName = 'MatchDesk.exe'
+          $candidate = Join-Path $output.FullName $candidateName
+          Copy-Item -LiteralPath 'target/x86_64-pc-windows-msvc/release/rustdesk.exe' -Destination $candidate
+
+          $versionLog = Join-Path $env:RUNNER_TEMP 'matchdesk-rustdesk-trial-version.txt'
+          $process = Start-Process -FilePath $candidate -ArgumentList '--version' -PassThru `
+            -Wait -WindowStyle Hidden -RedirectStandardOutput $versionLog
+          $version = (Get-Content -LiteralPath $versionLog -Raw).Trim()
+          if ($process.ExitCode -ne 0 -or $version -notmatch '^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$') {
+            throw 'The renamed trial service executable did not report its version.'
+          }
+
+          $manifest = [ordered]@{
+            schemaVersion = 1
+            ownerProtocol = 'matchdesk-display-owner-v1'
+            sourceCommit = $env:GITHUB_SHA
+            architecture = 'x64'
+            candidateFile = $candidateName
+            serviceName = 'RustDesk'
+            candidateSha256 = (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash.ToLowerInvariant()
+            version = $version
+          }
+          $manifest | ConvertTo-Json | Set-Content -Encoding utf8NoBOM (Join-Path $output.FullName 'rustdesk-candidate.json')
+      - name: Upload the RustDesk trial candidate
+        if: github.event_name == 'push' || inputs.trial_candidate
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: matchdesk-rustdesk-windows-x64-trial
+          path: trial-rustdesk/
+          if-no-files-found: error
 
   check-cross-language-display-owner:
     runs-on: windows-2025
