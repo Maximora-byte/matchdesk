@@ -795,11 +795,15 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
       _busy = true;
     });
     try {
-      await MatchDeskStreaming.open(
+      final openFiles = await MatchDeskStreaming.open(
         host: profile.useTailnet ? profile.tailnetHost : profile.host,
         useTailnet: profile.useTailnet,
         profile: profile.streamProfile,
+        openFilesTitle: widget.connectFiles == null
+            ? null
+            : widget.translate('Leave stream and transfer files'),
       );
+      if (mounted && openFiles) widget.connectFiles?.call(profile.peerId);
     } on MissingPluginException {
       _showError(widget.translate(
           'Install the iPad build with Moonlight to use game streaming.'));

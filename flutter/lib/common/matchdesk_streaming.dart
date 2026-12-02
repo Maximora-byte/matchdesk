@@ -54,18 +54,21 @@ class MatchDeskStreaming {
     }
   }
 
-  static Future<void> open({
+  static Future<bool> open({
     required String host,
     bool useTailnet = false,
+    String? openFilesTitle,
     MatchDeskStreamProfile profile = const MatchDeskStreamProfile(),
   }) async {
     if (supportsEmbeddedTailnet) {
       final overrides = profile.embeddedArguments();
-      return _embeddedChannel.invokeMethod<void>('open', {
+      final openFiles = await _embeddedChannel.invokeMethod<bool>('open', {
         'host': host,
         if (useTailnet) 'useTailnet': true,
         if (overrides.isNotEmpty) 'streamProfile': overrides,
+        if (openFilesTitle != null) 'openFilesTitle': openFilesTitle,
       });
+      return openFilesTitle != null && openFiles == true;
     }
     if (!isAndroid && !canPairHost) {
       throw MissingPluginException('No Moonlight client on this platform.');
@@ -78,12 +81,14 @@ class MatchDeskStreaming {
         if (opened != true) {
           throw PlatformException(code: 'moonlight_launch_failed');
         }
-        return;
+        return false;
       }
-      return _androidChannel.invokeMethod<void>('open', {'host': address});
+      await _androidChannel.invokeMethod<void>('open', {'host': address});
+      return false;
     }
-    return _launchDesktop(
+    await _launchDesktop(
         ['stream', address, 'Desktop', ...profile.desktopArguments()]);
+    return false;
   }
 
   static Future<void> pairHost({required String host}) async {

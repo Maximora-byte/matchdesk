@@ -838,6 +838,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Invalid input", "输入格式不正确"),
         ("Wake on LAN", "网络唤醒"),
         ("Streaming settings", "串流设置"),
+        ("Leave stream and transfer files", "退出串流并传输文件"),
         ("Apply these settings in Moonlight on Android.", "请在 Android 上的 Moonlight 中手动应用这些设置。"),
         ("These settings apply when MatchDesk starts Moonlight.", "MatchDesk 启动 Moonlight 时会应用这些设置。"),
         ("Display mode", "显示模式"),
