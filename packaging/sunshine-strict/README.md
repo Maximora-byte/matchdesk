@@ -12,7 +12,10 @@
 在 Windows 的 Visual Studio x64 开发者命令提示符，可以从本目录构建单独的只读探测器和测试。
 
 ~~~powershell
-cl /nologo /std:c++20 /EHsc /W4 strict_display_probe.cpp user32.lib advapi32.lib
+$lib = 'C:\path\to\Sunshine\third-party\libdisplaydevice'
+cl /nologo /std:c++20 /EHsc /W4 /I "$lib\src\common\include" strict_display_probe.cpp `
+  "$lib\src\common\file_settings_persistence.cpp" "$lib\src\common\logging.cpp" `
+  user32.lib advapi32.lib bcrypt.lib shell32.lib ole32.lib uuid.lib
 cl /nologo /std:c++20 /EHsc /W4 strict_display_tests.cpp user32.lib advapi32.lib
 .\strict_display_tests.exe
 ~~~
@@ -71,6 +74,8 @@ matchdesk-display-owner-v1-trial
 ~~~
 
 只能存在一个 `MatchDesk` 或 `RustDesk` 服务，服务命令为 `"<作用域绝对路径>\MatchDesk.exe" --service`。Sunshine 每次检查运行的 LocalSystem 服务及其当前物理控制台中的同映像直接子进程，核对批准后的创建时间以及由匹配的 RustDesk 主机写出的实时能力记录 `console.host`。另行启动的同名程序、旧进程、哈希或权限不符、以及缺失的实时记录都会关闭配对入口。候选预检的输出用于比对文件身份，批准文件和实时能力记录必须各自成立。验收中应覆盖两个协议都连接、任一持锁时另一方改屏被拒绝、释放后切换控制，以及两种后端各自的崩溃恢复。
+
+候选产物还包含只读的 `matchdesk-display-probe.exe`。在试验 Sunshine 使用的同一 LocalSystem 物理控制台中运行 `--check-paired-host`。返回 0 表示已验证批准映像、运行服务及实时主机能力。返回 1 会区分控制台作用域不可验证或实时配对未通过。它只读取状态，不更改显示拓扑。原有 `--check-managed-host` 对独立 Sunshine 主机保留，其结果用于检查已知的竞争服务和进程。
 
 ## 真机验收
 

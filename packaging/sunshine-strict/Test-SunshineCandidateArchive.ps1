@@ -109,5 +109,11 @@ $manifest = [ordered]@{
     upstream = [ordered]@{ sunshine = $SunshineCommit; libdisplaydevice = $DisplayDeviceCommit }
     startupSmoke = 'version-command'
 }
+$probe = Join-Path $directory 'matchdesk-display-probe.exe'
+if (Test-Path -LiteralPath $probe -PathType Leaf) {
+    Assert-X64Executable $probe
+    $manifest['probeFile'] = 'matchdesk-display-probe.exe'
+    $manifest['probeSha256'] = (Get-FileHash -LiteralPath $probe -Algorithm SHA256).Hash.ToLowerInvariant()
+}
 $manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $directory 'sunshine-candidate.json') -Encoding utf8NoBOM
 Write-Host "Packaged Sunshine x64 version smoke passed at $relativeBinary."
