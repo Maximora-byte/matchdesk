@@ -356,10 +356,45 @@ impl Drop for LiveDisplayHost {
     }
 }
 
-pub(super) struct DisplayLease {
+pub(crate) struct DisplayLease {
     directory: PathBuf,
     _lock: File,
     owned: bool,
+}
+
+pub(crate) fn resolution_restore_matches<T: PartialEq>(
+    expected: Option<&T>,
+    current: Option<&T>,
+    changed: (i32, i32),
+    actual: (i32, i32),
+) -> bool {
+    expected.is_some() && expected == current && changed == actual
+}
+
+pub(crate) fn restore_managed_resolution<T: PartialEq>(
+    expected: Option<&T>,
+    changed: (i32, i32),
+    read: impl FnOnce() -> ResultType<(T, (i32, i32))>,
+    restore: impl FnOnce() -> ResultType<()>,
+) -> ResultType<()> {
+    if expected.is_none() {
+        return Ok(());
+    }
+    let (current, actual) = read()?;
+    if resolution_restore_matches(expected, Some(&current), changed, actual) {
+        restore()?;
+    }
+    Ok(())
+}
+
+pub(crate) fn acquire_display_write() -> ResultType<Option<DisplayLease>> {
+    let lease = DisplayLease::open_if_provisioned().map_err(|error| {
+        hbb_common::anyhow::anyhow!("Windows display change unavailable: {error}")
+    })?;
+    if lease.as_ref().is_some_and(DisplayLease::has_record) {
+        bail!("Windows display recovery is pending");
+    }
+    Ok(lease)
 }
 
 impl DisplayLease {
@@ -439,6 +474,50 @@ mod tests {
         fs, process,
         time::{SystemTime, UNIX_EPOCH},
     };
+
+    #[test]
+    fn transient_query_and_apply_errors_survive_until_a_safe_restore() {
+        use hbb_common::anyhow::anyhow;
+        let mut writes = 0;
+        for attempt in 0..3 {
+            let result = super::restore_managed_resolution(
+                Some(&42),
+                (1280, 720),
+                || match attempt {
+                    0 => Err(anyhow!("display topology is changing")),
+                    _ => Ok((42, (1280, 720))),
+                },
+                || {
+                    writes += 1;
+                    if attempt == 1 {
+                        Err(anyhow!("driver is busy"))
+                    } else {
+                        Ok(())
+                    }
+                },
+            );
+            assert_eq!(result.is_err(), attempt < 2);
+        }
+        assert_eq!(writes, 2);
+        super::restore_managed_resolution(
+            Some(&42),
+            (1280, 720),
+            || Ok((43, (1280, 720))),
+            || panic!("replacement monitor must stay unchanged"),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn deferred_restore_requires_the_same_monitor_and_remote_set_resolution() {
+        let allowed = |current, size| {
+            super::resolution_restore_matches(Some(&"original-monitor"), current, (1280, 720), size)
+        };
+        assert!(allowed(Some(&"original-monitor"), (1280, 720)));
+        assert!(!allowed(Some(&"different-monitor"), (1280, 720)));
+        assert!(!allowed(Some(&"original-monitor"), (1920, 1080)));
+        assert!(!allowed(None, (1280, 720)));
+    }
 
     #[test]
     fn capability_record_matches_the_live_host_contract() {
