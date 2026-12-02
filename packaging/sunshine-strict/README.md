@@ -6,8 +6,8 @@
 
 1. 从 [Sunshine 上游](https://github.com/SunshineStream/Sunshine)检出标签 `v2026.914.233613` 对应的提交 `63d35f702ee9e362e43263742981836ec0710384`。按上游 Windows 构建流程准备该提交的子模块、MSVC、Windows SDK 和编码依赖。
 2. 从 Sunshine 根目录对本目录的 `sunshine-v2026.914.233613.patch` 执行 `git apply --check --whitespace=error` 后再应用，并将 `matchdesk_strict_display.h` 、`matchdesk_display_owner.h` 和 `matchdesk_trial_host.h` 复制到 Sunshine 的 `src` 目录。
-3. 初始化 Sunshine 子模块，并在 `third-party/libdisplaydevice` 中应用 `libdisplaydevice-6e9722f-topology-recovery.patch`。该补丁固定对应 `6e9722f89103320c948dc1199066c9e17a69e88a`。
-4. 编译 Sunshine 的完整 Windows 发行目标。策略测试使用 Win32 `User32` 和 `Advapi32`，配套流水线还验证文件原子替换与显示器拓扑变更的写入顺序。
+3. 初始化 Sunshine 子模块，并在 `third-party/libdisplaydevice` 中应用 `libdisplaydevice-6e9722f-topology-recovery.patch`。该补丁固定对应 `6e9722f89103320c948dc1199066c9e17a69e88a`。 确认 `third-party/Simple-Web-Server` 位于 `546895a93a29062bb178367b46c7afb72da9881e`，再在该子模块中应用 `simple-web-server-546895a-request-socket.patch`。
+4. 编译 Sunshine 的完整 Windows 发行目标。策略测试使用 Win32 `User32` 和 `Advapi32`，配套流水线还验证文件原子替换、显示布局的写入顺序和请求所属的 TLS 套接字。
 
 在 Windows 的 Visual Studio x64 开发者命令提示符，可以从本目录构建单独的只读探测器和测试。
 

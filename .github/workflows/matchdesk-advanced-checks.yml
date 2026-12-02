@@ -30,6 +30,11 @@ jobs:
           git -C "$source_dir" checkout --detach FETCH_HEAD
           git -C "$source_dir" apply --whitespace=error "$GITHUB_WORKSPACE/packaging/sunshine-strict/sunshine-v2026.914.233613.patch"
           git -C "$source_dir" diff --check
+          git -C "$source_dir" submodule update --init --depth=1 third-party/Simple-Web-Server
+          web="$source_dir/third-party/Simple-Web-Server"
+          test "$(git -C "$web" rev-parse HEAD)" = "546895a93a29062bb178367b46c7afb72da9881e"
+          git -C "$web" apply --whitespace=error "$GITHUB_WORKSPACE/packaging/sunshine-strict/simple-web-server-546895a-request-socket.patch"
+          git -C "$web" diff --check
 
   windows-display-policy:
     runs-on: windows-2025
@@ -112,6 +117,7 @@ jobs:
             packaging/sunshine-strict/matchdesk_strict_display.h \
             packaging/sunshine-strict/strict_display_probe.cpp \
             packaging/sunshine-strict/sunshine-v2026.914.233613.patch \
+            packaging/sunshine-strict/simple-web-server-546895a-request-socket.patch \
             packaging/unix-host/linux-private-workspace.py \
             packaging/unix-host/linux-privacy-wallpaper.py \
             docs/matchdesk-unix-privacy.md \

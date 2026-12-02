@@ -4,3 +4,4 @@ flutter/ios/Runner/MoonlightEmbedded.patch text eol=lf whitespace=-blank-at-eol
 packaging/sunshine-strict/sunshine-v2026.914.233613.patch text eol=lf whitespace=cr-at-eol,-blank-at-eol,-space-before-tab
 flutter/ios/Runner/MoonlightEmbedded.patch text eol=lf whitespace=-blank-at-eol
 packaging/sunshine-strict/libdisplaydevice-6e9722f-topology-recovery.patch text eol=lf whitespace=cr-at-eol,-blank-at-eol,-space-before-tab
+packaging/sunshine-strict/simple-web-server-546895a-request-socket.patch text eol=lf whitespace=cr-at-eol,-blank-at-eol,-space-before-tab
