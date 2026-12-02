@@ -465,6 +465,9 @@ impl PrivacyMode for PrivacyModeImpl {
             log::debug!("Privacy mode of conn {} is already on", conn_id);
             return Ok(true);
         }
+        if !Config::get_option(CONFIG_KEY_REG_RECOVERY).is_empty() {
+            bail!("Previous privacy mode display recovery is pending");
+        }
         self.set_displays();
         if self.displays.is_empty() {
             log::debug!("{}", NO_PHYSICAL_DISPLAYS);
@@ -523,10 +526,14 @@ impl PrivacyMode for PrivacyModeImpl {
         self.check_off_conn_id(conn_id)?;
         super::win_input::unhook()?;
         let _tmp_ignore_changed_holder = crate::display_service::temp_ignore_displays_changed();
-        self.restore();
-        // We need to force restore the registry connectivity.
-        // This is because the registry connection may be changed by `self.restore()`, but will not be fully restored.
-        restore_reg_connectivity(false, true);
+        if !self.displays.is_empty()
+            || !self.virtual_displays.is_empty()
+            || !self.virtual_displays_added.is_empty()
+        {
+            self.restore();
+        }
+        // Display restore may change the registry without fully restoring it.
+        let recovery = restore_reg_connectivity(false, true);
 
         if self.conn_id != INVALID_PRIVACY_MODE_CONN_ID {
             if let Some(state) = state {
@@ -537,10 +544,10 @@ impl PrivacyMode for PrivacyModeImpl {
                     1_000
                 ));
             }
-            self.conn_id = INVALID_PRIVACY_MODE_CONN_ID.to_owned();
+            self.conn_id = INVALID_PRIVACY_MODE_CONN_ID;
         }
 
-        Ok(())
+        recovery
     }
 
     #[inline]
@@ -567,20 +574,17 @@ fn reset_config_reg_connectivity() {
     Config::set_option(CONFIG_KEY_REG_RECOVERY.to_owned(), "".to_owned());
 }
 
-pub fn restore_reg_connectivity(plug_out_monitors: bool, force: bool) {
+pub fn restore_reg_connectivity(plug_out_monitors: bool, force: bool) -> ResultType<()> {
     let config_recovery_value = Config::get_option(CONFIG_KEY_REG_RECOVERY);
     if config_recovery_value.is_empty() {
-        return;
+        return Ok(());
     }
+    let reg_recovery =
+        serde_json::from_str::<reg_display_settings::RegRecovery>(&config_recovery_value)?;
     if plug_out_monitors {
-        let _ = virtual_display_manager::plug_out_monitor(-1, true, false);
+        allow_err!(virtual_display_manager::plug_out_monitor(-1, true, false));
     }
-    if let Ok(reg_recovery) =
-        serde_json::from_str::<reg_display_settings::RegRecovery>(&config_recovery_value)
-    {
-        if let Err(e) = reg_display_settings::restore_reg_connectivity(reg_recovery, force) {
-            log::error!("Failed restore_reg_connectivity, error: {}", e);
-        }
-    }
+    reg_display_settings::restore_reg_connectivity(reg_recovery, force)?;
     reset_config_reg_connectivity();
+    Ok(())
 }
