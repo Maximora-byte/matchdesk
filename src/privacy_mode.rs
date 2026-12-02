@@ -29,7 +29,7 @@ pub mod macos;
 #[cfg(windows)]
 mod windows_display_owner;
 #[cfg(windows)]
-pub(crate) use windows_display_owner::{acquire_display_write, publish_live_display_host, resolution_restore_matches};
+pub(crate) use windows_display_owner::{acquire_display_write, publish_live_display_host, restore_managed_resolution};
 #[cfg(windows)]
 mod windows_display_recovery;
 #[cfg(windows)]

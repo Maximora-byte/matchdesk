@@ -688,27 +688,26 @@ fn try_restore_windows_resolutions() -> bool {
     }
     let mut pending = CHANGED_RESOLUTIONS.write().unwrap();
     pending.retain(|name, change| {
-        if lease.is_some() || change.identity.is_some() {
-            let Ok(current) = crate::platform::current_resolution(name) else {
-                return false;
-            };
-            let identity = crate::privacy_mode::display_identity(name).ok();
-            if !crate::privacy_mode::resolution_restore_matches(
-                change.identity.as_ref(),
-                identity.as_ref(),
-                change.changed,
-                (current.width, current.height),
-            ) {
-                // A reconnect or topology change may assign the same display
-                // name to another monitor, or someone may have resized it.
-                return false;
-            }
-        }
         let (width, height) = change.original;
-        if let Err(error) =
-            crate::platform::change_resolution_while_owned(name, width as _, height as _)
-        {
-            log::warn!("Failed to restore resolution of display '{name}': {error}");
+        let restore = || crate::platform::change_resolution_while_owned(name, width as _, height as _);
+        let managed = lease.is_some() || change.identity.is_some();
+        let result = if managed {
+            crate::privacy_mode::restore_managed_resolution(
+                change.identity.as_ref(),
+                change.changed,
+                || {
+                    let current = crate::platform::current_resolution(name)?;
+                    Ok((crate::privacy_mode::display_identity(name)?, (current.width, current.height)))
+                },
+                restore,
+            )
+        } else {
+            restore()
+        };
+        if let Err(error) = result {
+            hbb_common::throttled_log!(Duration::from_secs(60), warn,
+                "Failed to restore resolution of display '{name}': {error}");
+            return managed;
         }
         false
     });
@@ -722,8 +721,10 @@ pub fn restore_resolutions() {
     }
     log::info!("Deferring Windows resolution restore until display ownership is available");
     std::thread::spawn(|| {
+        let mut delay = Duration::from_secs(2);
         while !try_restore_windows_resolutions() {
-            std::thread::sleep(Duration::from_secs(2));
+            std::thread::sleep(delay);
+            delay = (delay * 2).min(Duration::from_secs(30));
         }
         WINDOWS_RESTORE_RUNNING.store(false, Ordering::Release);
         // The last viewer may have disconnected while we were returning from
