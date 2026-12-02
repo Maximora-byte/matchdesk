@@ -2,3 +2,4 @@
 flutter/ios/Runner/MoonlightEmbedded.patch text eol=lf whitespace=-blank-at-eol
 .github/patches/matchdesk-privacy-image.patch -text whitespace=cr-at-eol,-blank-at-eol,-space-before-tab
 packaging/sunshine-strict/sunshine-v2026.914.233613.patch text eol=lf
+flutter/ios/Runner/MoonlightEmbedded.patch text eol=lf whitespace=-blank-at-eol

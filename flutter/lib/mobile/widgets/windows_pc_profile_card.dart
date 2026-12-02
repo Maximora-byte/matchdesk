@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -13,6 +14,35 @@ final _peerIdPattern = RegExp(r'^[A-Za-z0-9_-]+(?:[/\\]r)?$');
 final _sunshineAddressPattern = RegExp(r'^[A-Za-z0-9.:\[\]-]+$');
 final _ipv4Pattern =
     RegExp(r'^100\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$');
+
+// Keep the device-card routes compatible with hbb_common::is_ip_str and
+// is_domain_port_str. Hostnames need an explicit RustDesk direct-access port.
+final _ipv6EndpointPattern =
+    RegExp(r'^([a-fA-F0-9]{1,4}:{1,2})+[a-fA-F0-9]{1,4}$');
+final _bracketedEndpointPattern = RegExp(r'^\[([^\]]+)\]:(\d{1,5})$');
+final _ipv4OrDomainEndpointPattern = RegExp(r'^([^:]+)(?::(\d{1,5}))?$');
+final _domainPattern = RegExp(
+    r'^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z-]{0,61}[a-z]$',
+    caseSensitive: false);
+
+bool _isDirectAccessEndpoint(String endpoint) {
+  final bracketed = _bracketedEndpointPattern.firstMatch(endpoint);
+  final hostAndPort = _ipv4OrDomainEndpointPattern.firstMatch(endpoint);
+  final port = bracketed?[2] ?? hostAndPort?[2];
+  if (port != null) {
+    final value = int.parse(port);
+    if (value == 0 || value > 65535) return false;
+  }
+
+  final host = bracketed?[1] ?? hostAndPort?[1] ?? endpoint;
+  final ip = InternetAddress.tryParse(host);
+  if (ip?.type == InternetAddressType.IPv6) {
+    return _ipv6EndpointPattern.hasMatch(host);
+  }
+  if (bracketed != null) return false;
+  return ip?.type == InternetAddressType.IPv4 ||
+      (port != null && _domainPattern.hasMatch(host));
+}
 
 bool _isTailnetAddress(String address) {
   final match = _ipv4Pattern.firstMatch(address);
@@ -410,8 +440,12 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
                 child: Padding(
                   padding: const EdgeInsets.all(14),
                   child: LayoutBuilder(builder: (context, constraints) {
-                    final remote =
-                        _endpoint(tr('Remote ID'), formatID(profile.peerId));
+                    final remote = _endpoint(
+                      tr(_isDirectAccessEndpoint(profile.peerId)
+                          ? 'Direct IP Access'
+                          : 'Remote ID'),
+                      formatID(profile.peerId),
+                    );
                     if (streamHost == null || streamHost.isEmpty) return remote;
                     final streaming = _endpoint(
                         tr(useTailnet
@@ -675,14 +709,18 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
                 children: [
                   TextFormField(
                     initialValue: formatID(peerId),
-                    decoration: InputDecoration(labelText: tr('Remote ID')),
+                    decoration: InputDecoration(
+                      labelText: tr('Remote ID or direct address'),
+                      hintText: '192.168.1.20:21118',
+                    ),
                     autocorrect: false,
                     enableSuggestions: false,
                     textInputAction: TextInputAction.next,
                     validator: (value) {
                       final id = trimID(value ?? '');
-                      if (!_peerIdPattern.hasMatch(id)) {
-                        return tr('Enter the RustDesk ID.');
+                      if (!_peerIdPattern.hasMatch(id) &&
+                          !_isDirectAccessEndpoint(id)) {
+                        return tr('Enter a RustDesk ID or a direct address.');
                       }
                       return id != current?.peerId && _devices.containsKey(id)
                           ? tr('ID already exists')

@@ -30,6 +30,30 @@ import CryptoKit
     }
   }
 
+  // Only earlier embedded Moonlight installations used these reserved filenames.
+  // Never import an identity from the user-writable file-sharing directory.
+  private static func retireSharedMoonlightIdentity() throws {
+    let marker = "MoonlightSharedIdentityRetiredV1"
+    guard !UserDefaults.standard.bool(forKey: marker) else { return }
+    let files = FileManager.default
+    let support = try files.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                appropriateFor: nil, create: false)
+    let database = support.appendingPathComponent("RustDeskMoonlight.sqlite")
+    var info = stat()
+    if lstat(database.path, &info) == 0 {
+      let documents = try files.url(for: .documentDirectory, in: .userDomainMask,
+                                    appropriateFor: nil, create: false)
+      guard MoonlightBridge.retireLegacyIdentity(at: documents) else {
+        throw NSError(domain: "RustDesk.Moonlight", code: 3, userInfo: [
+          NSLocalizedDescriptionKey: "Could not finish retiring the old Moonlight pairing files."
+        ])
+      }
+    } else if errno != ENOENT {
+      throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+    }
+    UserDefaults.standard.set(true, forKey: marker)
+  }
+
   private func prepareMoonlightStore() throws {
     guard managedObjectContext == nil else { return }
     guard let modelURL = Bundle.main.url(forResource: "Limelight", withExtension: "momd"),
@@ -266,6 +290,15 @@ import CryptoKit
     } catch {
       NSLog("Failed to configure audio mixing: %@", error.localizedDescription)
     }
+#if MOONLIGHT_PROTOTYPE
+    DispatchQueue.global(qos: .utility).async {
+      do {
+        try AppDelegate.retireSharedMoonlightIdentity()
+      } catch {
+        NSLog("Moonlight identity cleanup will retry at next launch: %@", error.localizedDescription)
+      }
+    }
+#endif
     dummyMethodToEnforceBundling();
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }

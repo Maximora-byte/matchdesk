@@ -498,6 +498,26 @@ List<TTextMenu> toolbarControls(BuildContext context, String id, FFI ffi) {
       ),
     );
   }
+  if (isIOS &&
+      isDefaultConn &&
+      !ffiModel.viewOnly &&
+      perms['clipboard'] != false) {
+    const disableClipboard = 'disable-clipboard';
+    if (!bind.sessionGetToggleOptionSync(
+        sessionId: sessionId, arg: disableClipboard)) {
+      v.add(TTextMenu(
+        child: Text(translate('Copy to clipboard')),
+        onPressed: () async {
+          if (bind.sessionGetToggleOptionSync(
+              sessionId: sessionId, arg: disableClipboard)) {
+            return;
+          }
+          final copied = await ffiModel.copyRemoteClipboard();
+          showToast(translate(copied ? 'Copied' : 'Clipboard is empty'));
+        },
+      ));
+    }
+  }
   // paste
   if (isDefaultConn &&
       pi.platform != kPeerPlatformAndroid &&
@@ -1127,6 +1147,7 @@ Future<List<TToggleMenu>> toolbarDisplayToggle(
         onChanged: enabled
             ? (value) {
                 if (value == null) return;
+                if (value) ffiModel.clearRemoteClipboard();
                 bind.sessionToggleOption(sessionId: sessionId, value: option);
               }
             : null,
