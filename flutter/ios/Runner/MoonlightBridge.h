@@ -4,6 +4,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface MoonlightBridge : NSObject
 
++ (BOOL)retireLegacyIdentityAtURL:(NSURL *)documents NS_SWIFT_NAME(retireLegacyIdentity(at:));
 + (nullable NSString *)normalizedAddress:(NSString *)input
     NS_SWIFT_NAME(normalizedAddress(_:));
 + (nullable NSError *)presentFrom:(UIViewController *)presenter

@@ -1,10 +1,15 @@
 #import "MoonlightBridge.h"
+#import "CryptoManager.h"
 #import "MainFrameViewController.h"
 #import <AVFoundation/AVFoundation.h>
 
 #include <arpa/inet.h>
 
 @implementation MoonlightBridge
+
++ (BOOL)retireLegacyIdentityAtURL:(NSURL *)documents {
+    return [CryptoManager retireLegacyIdentityAtURL:documents];
+}
 
 + (NSString *)normalizedAddress:(NSString *)input {
     NSString *address = [input stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
@@ -91,6 +96,10 @@
     NSString *storyboardName = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad ? @"iPad" : @"iPhone";
     if ([NSBundle.mainBundle URLForResource:storyboardName withExtension:@"storyboardc"] == nil) {
         return [self errorWithMessage:@"The embedded Moonlight storyboard is missing."];
+    }
+
+    if (![CryptoManager prepareIdentity]) {
+        return [self errorWithMessage:@"Moonlight could not access its pairing identity. Unlock the device and try again."];
     }
 
     UIStoryboard *storyboard = [UIStoryboard storyboardWithName:storyboardName bundle:NSBundle.mainBundle];

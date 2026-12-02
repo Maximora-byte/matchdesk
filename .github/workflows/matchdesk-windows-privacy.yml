@@ -1,0 +1,167 @@
+name: MatchDesk Windows privacy check
+
+on:
+  pull_request:
+    paths:
+      - 'src/privacy_mode.rs'
+      - 'src/privacy_mode/win_virtual_display.rs'
+      - 'src/privacy_mode/windows_display_*.rs'
+      - 'packaging/windows-host/tests/display-owner-interop/**'
+      - 'src/core_main.rs'
+      - '.github/workflows/matchdesk-windows-privacy.yml'
+  workflow_dispatch:
+    inputs:
+      trial_candidate:
+        description: Build the standalone x64 RustDesk trial service
+        type: boolean
+        default: false
+  push:
+    branches: [verify/windows-paired-display-trial]
+
+permissions:
+  contents: read
+
+jobs:
+  check-windows-privacy:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    env:
+      VCPKG_DEFAULT_HOST_TRIPLET: x64-windows-static
+      VCPKG_BINARY_SOURCES: clear;x-gha,readwrite
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0 # v2.0.9
+        with:
+          version: '15.0.6'
+      - uses: actions/github-script@d7906e4ad0b1822421a7e6a35d5ca353c962f410
+        with:
+          script: |
+            core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '')
+            core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '')
+      - name: Check out pinned vcpkg ports
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          repository: microsoft/vcpkg
+          ref: 9e593bb18ea69cc5095e012465dcd675a822ed0d
+          path: .ci-vcpkg
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install pinned Windows vcpkg tool
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'vcpkg'
+          Move-Item -LiteralPath .ci-vcpkg -Destination $root
+          $exe = Join-Path $root 'vcpkg.exe'
+          $url = 'https://github.com/microsoft/vcpkg-tool/releases/download/2026-07-27/vcpkg.exe'
+          foreach ($attempt in 1..3) {
+            try {
+              Invoke-WebRequest -Uri ("${url}?run={0}-{1}-{2}" -f $env:GITHUB_RUN_ID, $env:GITHUB_RUN_ATTEMPT, $attempt) -OutFile $exe -TimeoutSec 120
+              break
+            } catch {
+              if ($attempt -eq 3) { throw }
+              Start-Sleep -Seconds 3
+            }
+          }
+          if ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ne '13b8175e99a884c5ad34249218754b45541a1a63f216e92603aee57a285ac741') {
+            throw 'Unexpected SHA-256 for the pinned Windows vcpkg tool'
+          }
+          & $exe version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "VCPKG_ROOT=$root" >> $env:GITHUB_ENV
+      - name: Install native Windows libraries
+        run: |
+          & "$env:VCPKG_ROOT/vcpkg.exe" install --triplet x64-windows-static "--x-install-root=$env:VCPKG_ROOT/installed"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        with:
+          toolchain: stable
+          targets: x86_64-pc-windows-msvc
+      - name: Check Windows host Rust
+        if: github.event_name != 'push' && !inputs.trial_candidate
+        run: cargo check --locked --lib --target x86_64-pc-windows-msvc
+      - name: Build the standalone RustDesk trial service
+        if: github.event_name == 'push' || inputs.trial_candidate
+        run: cargo build --locked --release --bin rustdesk --target x86_64-pc-windows-msvc
+      - name: Verify the trial service executable and record its digest
+        if: github.event_name == 'push' || inputs.trial_candidate
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $output = New-Item -ItemType Directory -Path 'trial-rustdesk'
+          $candidateName = 'MatchDesk.exe'
+          $candidate = Join-Path $output.FullName $candidateName
+          Copy-Item -LiteralPath 'target/x86_64-pc-windows-msvc/release/rustdesk.exe' -Destination $candidate
+
+          $versionLog = Join-Path $env:RUNNER_TEMP 'matchdesk-rustdesk-trial-version.txt'
+          $process = Start-Process -FilePath $candidate -ArgumentList '--version' -PassThru `
+            -Wait -WindowStyle Hidden -RedirectStandardOutput $versionLog
+          $version = (Get-Content -LiteralPath $versionLog -Raw).Trim()
+          if ($process.ExitCode -ne 0 -or $version -notmatch '^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$') {
+            throw 'The renamed trial service executable did not report its version.'
+          }
+
+          $manifest = [ordered]@{
+            schemaVersion = 1
+            ownerProtocol = 'matchdesk-display-owner-v1'
+            sourceCommit = $env:GITHUB_SHA
+            architecture = 'x64'
+            candidateFile = $candidateName
+            serviceName = 'RustDesk'
+            candidateSha256 = (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash.ToLowerInvariant()
+            version = $version
+          }
+          $manifest | ConvertTo-Json | Set-Content -Encoding utf8NoBOM (Join-Path $output.FullName 'rustdesk-candidate.json')
+      - name: Upload the RustDesk trial candidate
+        if: github.event_name == 'push' || inputs.trial_candidate
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: matchdesk-rustdesk-windows-x64-trial
+          path: trial-rustdesk/
+          if-no-files-found: error
+
+  check-cross-language-display-owner:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          # Pin the actual Sunshine fixture and the protocol implementation.
+          ref: 0574904fa3b71ea5d2decfe126676877e10622b6
+          path: sunshine-owner-source
+          sparse-checkout: packaging/sunshine-strict
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        with:
+          toolchain: stable
+      - uses: msys2/setup-msys2@66cd2cce69caa17b53920067426061ca1de3a884 # v2.32.0
+        with:
+          msystem: UCRT64
+          install: git mingw-w64-ucrt-x86_64-gcc
+      - name: Compile the native Sunshine owner fixture
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          source="$(cygpath -u "$GITHUB_WORKSPACE")/sunshine-owner-source/packaging/sunshine-strict"
+          scratch="$(cygpath -u "$RUNNER_TEMP")"
+          lib="$scratch/libdisplaydevice"
+          fixture="$scratch/matchdesk-display-owner-tests.exe"
+          git init "$lib"
+          git -C "$lib" config core.autocrlf false
+          git -C "$lib" fetch --depth=1 https://github.com/LizardByte/libdisplaydevice.git 6e9722f89103320c948dc1199066c9e17a69e88a
+          git -C "$lib" checkout --detach FETCH_HEAD
+          git -C "$lib" apply --whitespace=error "$source/libdisplaydevice-6e9722f-topology-recovery.patch"
+          g++ -std=c++20 -Wall -Wextra -Werror -municode -I"$lib/src/common/include" \
+            "$source/display_owner_tests.cpp" "$lib/src/common/file_settings_persistence.cpp" \
+            "$lib/src/common/logging.cpp" -o "$fixture" -ladvapi32 -lole32 -lshell32 -luuid
+          "$fixture"
+          echo "MATCHDESK_SUNSHINE_OWNER_TEST_EXE=$(cygpath -w "$fixture")" >> "$GITHUB_ENV"
+          cygpath -w /ucrt64/bin >> "$GITHUB_PATH"
+      - name: Check native Rust and Sunshine lock interoperability
+        run: |
+          cargo test --locked --manifest-path packaging/windows-host/tests/display-owner-interop/Cargo.toml -- --include-ignored
+          exit $LASTEXITCODE
