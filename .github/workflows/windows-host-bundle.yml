@@ -33,6 +33,7 @@ jobs:
           ./packaging/windows-host/Test-Open-Host.ps1
           ./packaging/windows-host/Test-StreamPrivacy.ps1
           ./packaging/windows-host/Test-StrictSunshineCandidateFixtures.ps1
+          ./packaging/windows-host/Test-DisplayRecoveryTrialFixtures.ps1
 
       - name: Build the setup bootstrapper
         run: |

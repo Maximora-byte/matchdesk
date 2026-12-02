@@ -4834,46 +4834,54 @@ impl Connection {
                 if let Some(display) = displays.get(display_idx) {
                     let name = display.name();
                     #[cfg(windows)]
-                    if let Some(_ok) =
-                        virtual_display_manager::rustdesk_idd::change_resolution_if_is_virtual_display(
-                            &name,
-                            r.width as _,
-                            r.height as _,
-                        )
                     {
-                        return;
+                        let result = crate::privacy_mode::resize_owned_private_display(
+                            self.inner.id(),
+                            &name,
+                            r.width,
+                            r.height,
+                        )
+                        .unwrap_or_else(|| {
+                            display_service::change_windows_resolution(&name, r.width, r.height)
+                        });
+                        if let Err(error) = result {
+                            let mut msg = Message::new();
+                            msg.set_message_box(MessageBox {
+                                msgtype: "nook-nocancel-hasclose".to_owned(),
+                                title: "Display resolution".to_owned(),
+                                text: error.to_string(),
+                                ..Default::default()
+                            });
+                            log::warn!("Failed to change resolution of '{name}': {error}");
+                            self.inner.send(msg.into());
+                        }
                     }
-                    #[allow(unused_mut)]
-                    let mut record_changed = true;
-                    #[cfg(windows)]
-                    if virtual_display_manager::amyuni_idd::is_my_display(&name) {
-                        record_changed = false;
-                    }
-                    #[cfg(not(target_os = "macos"))]
-                    let scale = 1.0;
-                    #[cfg(target_os = "macos")]
-                    let scale = display.scale();
-                    let original = (
-                        ((display.width() as f64) / scale).round() as _,
-                        (display.height() as f64 / scale).round() as _,
-                    );
-                    if record_changed {
+                    #[cfg(not(windows))]
+                    {
+                        #[cfg(not(target_os = "macos"))]
+                        let scale = 1.0;
+                        #[cfg(target_os = "macos")]
+                        let scale = display.scale();
+                        let original = (
+                            ((display.width() as f64) / scale).round() as _,
+                            (display.height() as f64 / scale).round() as _,
+                        );
                         display_service::set_last_changed_resolution(
                             &name,
                             original,
                             (r.width, r.height),
                         );
-                    }
-                    if let Err(e) =
-                        crate::platform::change_resolution(&name, r.width as _, r.height as _)
-                    {
-                        log::error!(
-                            "Failed to change resolution '{}' to ({},{}): {:?}",
-                            &name,
-                            r.width,
-                            r.height,
-                            e
-                        );
+                        if let Err(e) =
+                            crate::platform::change_resolution(&name, r.width as _, r.height as _)
+                        {
+                            log::error!(
+                                "Failed to change resolution '{}' to ({},{}): {:?}",
+                                &name,
+                                r.width,
+                                r.height,
+                                e
+                            );
+                        }
                     }
                 }
             }
@@ -7096,10 +7104,12 @@ mod raii {
                 {
                     *WALLPAPER_REMOVER.lock().unwrap() = None;
                 }
+                #[cfg(windows)]
+                if let Err(error) = virtual_display_manager::reset_all() {
+                    log::warn!("Windows virtual display reset was declined: {error}");
+                }
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 display_service::restore_resolutions();
-                #[cfg(windows)]
-                let _ = virtual_display_manager::reset_all();
                 #[cfg(target_os = "linux")]
                 if self.1 == AuthConnType::Remote || self.1 == AuthConnType::ViewCamera {
                     wayland::try_close_portal_session();

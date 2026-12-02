@@ -15,11 +15,8 @@ final _sunshineAddressPattern = RegExp(r'^[A-Za-z0-9.:\[\]-]+$');
 final _ipv4Pattern =
     RegExp(r'^100\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$');
 
-// Keep the device-card routes compatible with hbb_common::is_ip_str and
-// is_domain_port_str. Hostnames need an explicit RustDesk direct-access port.
-final _ipv6EndpointPattern =
-    RegExp(r'^([a-fA-F0-9]{1,4}:{1,2})+[a-fA-F0-9]{1,4}$');
-final _bracketedEndpointPattern = RegExp(r'^\[([^\]]+)\]:(\d{1,5})$');
+// Hostnames need an explicit RustDesk direct-access port.
+final _bracketedEndpointPattern = RegExp(r'^\[([^\]]+)\](?::(\d{1,5}))?$');
 final _ipv4OrDomainEndpointPattern = RegExp(r'^([^:]+)(?::(\d{1,5}))?$');
 final _domainPattern = RegExp(
     r'^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z-]{0,61}[a-z]$',
@@ -37,7 +34,7 @@ bool _isDirectAccessEndpoint(String endpoint) {
   final host = bracketed?[1] ?? hostAndPort?[1] ?? endpoint;
   final ip = InternetAddress.tryParse(host);
   if (ip?.type == InternetAddressType.IPv6) {
-    return _ipv6EndpointPattern.hasMatch(host);
+    return !host.contains('%');
   }
   if (bracketed != null) return false;
   return ip?.type == InternetAddressType.IPv4 ||

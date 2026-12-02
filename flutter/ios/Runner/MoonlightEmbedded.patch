@@ -975,9 +975,68 @@ index dc15541..7bd1d71 100644
  -(BOOL) getVideoStats:(video_stats_t*)stats;
  -(NSString*) getActiveCodecName;
 diff --git a/Limelight/Stream/Connection.m b/Limelight/Stream/Connection.m
-index 33361fc..7f0fa57 100644
+index 33361fc..546c73d 100644
 --- a/Limelight/Stream/Connection.m
 +++ b/Limelight/Stream/Connection.m
+@@ -85,44 +85,44 @@ void DrStop(void)
+     switch (activeVideoFormat)
+     {
+         case VIDEO_FORMAT_H264:
+-            return @"H.264";
++            return @"H.264 8-bit 4:2:0";
+         case VIDEO_FORMAT_H264_HIGH8_444:
+-            return @"H.264 (4:4:4)";
++            return @"H.264 8-bit 4:4:4";
+         case VIDEO_FORMAT_H265:
+-            return @"HEVC";
++            return @"HEVC 8-bit 4:2:0";
+         case VIDEO_FORMAT_H265_REXT8_444:
+-            return @"HEVC (4:4:4)";
++            return @"HEVC 8-bit 4:4:4";
+         case VIDEO_FORMAT_H265_MAIN10:
+             if (LiGetCurrentHostDisplayHdrMode()) {
+-                return @"HEVC Main 10 HDR";
++                return @"HEVC 10-bit 4:2:0 HDR";
+             }
+             else {
+-                return @"HEVC Main 10 SDR";
++                return @"HEVC 10-bit 4:2:0 SDR";
+             }
+         case VIDEO_FORMAT_H265_REXT10_444:
+             if (LiGetCurrentHostDisplayHdrMode()) {
+-                return @"HEVC Main 10 HDR (4:4:4)";
++                return @"HEVC 10-bit 4:4:4 HDR";
+             }
+             else {
+-                return @"HEVC Main 10 SDR (4:4:4)";
++                return @"HEVC 10-bit 4:4:4 SDR";
+             }
+         case VIDEO_FORMAT_AV1_MAIN8:
+-            return @"AV1";
++            return @"AV1 8-bit 4:2:0";
+         case VIDEO_FORMAT_AV1_HIGH8_444:
+-            return @"AV1 (4:4:4)";
++            return @"AV1 8-bit 4:4:4";
+         case VIDEO_FORMAT_AV1_MAIN10:
+             if (LiGetCurrentHostDisplayHdrMode()) {
+-                return @"AV1 10-bit HDR";
++                return @"AV1 10-bit 4:2:0 HDR";
+             }
+             else {
+-                return @"AV1 10-bit SDR";
++                return @"AV1 10-bit 4:2:0 SDR";
+             }
+         case VIDEO_FORMAT_AV1_HIGH10_444:
+             if (LiGetCurrentHostDisplayHdrMode()) {
+-                return @"AV1 10-bit HDR (4:4:4)";
++                return @"AV1 10-bit 4:4:4 HDR";
+             }
+             else {
+-                return @"AV1 10-bit SDR (4:4:4)";
++                return @"AV1 10-bit 4:4:4 SDR";
+             }
+         default:
+             return @"UNKNOWN";
 @@ -371,8 +371,9 @@ void ClSetControllerLED(uint16_t controllerNumber, uint8_t r, uint8_t g, uint8_t
      [_callbacks setControllerLed:controllerNumber r:r g:g b:b];
  }
@@ -1123,7 +1182,7 @@ index 277d6fe..6c5dcab 100644
  - (NSString*) getStatsOverlayText;
  
 diff --git a/Limelight/Stream/StreamManager.m b/Limelight/Stream/StreamManager.m
-index e776fee..c0cf932 100644
+index e776fee..69a0720 100644
 --- a/Limelight/Stream/StreamManager.m
 +++ b/Limelight/Stream/StreamManager.m
 @@ -7,6 +7,7 @@
@@ -1241,7 +1300,7 @@ index e776fee..c0cf932 100644
  }
  
  - (BOOL) launchApp:(HttpManager*)hMan receiveSessionUrl:(NSString**)sessionUrl {
-@@ -178,13 +230,18 @@
+@@ -178,13 +230,20 @@
          hostProcessingString = @"";
      }
      
@@ -1253,13 +1312,16 @@ index e776fee..c0cf932 100644
 +        return nil;
 +    }
 +
-+    return [NSString stringWithFormat:@"%dx%d · %.1f received FPS · %@\nNetwork dropped: %.1f%% · RTT: %@%@",
++    return [NSString stringWithFormat:@"%@ · %.1f received FPS\nTarget: %dx%d at %d FPS, %.1f Mbps\nNetwork dropped: %.1f%% · RTT: %@%@",
++            [_connection getActiveCodecName],
++            rates.receivedFramesPerSecond,
              _config.width,
              _config.height,
 -            stats.totalFrames / interval,
-+            rates.receivedFramesPerSecond,
-             [_connection getActiveCodecName],
+-            [_connection getActiveCodecName],
 -            stats.networkDroppedFrames / interval,
++            _config.frameRate,
++            _config.bitRate / 1000.0,
 +            rates.networkDroppedPercent,
              latencyString,
              hostProcessingString];
@@ -1332,7 +1394,7 @@ index 5461ec9..9a3dd23 100644
 +
  @end
 diff --git a/Limelight/ViewControllers/MainFrameViewController.m b/Limelight/ViewControllers/MainFrameViewController.m
-index 169bb13..b1000c8 100644
+index 169bb13..1497b45 100644
 --- a/Limelight/ViewControllers/MainFrameViewController.m
 +++ b/Limelight/ViewControllers/MainFrameViewController.m
 @@ -10,6 +10,7 @@
@@ -1653,7 +1715,28 @@ index 169bb13..b1000c8 100644
      _streamConfig.optimizeGameSettings = streamSettings.optimizeGames;
      _streamConfig.playAudioOnPC = streamSettings.playAudioOnPC;
      _streamConfig.useFramePacing = streamSettings.useFramePacing;
-@@ -703,6 +872,9 @@ static NSMutableSet* hostList;
+@@ -686,3 +855,4 @@ static NSMutableSet* hostList;
+     // HEVC is supported if the user wants it (or it's required by the chosen resolution) and the SoC supports it
+-    if ((_streamConfig.width > 4096 || _streamConfig.height > 4096 || streamSettings.enableHdr) && VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)) {
++    BOOL enableHdr = profile[@"hdr"] == nil ? streamSettings.enableHdr : [profile[@"hdr"] boolValue];
++    if ((_streamConfig.width > 4096 || _streamConfig.height > 4096 || enableHdr) && VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)) {
+         _streamConfig.supportedVideoFormats |= VIDEO_FORMAT_H265;
+@@ -690,5 +860,5 @@ static NSMutableSet* hostList;
+         // HEVC Main10 is supported if the user wants it and the display supports it
+-        if (streamSettings.enableHdr && (AVPlayer.availableHDRModes & AVPlayerHDRModeHDR10) != 0) {
++        if (enableHdr && (AVPlayer.availableHDRModes & AVPlayerHDRModeHDR10) != 0) {
+             _streamConfig.supportedVideoFormats |= VIDEO_FORMAT_H265_MAIN10;
+         }
+     }
+@@ -696,6 +866,6 @@ static NSMutableSet* hostList;
+ #if defined(__IPHONE_16_0) || defined(__TVOS_16_0)
+     // Add the AV1 Main10 format if AV1 and HDR are both enabled and supported
+-    if ((_streamConfig.supportedVideoFormats & VIDEO_FORMAT_MASK_AV1) && streamSettings.enableHdr &&
++    if ((_streamConfig.supportedVideoFormats & VIDEO_FORMAT_MASK_AV1) && enableHdr &&
+         VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1) && (AVPlayer.availableHDRModes & AVPlayerHDRModeHDR10) != 0) {
+         _streamConfig.supportedVideoFormats |= VIDEO_FORMAT_AV1_MAIN10;
+     }
+@@ -703,6 +873,9 @@ static NSMutableSet* hostList;
  }
  
  - (void)appLongClicked:(TemporaryApp *)app view:(UIView *)view {
@@ -1663,7 +1746,7 @@ index 169bb13..b1000c8 100644
      Log(LOG_D, @"Long clicked app: %@", app.name);
      
      [_appManager stopRetrieving];
-@@ -839,6 +1011,9 @@ static NSMutableSet* hostList;
+@@ -839,6 +1012,9 @@ static NSMutableSet* hostList;
  }
  
  - (void) appClicked:(TemporaryApp *)app view:(UIView *)view {
@@ -1673,7 +1756,7 @@ index 169bb13..b1000c8 100644
      Log(LOG_D, @"Clicked app: %@", app.name);
      
      [_appManager stopRetrieving];
-@@ -895,7 +1070,7 @@ static NSMutableSet* hostList;
+@@ -895,7 +1071,7 @@ static NSMutableSet* hostList;
  }
  
  - (void) showLoadingFrame:(void (^)(void))completion {
@@ -1682,7 +1765,7 @@ index 169bb13..b1000c8 100644
  }
  
  - (void) hideLoadingFrame:(void (^)(void))completion {
-@@ -927,7 +1102,7 @@ static NSMutableSet* hostList;
+@@ -927,7 +1103,7 @@ static NSMutableSet* hostList;
      // Set the side bar button action. When it's tapped, it'll show the sidebar.
      [_settingsButton setTarget:self.revealViewController];
      [_settingsButton setAction:@selector(revealToggle:)];
@@ -1691,7 +1774,7 @@ index 169bb13..b1000c8 100644
      // Set the host name button action. When it's tapped, it'll show the host selection view.
      [_upButton setTarget:self];
      [_upButton setAction:@selector(showHostSelectionView)];
-@@ -994,16 +1169,13 @@ static NSMutableSet* hostList;
+@@ -994,16 +1170,13 @@ static NSMutableSet* hostList;
      [self.collectionView addGestureRecognizer:cellLongPress];
  #endif
      
@@ -1714,7 +1797,7 @@ index 169bb13..b1000c8 100644
  }
  
  #if TARGET_OS_TV
-@@ -1030,47 +1202,26 @@ static NSMutableSet* hostList;
+@@ -1030,47 +1203,26 @@ static NSMutableSet* hostList;
  
  -(void)beginForegroundRefresh
  {
@@ -1777,7 +1860,7 @@ index 169bb13..b1000c8 100644
          }
      }
  }
-@@ -1080,9 +1231,6 @@ static NSMutableSet* hostList;
+@@ -1080,9 +1232,6 @@ static NSMutableSet* hostList;
      _background = NO;
      
      [self beginForegroundRefresh];
@@ -1787,7 +1870,7 @@ index 169bb13..b1000c8 100644
  }
  
  -(void)handleEnterBackground
-@@ -1107,18 +1255,32 @@ static NSMutableSet* hostList;
+@@ -1107,18 +1256,32 @@ static NSMutableSet* hostList;
      [self.navigationController.navigationBar setShadowImage:fakeImage];
      [self.navigationController.navigationBar setBackgroundImage:fakeImage forBarPosition:UIBarPositionAny barMetrics:UIBarMetricsDefault];
      
@@ -1826,7 +1909,7 @@ index 169bb13..b1000c8 100644
  }
  
  - (void)viewWillAppear:(BOOL)animated
-@@ -1159,7 +1321,11 @@ static NSMutableSet* hostList;
+@@ -1159,7 +1322,11 @@ static NSMutableSet* hostList;
      DataManager* dataMan = [[DataManager alloc] init];
      NSArray* hosts = [dataMan getHosts];
      @synchronized(hostList) {
@@ -1839,7 +1922,7 @@ index 169bb13..b1000c8 100644
          
          // Initialize the non-persistent host state
          for (TemporaryHost* host in hostList) {
-@@ -1184,6 +1350,9 @@ static NSMutableSet* hostList;
+@@ -1184,6 +1351,9 @@ static NSMutableSet* hostList;
      // before our main thread dispatch happens.
      NSArray* hostsCopy = [NSArray arrayWithArray:hosts];
      dispatch_async(dispatch_get_main_queue(), ^{
@@ -1849,7 +1932,7 @@ index 169bb13..b1000c8 100644
          Log(LOG_D, @"New host list:");
          for (TemporaryHost* host in hostsCopy) {
              Log(LOG_D, @"Host: \n{\n\t name:%@ \n\t address:%@ \n\t localAddress:%@ \n\t externalAddress:%@ \n\t ipv6Address:%@ \n\t uuid:%@ \n\t mac:%@ \n\t pairState:%d \n\t online:%d \n\t activeAddress:%@ \n}", host.name, host.address, host.localAddress, host.externalAddress, host.ipv6Address, host.uuid, host.mac, host.pairState, host.state, host.activeAddress);
-@@ -1198,6 +1367,9 @@ static NSMutableSet* hostList;
+@@ -1198,6 +1368,9 @@ static NSMutableSet* hostList;
  
  - (void)updateHostShortcuts {
  #if !TARGET_OS_TV
