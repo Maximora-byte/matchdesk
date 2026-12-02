@@ -27,6 +27,8 @@ pub mod win_topmost_window;
 pub mod macos;
 
 #[cfg(windows)]
+mod windows_display_owner;
+#[cfg(windows)]
 mod windows_display_recovery;
 #[cfg(windows)]
 mod win_virtual_display;

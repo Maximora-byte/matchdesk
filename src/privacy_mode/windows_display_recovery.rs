@@ -1,3 +1,4 @@
+use super::windows_display_owner::{DisplayLease, SNAPSHOT, TRANSITION};
 use hbb_common::{bail, config::Config, ResultType};
 use serde_derive::{Deserialize, Serialize};
 use std::{
@@ -479,110 +480,176 @@ fn read_record<T: serde::de::DeserializeOwned>(path: &Path) -> ResultType<Option
     Ok(Some(serde_json::from_slice(&bytes)?))
 }
 
-pub(super) fn begin() -> ResultType<()> {
-    let snapshot_path = record_path(SNAPSHOT_NAME)?;
-    if snapshot_path.try_exists()? || record_path(TARGET_NAME)?.try_exists()? {
-        bail!("Previous privacy mode display recovery is pending");
-    }
-    let layout = Layout::capture()?;
-    layout.validate_targets()?;
-    layout.set(SDC_VALIDATE)?;
-    write_record(&snapshot_path, &layout)
+pub(super) struct DisplayRecovery {
+    snapshot: PathBuf,
+    transition: PathBuf,
+    lease: Option<DisplayLease>,
 }
 
-pub(super) fn arm(name: &[u16]) -> ResultType<()> {
-    let name = utf16_name(name)?;
-    let (paths, _) = query(QDC_ONLY_ACTIVE_PATHS)?;
-    let active = paths
-        .into_iter()
-        .filter_map(|path| {
-            let source = Endpoint::new(path.sourceInfo.adapterId, path.sourceInfo.id);
-            match source_name(source) {
-                Ok(source) if source == name => Some(DisplayPath::capture(path)),
-                Ok(_) => None,
-                Err(error) => Some(Err(error)),
+impl DisplayRecovery {
+    fn open() -> ResultType<Self> {
+        let lease = DisplayLease::open_if_provisioned()?;
+        let local_snapshot = record_path(SNAPSHOT_NAME)?;
+        let local_transition = record_path(TARGET_NAME)?;
+        let (snapshot, transition) = if let Some(lease) = &lease {
+            if local_snapshot.try_exists()? || local_transition.try_exists()? {
+                bail!("Finish the previous standalone display recovery before using the managed scope");
             }
+            (lease.state_path(SNAPSHOT)?, lease.state_path(TRANSITION)?)
+        } else {
+            (local_snapshot, local_transition)
+        };
+        Ok(Self {
+            snapshot,
+            transition,
+            lease,
         })
-        .collect::<ResultType<Vec<_>>>()?;
-    let [path]: [DisplayPath; 1] = match active.try_into() {
-        Ok(path) => path,
-        Err(_) => bail!("The private display must have one distinct active target"),
-    };
-    let expected = &path.output;
-    let Some(original) = read_record::<Layout>(&record_path(SNAPSHOT_NAME)?)? else {
-        bail!("Privacy display recovery snapshot is missing");
-    };
-    let current = Layout::capture()?;
-    let contains =
-        |layout: &Layout, output: &Output| layout.paths.iter().any(|path| &path.output == output);
-    if !contains(&current, expected)
-        || current
-            .paths
-            .iter()
-            .any(|path| &path.output != expected && !contains(&original, &path.output))
-        || original
-            .paths
-            .iter()
-            .any(|path| !contains(&current, &path.output))
-    {
-        bail!("An active display changed while preparing privacy mode");
     }
-    write_record(
-        &record_path(TARGET_NAME)?,
-        &PrivateTransition {
-            prepared: current,
-            private_output: path.output,
-        },
-    )
-}
 
-pub(super) fn verify_private_layout() -> ResultType<()> {
-    let expected = read_record::<PrivateTransition>(&record_path(TARGET_NAME)?)?;
-    let current = Layout::capture()?;
-    if !current.is_expected_private_output(expected.as_ref().map(|plan| &plan.private_output)) {
-        bail!("Windows did not isolate the expected private display");
+    pub(super) fn begin() -> ResultType<Self> {
+        let mut recovery = Self::open()?;
+        if recovery.snapshot.try_exists()?
+            || recovery.transition.try_exists()?
+            || recovery
+                .lease
+                .as_ref()
+                .is_some_and(DisplayLease::has_record)
+        {
+            bail!("Previous privacy mode display recovery is pending");
+        }
+        let layout = Layout::capture()?;
+        layout.validate_targets()?;
+        layout.set(SDC_VALIDATE)?;
+        if let Some(lease) = &mut recovery.lease {
+            lease.claim()?;
+        }
+        write_record(&recovery.snapshot, &layout)?;
+        Ok(recovery)
     }
-    Ok(())
-}
 
-pub(super) fn restore(after_apply: impl FnOnce() -> ResultType<()>) -> ResultType<bool> {
-    let snapshot_path = record_path(SNAPSHOT_NAME)?;
-    let target_path = record_path(TARGET_NAME)?;
-    let Some(original) = read_record::<Layout>(&snapshot_path)? else {
-        if target_path.try_exists()? {
+    pub(super) fn arm(&self, name: &[u16]) -> ResultType<()> {
+        self.verify_console()?;
+        let name = utf16_name(name)?;
+        let (paths, _) = query(QDC_ONLY_ACTIVE_PATHS)?;
+        let active = paths
+            .into_iter()
+            .filter_map(|path| {
+                let source = Endpoint::new(path.sourceInfo.adapterId, path.sourceInfo.id);
+                match source_name(source) {
+                    Ok(source) if source == name => Some(DisplayPath::capture(path)),
+                    Ok(_) => None,
+                    Err(error) => Some(Err(error)),
+                }
+            })
+            .collect::<ResultType<Vec<_>>>()?;
+        let [path]: [DisplayPath; 1] = match active.try_into() {
+            Ok(path) => path,
+            Err(_) => bail!("The private display must have one distinct active target"),
+        };
+        let expected = &path.output;
+        let Some(original) = read_record::<Layout>(&self.snapshot)? else {
             bail!("Privacy display recovery snapshot is missing");
+        };
+        let current = Layout::capture()?;
+        let contains = |layout: &Layout, output: &Output| {
+            layout.paths.iter().any(|path| &path.output == output)
+        };
+        if !contains(&current, expected)
+            || current
+                .paths
+                .iter()
+                .any(|path| &path.output != expected && !contains(&original, &path.output))
+            || original
+                .paths
+                .iter()
+                .any(|path| !contains(&current, &path.output))
+        {
+            bail!("An active display changed while preparing privacy mode");
         }
-        return Ok(false);
-    };
-    let current = Layout::capture()?;
-    let expected = read_record::<PrivateTransition>(&target_path)?;
-    if current != original {
-        let can_restore = expected.as_ref().is_some_and(|plan| {
-            current == plan.prepared
-                || current.is_expected_private_output(Some(&plan.private_output))
-        });
-        if !can_restore {
-            bail!("The current displays differ from the recorded privacy layout");
+        write_record(
+            &self.transition,
+            &PrivateTransition {
+                prepared: current,
+                private_output: path.output,
+            },
+        )
+    }
+
+    pub(super) fn verify_private_layout(&self) -> ResultType<()> {
+        self.verify_console()?;
+        let expected = read_record::<PrivateTransition>(&self.transition)?;
+        let current = Layout::capture()?;
+        if !current.is_expected_private_output(expected.as_ref().map(|plan| &plan.private_output)) {
+            bail!("Windows did not isolate the expected private display");
         }
+        Ok(())
     }
-    if expected.is_some() {
-        // The old layout may still be active after a failed GDI commit, even
-        // though the changed layout has already been written to the database.
-        original.validate_targets()?;
-        original.set(SDC_VALIDATE)?;
-        original.set(SDC_APPLY | SDC_SAVE_TO_DATABASE)?;
+
+    pub(super) fn restore_on_start() -> ResultType<bool> {
+        let mut recovery = Self::open()?;
+        let restored = recovery.restore(|| Ok(()))?;
+        if !restored {
+            recovery.clear_lease()?;
+        }
+        Ok(restored || recovery.lease.is_some())
     }
-    after_apply()?;
-    if Layout::capture()? != original {
-        bail!("Windows did not restore the recorded display layout");
+
+    fn verify_console(&self) -> ResultType<()> {
+        if let Some(lease) = &self.lease {
+            lease.verify_console()?;
+        }
+        Ok(())
     }
-    match fs::remove_file(target_path) {
-        Ok(()) => {}
-        Err(error) if error.kind() == ErrorKind::NotFound => {}
-        Err(error) => return Err(error.into()),
+
+    fn clear_lease(&mut self) -> ResultType<()> {
+        if let Some(lease) = &mut self.lease {
+            lease.clear_after_restore()?;
+        }
+        Ok(())
     }
-    fs::remove_file(snapshot_path)?;
-    Ok(true)
+
+    pub(super) fn restore(
+        &mut self,
+        after_apply: impl FnOnce() -> ResultType<()>,
+    ) -> ResultType<bool> {
+        self.verify_console()?;
+        let Some(original) = read_record::<Layout>(&self.snapshot)? else {
+            if self.transition.try_exists()? {
+                bail!("Privacy display recovery snapshot is missing");
+            }
+            return Ok(false);
+        };
+        let current = Layout::capture()?;
+        let expected = read_record::<PrivateTransition>(&self.transition)?;
+        if current != original {
+            let can_restore = expected.as_ref().is_some_and(|plan| {
+                current == plan.prepared
+                    || current.is_expected_private_output(Some(&plan.private_output))
+            });
+            if !can_restore {
+                bail!("The current displays differ from the recorded privacy layout");
+            }
+        }
+        if expected.is_some() {
+            // The old layout may still be active after a failed GDI commit, even
+            // though the changed layout has already been written to the database.
+            original.validate_targets()?;
+            original.set(SDC_VALIDATE)?;
+            original.set(SDC_APPLY | SDC_SAVE_TO_DATABASE)?;
+        }
+        after_apply()?;
+        if Layout::capture()? != original {
+            bail!("Windows did not restore the recorded display layout");
+        }
+        match fs::remove_file(&self.transition) {
+            Ok(()) => {}
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+        fs::remove_file(&self.snapshot)?;
+        self.clear_lease()?;
+        Ok(true)
+    }
 }
 
 fn may_reapply_snapshot<T: PartialEq>(active: &[T], expected: Option<&T>) -> bool {
