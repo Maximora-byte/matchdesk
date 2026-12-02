@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-Checks the Windows host for RustDesk identity and Sunshine GameStream discovery.
+Checks the Windows host for RustDesk identity, direct access and Sunshine discovery.
 .DESCRIPTION
 Probes only this machine. Run with -Address set to a local interface IP to
 check the LAN binding. RustDesk IDs, log contents and GameStream response
@@ -13,7 +13,10 @@ param(
     [ipaddress]$Address = [ipaddress]::Loopback,
 
     [ValidateRange(6, 65535)]
-    [int]$GameStreamPort = 47989
+    [int]$GameStreamPort = 47989,
+
+    [ValidateRange(1, 65535)]
+    [int]$DirectAccessPort = 21118
 )
 
 if (-not [ipaddress]::IsLoopback($Address)) {
@@ -108,12 +111,21 @@ $wildcardAddress = if ($Address.AddressFamily -eq [System.Net.Sockets.AddressFam
 $httpsListener = Get-NetTCPConnection -LocalPort $httpsPort -State Listen -ErrorAction SilentlyContinue |
     Where-Object LocalAddress -in $Address.IPAddressToString, $wildcardAddress |
     Select-Object -First 1
+$rustDeskProcessIds = @($rustDeskProcess | Select-Object -ExpandProperty Id)
+$directListener = Get-NetTCPConnection -LocalPort $DirectAccessPort -State Listen -ErrorAction SilentlyContinue |
+    Where-Object {
+        $_.OwningProcess -in $rustDeskProcessIds -and
+            $_.LocalAddress -in $Address.IPAddressToString, $wildcardAddress, "::"
+    } |
+    Select-Object -First 1
 $result = [ordered]@{
     RustDesk = [ordered]@{
         ServiceStatus = if ($rustDeskService) { $rustDeskService.Status.ToString() } else { 'Missing' }
         ProcessCount = $rustDeskProcess.Count
         LocalIdPresent = $rustDeskId.Trim() -match '^[A-Za-z0-9_-]{3,64}$'
         RecentRendezvousReplyObserved = $rendezvousReply
+        DirectAccessPort = $DirectAccessPort
+        DirectAccessListenerPresent = $null -ne $directListener
     }
     GameStream = [ordered]@{
         Address = $Address.IPAddressToString

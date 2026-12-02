@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -76,6 +77,41 @@ void main() {
     }
     expect(jsonDecode(saved!), {'devices': []});
     expect(find.text('Open desktop'), findsNothing);
+  }, variant: ios);
+
+  testWidgets('LAN address opens desktop and files for the same device',
+      (tester) async {
+    String? saved;
+    final opened = <String>[];
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: WindowsPcProfileCard(
+          initialProfile: '',
+          saveProfile: (value) async => saved = value,
+          connectDesktop: (id) => opened.add('desktop:$id'),
+          connectFiles: (id) => opened.add('file:$id'),
+          translate: (name) => name,
+          streamingAvailable: false,
+        ),
+      ),
+    ));
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    final endpoint = find.byType(TextFormField).first;
+    await tester.enterText(endpoint, 'office.local:65536');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(saved, isNull);
+    await tester.enterText(endpoint, 'office.local:21118');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(saved!), {'peerId': 'office.local:21118', 'host': ''});
+    await tester.tap(find.text('Open desktop'));
+    await tester.tap(find.text('Transfer file'));
+    expect(opened, [
+      'desktop:office.local:21118',
+      'file:office.local:21118',
+    ]);
   }, variant: ios);
 
   testWidgets('remote desktop stays available without the streaming engine',
@@ -348,6 +384,50 @@ void main() {
     expect(streamCall?.method, 'open');
     expect(streamCall?.arguments, {'host': 'gaming-pc.local'});
     expect(connectedId, '123456789');
+  }, variant: ios);
+
+  testWidgets('stream file handoff uses the device RustDesk endpoint',
+      (tester) async {
+    var result = Completer<bool>();
+    final opened = <String>[];
+    final calls = <MethodCall>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(_channel, (call) async {
+      if (call.method != 'open') throw MissingPluginException();
+      calls.add(call);
+      return result.future;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(_channel, null));
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: WindowsPcProfileCard(
+          initialProfile:
+              '{"peerId":"office-rustdesk","host":"sunshine.local"}',
+          saveProfile: (_) async {},
+          connectDesktop: (_) {},
+          connectFiles: opened.add,
+          translate: (name) => name,
+        ),
+      ),
+    ));
+    await tester.tap(find.text('Game streaming'));
+    await tester.pump();
+    expect(opened, isEmpty);
+    expect(calls.single.arguments, {
+      'host': 'sunshine.local',
+      'openFilesTitle': 'Leave stream and transfer files',
+    });
+    result.complete(false);
+    await tester.pumpAndSettle();
+    expect(opened, isEmpty);
+
+    result = Completer<bool>();
+    await tester.tap(find.text('Game streaming'));
+    await tester.pump();
+    result.complete(true);
+    await tester.pumpAndSettle();
+    expect(opened, ['office-rustdesk']);
   }, variant: ios);
 
   testWidgets('stream launch failure displays the native recovery message',
