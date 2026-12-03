@@ -35,6 +35,7 @@ use winapi::{
 pub(super) const PRIVACY_MODE_IMPL: &str = super::PRIVACY_MODE_IMPL_WIN_VIRTUAL_DISPLAY;
 
 const CONFIG_KEY_REG_RECOVERY: &str = base::config::keys::OPTION_REG_RECOVERY;
+const ADDED_DISPLAY: &str = "added_display";
 const STATE_CHECK_LOG_INTERVAL: Duration = Duration::from_secs(60);
 
 fn check_active_displays(displays: impl Iterator<Item = DISPLAY_DEVICEW>) -> ResultType<()> {
@@ -137,6 +138,11 @@ pub fn check_privacy_mode() {
 struct Display {
     dm: DEVMODEW,
     name: [WCHAR; 32],
+}
+
+fn decode_display_name(name: &[WCHAR]) -> Result<String, std::string::FromUtf16Error> {
+    let end = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+    String::from_utf16(&name[..end])
 }
 
 pub struct PrivacyModeImpl {
@@ -265,7 +271,7 @@ impl PrivacyModeImpl {
     fn set_primary_display(&mut self) -> ResultType<String> {
         // Multiple virtual displays with different origins are tested.
         let display = &self.virtual_displays[0];
-        let display_name = std::string::String::from_utf16(&display.name)?;
+        let display_name = decode_display_name(&display.name)?;
 
         let mut new_primary_dm: DEVMODEW = unsafe { std::mem::zeroed() };
         new_primary_dm.dmSize = std::mem::size_of::<DEVMODEW>() as _;
@@ -661,6 +667,18 @@ impl Drop for PrivacyModeImpl {
     }
 }
 
+fn legacy_record(value: &str) -> ResultType<(Option<reg_display_settings::RegRecovery>, Option<String>)> {
+    let mut fields: serde_json::Map<_, _> = serde_json::from_str(value)?;
+    let display: Option<String> =
+        serde_json::from_value(fields.remove(ADDED_DISPLAY).unwrap_or_default())?;
+    let registry = if fields.is_empty() && display.is_some() {
+        None
+    } else {
+        Some(serde_json::from_value(serde_json::Value::Object(fields))?)
+    };
+    Ok((registry, display))
+}
+
 #[inline]
 fn reset_config_reg_connectivity() {
     Config::set_option(CONFIG_KEY_REG_RECOVERY.to_owned(), "".to_owned());
@@ -678,9 +696,13 @@ fn restore_legacy_reg_connectivity() -> ResultType<()> {
     if config_recovery_value.is_empty() {
         return Ok(());
     }
-    let reg_recovery =
-        serde_json::from_str::<reg_display_settings::RegRecovery>(&config_recovery_value)?;
-    reg_display_settings::restore_reg_connectivity(reg_recovery)?;
+    let (registry, display) = legacy_record(&config_recovery_value)?;
+    if let Some(registry) = registry {
+        reg_display_settings::restore_reg_connectivity(registry)?;
+    }
+    if let Some(name) = display.filter(|_| virtual_display_manager::is_amyuni_idd()) {
+        virtual_display_manager::amyuni_idd::recover_privacy_monitor(&name)?;
+    }
     reset_config_reg_connectivity();
     Ok(())
 }
@@ -689,6 +711,30 @@ fn restore_legacy_reg_connectivity() -> ResultType<()> {
 mod tests {
     use super::*;
     use hbb_common::tokio::sync::mpsc::{error::TryRecvError, unbounded_channel};
+
+    #[test]
+    fn display_name_ends_at_the_first_nul() {
+        let name = r"\\.\DISPLAY2";
+        let mut buffer: Vec<_> = name.encode_utf16().collect();
+        buffer.extend([0, 0xd800]);
+        assert_eq!(decode_display_name(&buffer).unwrap(), name);
+    }
+
+    #[test]
+    fn display_recovery_preserves_legacy_registry_fields() {
+        let name = "DISPLAY2";
+        let combined = serde_json::json!({
+            "path": "monitor", "key": "Recent", "old": [[1], 3], "new": [[2], 3],
+            "added_display": name
+        });
+        let (registry, display) = legacy_record(&combined.to_string()).unwrap();
+        assert_eq!(display.as_deref(), Some(name));
+        assert_eq!(registry.unwrap().key, "Recent");
+        let (registry, display) = legacy_record(r#"{"added_display":"DISPLAY2"}"#).unwrap();
+        assert!(registry.is_none());
+        assert_eq!(display.as_deref(), Some(name));
+        assert!(legacy_record("{}").is_err());
+    }
 
     #[test]
     fn privacy_mode_checks_active_displays() {
