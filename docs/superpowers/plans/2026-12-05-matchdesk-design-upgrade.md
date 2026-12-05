@@ -472,9 +472,9 @@ class ConnectionWorkspace extends StatefulWidget {
 - 卡片监听 `intent`：值的 `id` 在工作台中 → `select(id)` 后在下一帧（`WidgetsBinding.instance.addPostFrameCallback`）调用现有 `_openGame(device)`，随后把 `intent.value = null`。复用 `_openGame` 的全部校验（Tailscale、地址、防窥）。
 - `remote_page.dart` 底栏：`Icons.clear` → `Icons.close`，颜色 `MdModeColors.from(context).danger`；`Icons.tv` → `Icons.display_settings_outlined`；`Icons.build` → `Icons.bolt_outlined`。tooltip 不变。
 
-- [ ] **Step 1: 写失败测试** `intent opens the stream for the selected device`：mock `rustdesk/moonlight` 通道记录 `open` 调用；mount 卡片（`{"peerId":"a","host":"pc.local"}`、`streamingAvailable: true`）；`intent.value = (id: 'a', mode: MdMode.stream)` + `pumpAndSettle` → 通道收到一次 `open` 且 `arguments['host'] == 'pc.local'`，`intent.value` 为 null。
-- [ ] **Step 2:** 运行 → FAIL；**Step 3:** 实现；**Step 4:** 运行 → PASS，并跑 `test\request_approval_menu_test.dart test\popup_menu_hover_test.dart` 确认菜单未回归。
-- [ ] **Step 5:** `git commit -s -m "feat(session): switch a desktop session to streaming in one step"`
+- [x] **Step 1: 写失败测试** `intent opens the stream for the selected device`：mock `rustdesk/moonlight` 通道记录 `open` 调用；mount 卡片（`{"peerId":"a","host":"pc.local"}`、`streamingAvailable: true`）；`intent.value = (id: 'a', mode: MdMode.stream)` + `pumpAndSettle` → 通道收到一次 `open` 且 `arguments['host'] == 'pc.local'`，`intent.value` 为 null。
+- [x] **Step 2:** 运行 → FAIL；**Step 3:** 实现；**Step 4:** 运行 → PASS，并跑 `test\request_approval_menu_test.dart test\popup_menu_hover_test.dart` 确认菜单未回归。
+- [x] **Step 5:** `git commit -s -m "feat(session): switch a desktop session to streaming in one step"`
 
 ### Task 9: iPad 原生串流层本地化与自动隐藏
 

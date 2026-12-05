@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_hbb/common/matchdesk_tokens.dart';
 import 'package:flutter_hbb/common/shared_state.dart';
 import 'package:flutter_hbb/common/widgets/toolbar.dart';
 import 'package:flutter_hbb/consts.dart';
@@ -619,9 +620,9 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                   child: Row(
                       children: <Widget>[
                             IconButton(
-                              color: colors.onSurface,
+                              color: MdModeColors.from(context).danger,
                               tooltip: translate('Disconnect'),
-                              icon: Icon(Icons.clear),
+                              icon: const Icon(Icons.close),
                               onPressed: () {
                                 clientClose(sessionId, gFFI);
                               },
@@ -629,7 +630,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                             IconButton(
                               color: colors.onSurface,
                               tooltip: translate('Display Settings'),
-                              icon: Icon(Icons.tv),
+                              icon: const Icon(Icons.display_settings_outlined),
                               onPressed: () {
                                 setState(() => _showEdit = false);
                                 showOptions(
@@ -651,7 +652,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                                       IconButton(
                                         color: colors.onSurface,
                                         tooltip: translate('Actions'),
-                                        icon: const Icon(Icons.build),
+                                        icon: const Icon(Icons.bolt_outlined),
                                         onPressed: () => gFFI.dialogManager
                                             .toggleMobileActionsOverlay(
                                                 ffi: gFFI),

@@ -17,6 +17,7 @@ typedef MatchDeskModeIntent = ({String id, MdMode mode});
 
 abstract final class MatchDeskDeviceSelection {
   static final _selected = _PeerSelectionNotifier();
+  static final _streamEligibility = <bool Function(String)>{};
   static final intent = ValueNotifier<MatchDeskModeIntent?>(null);
   static int _mounted = 0;
 
@@ -24,11 +25,18 @@ abstract final class MatchDeskDeviceSelection {
 
   static bool get workspaceMounted => _mounted > 0;
 
-  static void attach() => _mounted++;
+  static bool canStream(String id) =>
+      _streamEligibility.any((allows) => allows(id));
 
-  static void detach() {
+  static void attach({bool Function(String)? canStream}) {
+    _mounted++;
+    if (canStream != null) _streamEligibility.add(canStream);
+  }
+
+  static void detach({bool Function(String)? canStream}) {
     assert(_mounted > 0);
     _mounted--;
+    if (canStream != null) _streamEligibility.remove(canStream);
     if (_mounted == 0) {
       // A workspace can detach during widget disposal while the tree is locked.
       scheduleMicrotask(() {
