@@ -908,6 +908,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Reset", "重置"),
         ("Touch controls are hidden", "触控按键已隐藏"),
         ("Host privacy confirmed", "主机已确认防窥"),
+        ("Pairing failed", "配对失败"),
+        ("Could not pair with Sunshine.", "无法与 Sunshine 配对。"),
+        ("Could not verify the existing pairing with Sunshine.", "无法验证与 Sunshine 的现有配对。"),
         ("Stream controls", "串流控制"),
     ].iter().cloned().collect();
 }

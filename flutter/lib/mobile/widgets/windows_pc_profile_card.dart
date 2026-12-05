@@ -1070,6 +1070,10 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
           'ok': tr('OK'),
           'touchControlsHidden': tr('Touch controls are hidden'),
           'privacyConfirmed': tr('Host privacy confirmed'),
+          'pairingFailed': tr('Pairing failed'),
+          'couldNotPairWithSunshine': tr('Could not pair with Sunshine.'),
+          'couldNotVerifySunshinePairing':
+              tr('Could not verify the existing pairing with Sunshine.'),
           'streamControls': tr('Stream controls'),
         },
         openFilesTitle: widget.connectFiles == null
