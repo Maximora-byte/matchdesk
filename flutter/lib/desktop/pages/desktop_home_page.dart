@@ -6,6 +6,7 @@ import 'package:auto_size_text/auto_size_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
+import 'package:flutter_hbb/common/matchdesk_tokens.dart';
 import 'package:flutter_hbb/common/widgets/animated_rotation_widget.dart';
 import 'package:flutter_hbb/common/widgets/custom_password.dart';
 import 'package:flutter_hbb/consts.dart';
@@ -32,6 +33,125 @@ class DesktopHomePage extends StatefulWidget {
 }
 
 const borderColor = Color(0xFF2F65BA);
+
+class DesktopInstallNotice extends StatelessWidget {
+  const DesktopInstallNotice({
+    super.key,
+    this.title = '',
+    required this.message,
+    this.actionLabel = '',
+    this.onAction,
+    this.helpLabel,
+    this.onHelp,
+    this.closeLabel,
+    this.onClose,
+  });
+
+  final String title;
+  final String message;
+  final String actionLabel;
+  final VoidCallback? onAction;
+  final String? helpLabel;
+  final VoidCallback? onHelp;
+  final String? closeLabel;
+  final VoidCallback? onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final foreground = theme.colorScheme.onSurfaceVariant;
+    final warning = MdModeColors.from(context).warning;
+    final actionStyle = TextButton.styleFrom(
+      minimumSize: const Size(44, 44),
+      padding: const EdgeInsets.symmetric(horizontal: MdSpace.sm),
+      visualDensity: VisualDensity.standard,
+    );
+    final actions = [
+      if (actionLabel.isNotEmpty)
+        TextButton(
+          style: actionStyle,
+          onPressed: onAction,
+          child: Text(actionLabel, textAlign: TextAlign.center),
+        ),
+      if (helpLabel != null)
+        TextButton(
+          style: actionStyle,
+          onPressed: onHelp,
+          child: Text(helpLabel!, textAlign: TextAlign.center),
+        ),
+    ];
+    final summary = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (title.isNotEmpty)
+          Text(title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleSmall?.copyWith(color: foreground)),
+        if (message.isNotEmpty)
+          Tooltip(
+            message: message,
+            excludeFromSemantics: true,
+            child: Text(message,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(color: foreground)),
+          ),
+      ],
+    );
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(
+          horizontal: MdSpace.sm, vertical: MdSpace.xs),
+      decoration: BoxDecoration(
+        color: warning.withOpacity(0.1),
+        borderRadius: BorderRadius.circular(MdRadius.md),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final inlineAction = actions.length == 1 &&
+              onClose == null &&
+              constraints.maxWidth >=
+                  MediaQuery.textScalerOf(context).scale(160);
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.warning_amber_rounded, size: 18, color: warning),
+                  const SizedBox(width: MdSpace.sm),
+                  Expanded(child: summary),
+                  if (inlineAction)
+                    ConstrainedBox(
+                      constraints:
+                          BoxConstraints(maxWidth: constraints.maxWidth * 0.45),
+                      child: actions.single,
+                    ),
+                  if (onClose != null)
+                    IconButton(
+                      tooltip: closeLabel,
+                      icon: const Icon(Icons.close, size: 18),
+                      color: foreground,
+                      visualDensity: VisualDensity.standard,
+                      onPressed: onClose,
+                    ),
+                ],
+              ),
+              if (actions.isNotEmpty && !inlineAction)
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: MdSpace.xs,
+                  children: actions,
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
 
 class _DesktopHomePageState extends State<DesktopHomePage>
     with AutomaticKeepAliveClientMixin, WidgetsBindingObserver {
@@ -617,57 +737,19 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       }
     }
 
-    final colors = Theme.of(context).colorScheme;
-    return Container(
-      width: double.infinity,
-      margin: EdgeInsets.fromLTRB(
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
           8, marginTop, 8, bind.isIncomingOnly() ? marginTop : 8),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (title.isNotEmpty || closeButton == true)
-            Row(
-              children: [
-                Expanded(
-                    child: Text(translate(title),
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleSmall
-                            ?.copyWith(color: colors.onSurfaceVariant))),
-                if (closeButton == true)
-                  IconButton(
-                    tooltip: translate('Close'),
-                    icon: const Icon(Icons.close, size: 18),
-                    color: colors.onSurfaceVariant,
-                    onPressed: closeCard,
-                  ),
-              ],
-            ),
-          if (content.isNotEmpty)
-            Text(translate(content),
-                style: Theme.of(context)
-                    .textTheme
-                    .bodySmall
-                    ?.copyWith(color: colors.onSurfaceVariant)),
-          if (btnText.isNotEmpty || help != null)
-            Padding(
-              padding: EdgeInsets.only(top: content.isEmpty ? 0 : 8),
-              child: Wrap(spacing: 8, runSpacing: 8, children: [
-                if (btnText.isNotEmpty)
-                  FilledButton(
-                      onPressed: onPressed, child: Text(translate(btnText))),
-                if (help != null)
-                  TextButton(
-                      onPressed: () async => await launchUrl(Uri.parse(link!)),
-                      child: Text(translate(help))),
-              ]),
-            ),
-        ],
+      child: DesktopInstallNotice(
+        title: title.isEmpty ? '' : translate(title),
+        message: content.isEmpty ? '' : translate(content),
+        actionLabel: btnText.isEmpty ? '' : translate(btnText),
+        onAction: onPressed,
+        helpLabel: help == null ? null : translate(help),
+        onHelp:
+            help == null ? null : () async => await launchUrl(Uri.parse(link!)),
+        closeLabel: closeButton == true ? translate('Close') : null,
+        onClose: closeButton == true ? closeCard : null,
       ),
     );
   }

@@ -157,9 +157,14 @@ class _PeerCardState extends State<_PeerCard>
     return peerTabShowNote(widget.tab) && peer.note.isNotEmpty;
   }
 
+  String _peerTitle(Peer peer) =>
+      peer.alias.isEmpty ? formatID(peer.id) : peer.alias;
+
   String _peerSubtitle(Peer peer, String hostname) {
     final status = translate(peer.online ? 'Online' : 'Offline');
-    return hostname.isEmpty ? status : '$status · $hostname';
+    return hostname.isEmpty || hostname == _peerTitle(peer)
+        ? status
+        : '$status · $hostname';
   }
 
   makeChild(bool isPortrait, Peer peer) {
@@ -221,7 +226,7 @@ class _PeerCardState extends State<_PeerCard>
                         getOnline(isPortrait ? 4 : 8, peer.online),
                         Expanded(
                             child: Text(
-                          peer.alias.isEmpty ? formatID(peer.id) : peer.alias,
+                          _peerTitle(peer),
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.titleSmall,
                         )),
@@ -409,7 +414,7 @@ class _PeerCardState extends State<_PeerCard>
                         getOnline(8, peer.online),
                         Expanded(
                             child: Text(
-                          peer.alias.isEmpty ? formatID(peer.id) : peer.alias,
+                          _peerTitle(peer),
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.titleSmall,
                         )),

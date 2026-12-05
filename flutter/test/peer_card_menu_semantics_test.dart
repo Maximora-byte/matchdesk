@@ -145,6 +145,58 @@ void main() {
     expect(MatchDeskDeviceSelection.selected.value, isNull);
   });
 
+  testWidgets('grid subtitle drops a duplicated hostname', (tester) async {
+    final initialPortrait = stateGlobal.isPortrait.value;
+    final initialUiType = peerCardUiType.value;
+    final initialHideUsername = hideUsernameOnCard;
+    final initialTest = isTest;
+    addTearDown(() {
+      stateGlobal.isPortrait.value = initialPortrait;
+      peerCardUiType.value = initialUiType;
+      hideUsernameOnCard = initialHideUsername;
+      isTest = initialTest;
+    });
+    isTest = true;
+    platformFFI.setBindingForTesting(_PeerBinding());
+    await initGlobalFFI();
+    stateGlobal.isPortrait.value = false;
+    peerCardUiType.value = PeerUiType.grid;
+    hideUsernameOnCard = null;
+    final duplicate =
+        Peer.fromJson({'id': 'Studio PC', 'hostname': 'Studio PC'})
+          ..online = true;
+    final distinct = Peer.fromJson({
+      'id': '123456789',
+      'alias': 'Office',
+      'username': 'alex',
+      'hostname': 'office-pc',
+    });
+
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+      value: gFFI.peerTabModel,
+      child: MaterialApp(
+        home: Center(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final peer in [duplicate, distinct])
+                SizedBox(
+                  width: 220,
+                  height: 160,
+                  child: RecentPeerCard(peer: peer),
+                ),
+            ],
+          ),
+        ),
+      ),
+    ));
+
+    expect(find.text('Studio PC'), findsOneWidget);
+    expect(find.text('Online'), findsOneWidget);
+    expect(find.text('Online · Studio PC'), findsNothing);
+    expect(find.text('Offline · alex@office-pc'), findsOneWidget);
+  });
+
   testWidgets('a workspace tap selects and outlines a peer in both layouts',
       (tester) async {
     final ffi = _PeerBinding();

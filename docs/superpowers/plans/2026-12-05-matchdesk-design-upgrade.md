@@ -450,12 +450,12 @@ class ConnectionWorkspace extends StatefulWidget {
 - `peer_card.dart`：把底部标题 `peer.alias.isEmpty ? formatID(peer.id) : peer.alias` 抽成 `String _peerTitle(Peer peer)` 并在 `:201`、`:389` 复用；`_peerSubtitle` 在 `hostname.isEmpty || hostname == _peerTitle(peer)` 时只返回状态。
 - `buildInstallCard`：改为单行紧凑提示：圆角 `MdRadius.md`，背景 `warning` 10%，前置 `Icons.warning_amber_rounded`(18, warning)，正文 `maxLines: 2` 省略并用 `Tooltip` 显示全文，按钮改 `TextButton`。
 
-- [ ] **Step 1: 写失败测试**（`desktop_connection_panel_test.dart` 追加）：
+- [x] **Step 1: 写失败测试**（`desktop_connection_panel_test.dart` 追加）：
   - `wide desktop shows the device panel inline`：1440×900 → `find.byType(WindowsPcProfileCard)` 一个，`find.text('Remote Computer')` 无
   - `narrow desktop keeps the dialog without a nested frame`：1000×700 → 点 `Remote Computer` → 对话框内 `WindowsPcProfileCard.framed == false`
   - `grid subtitle drops a duplicated hostname`：构造 `Peer(alias: '', hostname: 'Studio PC', id: 'Studio PC')` 这类标题等于主机名的用例 → 副标题为 `'Online'`（如构造 Peer 成本高，把 `_peerSubtitle` 提成顶层 `@visibleForTesting String peerCardSubtitle(String status, String hostname, String title)` 测纯函数）
-- [ ] **Step 2:** 运行 → FAIL；**Step 3:** 实现；**Step 4:** 运行 → PASS。
-- [ ] **Step 5:** `git commit -s -m "feat(desktop): dock the device workspace and tidy peer cards"` → PR（Phase C）。
+- [x] **Step 2:** 运行 → FAIL；**Step 3:** 实现；**Step 4:** 运行 → PASS。
+- [x] **Step 5:** `git commit -s -m "feat(desktop): dock the device workspace and tidy peer cards"` → PR（Phase C）。
 
 ---
 
