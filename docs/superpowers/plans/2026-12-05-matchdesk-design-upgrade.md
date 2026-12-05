@@ -425,15 +425,15 @@ class ConnectionWorkspace extends StatefulWidget {
 - `ConnectionWorkspace`：宽（≥ 760）→ `Row[ Expanded(flex 5, Column[idField, gap 12, Expanded(带边框面板(peers))]), gap 24, Expanded(flex 6, SingleChildScrollView(detail)) ]`；窄 → `CustomScrollView[ idField, detail（带 GlobalKey）, SliverFillRemaining(peers) ]`，`selected` 变化时 `Scrollable.ensureVisible(detailKey.currentContext!, duration: 250ms, curve: Curves.easeOutCubic)`。
 - `mobile/pages/connection_page.dart`：`idField: _buildRemoteIDTextField()`（更新提示置于其上），`detail: _buildWindowsPcProfile()`，卡片传 `registerForSelection: true`。
 
-- [ ] **Step 1: 写失败测试** `matchdesk_device_selection_test.dart`（iOS variant，复用现有卡片测试的 mount 方式）：
+- [x] **Step 1: 写失败测试** `matchdesk_device_selection_test.dart`（iOS variant，复用现有卡片测试的 mount 方式）：
   - `selecting an unknown peer adds it without a stream host`：初始 `{"peerId":"a","host":"pc.local"}`；`selected.value = (id: 'b', title: 'Laptop', platform: 'Mac OS', online: true)` + `pumpAndSettle` → saved 含 `{'peerId':'b','host':'','alias':'Laptop','platform':'Mac OS'}`、`selectedId == 'b'`，标题显示 `Laptop`、chip 显示 `Online`
   - `selecting a known peer keeps its stream settings`：再选 `a` → saved 中 `a.host == 'pc.local'`、`selectedId == 'a'`
   - `attach and detach track mounting`：mount 后 `workspaceMounted` 为 true，`pumpWidget(SizedBox())` 后为 false
-- [ ] **Step 2: 改** `connection_workspace_test.dart`：1024×768 下 `getTopLeft(peer).dx < getTopLeft(detail).dx` 且 `getTopLeft(idField).dy < getTopLeft(peer).dy`；390×844 下 `idField.dy < detail.dy < peer.dy`；三次尺寸切换后输入文本仍在、`takeException()` 为 null。
-- [ ] **Step 3:** 运行 → FAIL。
-- [ ] **Step 4:** 实现。
-- [ ] **Step 5:** `& $F test test\matchdesk_device_selection_test.dart test\connection_workspace_test.dart test\windows_pc_profile_card_test.dart test\peer_card_menu_semantics_test.dart` → PASS。
-- [ ] **Step 6:** `git commit -s -m "feat(workspace): select devices from the list in a master-detail layout"` → 推送并开 PR（Phase B），附 Task 10 的走查截图。
+- [x] **Step 2: 改** `connection_workspace_test.dart`：1024×768 下 `getTopLeft(peer).dx < getTopLeft(detail).dx` 且 `getTopLeft(idField).dy < getTopLeft(peer).dy`；390×844 下 `idField.dy < detail.dy < peer.dy`；三次尺寸切换后输入文本仍在、`takeException()` 为 null。
+- [x] **Step 3:** 运行 → FAIL。
+- [x] **Step 4:** 实现。
+- [x] **Step 5:** `& $F test test\matchdesk_device_selection_test.dart test\connection_workspace_test.dart test\windows_pc_profile_card_test.dart test\peer_card_menu_semantics_test.dart` → PASS。
+- [x] **Step 6:** `git commit -s -m "feat(workspace): select devices from the list in a master-detail layout"` → 推送并开 PR（Phase B），附 Task 10 的走查截图。
 
 ---
 
