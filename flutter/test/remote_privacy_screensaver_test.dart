@@ -1,8 +1,21 @@
+import 'package:flutter_hbb/common.dart' show SessionID;
 import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/generated_bridge.dart';
 import 'package:flutter_hbb/models/model.dart';
+import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uuid/uuid.dart';
+
+class _VersionBinding extends Fake implements RustdeskImpl {
+  @override
+  int versionToNumber({required String v, dynamic hint}) =>
+      {'1.2.0': 10200, '1.5.3': 10503}[v]!;
+}
 
 class _Session extends Fake implements FFI {
+  @override
+  final SessionID sessionId = const Uuid().v4obj();
+
   @override
   ConnType connType = ConnType.defaultConn;
 
@@ -52,6 +65,7 @@ void main() {
     expect(model.canStartPrivacyScreensaver, isFalse);
 
     model.setPermissions({});
+    platformFFI.setBindingForTesting(_VersionBinding());
     model.setViewOnly('test-peer', true);
     expect(model.canStartPrivacyScreensaver, isFalse);
   });
