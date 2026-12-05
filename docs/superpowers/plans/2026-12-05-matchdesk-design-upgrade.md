@@ -244,16 +244,16 @@ def missing_keys(keys: Iterable[str], rs_text: str) -> list[str]: ...
 def main() -> int: ...  # flutter/lib/**/*.dart 任一 CJK 字面量 → 打印 path:line 返回 1；扫描到的 key ∪ REQUIRED_KEYS 在 cn.rs 或 tw.rs 缺失 → 打印并返回 1
 ```
 
-- [ ] **Step 1: 写失败测试** `scripts/test_check_matchdesk_l10n.py`（unittest，`importlib` 按文件路径加载 `check-matchdesk-l10n.py`）：
+- [x] **Step 1: 写失败测试** `scripts/test_check_matchdesk_l10n.py`（unittest，`importlib` 按文件路径加载 `check-matchdesk-l10n.py`）：
   - `cjk_literal_lines("// 注释\nText('启动')\n")` == `[2]`
   - `missing_keys(["Stream", "Files"], '        ("Stream", "串流"),\n')` == `["Files"]`
-- [ ] **Step 2:** `py -3 -B -m unittest scripts/test_check_matchdesk_l10n.py -v` → FAIL。
-- [ ] **Step 3:** 实现脚本；`check-matchdesk.py` 的 `checks` 追加 `("MatchDesk l10n unit", "-m", "unittest", "scripts/test_check_matchdesk_l10n.py", "-v")` 与 `("MatchDesk l10n", "scripts/check-matchdesk-l10n.py")`。
-- [ ] **Step 4:** `py -3 -B scripts/check-matchdesk-l10n.py` → 预期 FAIL，列出 `toolbar.dart:820` 与缺失 key。
-- [ ] **Step 5（依赖屏保分支已合入）:** `toolbar.dart` 删除 `language/locale/inChinese/traditional` 四个局部变量，菜单项改为 `child: Text(translate('Start Privacy Screensaver'))`；`flutter/test/remote_privacy_screensaver_test.dart` 中对中文文本的断言改为对 `'Start Privacy Screensaver'`（测试环境 translate 回落为 key）。
-- [ ] **Step 6:** 按「新增翻译 key」表写入 `cn.rs`、`tw.rs`；并把现有值改成用户语言：cn `("Sunshine address", "串流地址")`、`("Pair in Moonlight", "串流配对")`、`("Direct IP Access", "IP 直连")`；tw 同义改为 `串流位址`、`串流配對`、`IP 直連`。
-- [ ] **Step 7:** `py -3 -B scripts/check-matchdesk.py` → 全部 PASS；`& $F test test\remote_privacy_screensaver_test.dart` PASS。
-- [ ] **Step 8:** `git commit -s -m "chore(l10n): guard MatchDesk strings and use user-facing terms"` → 推送并开 PR（Phase A）。
+- [x] **Step 2:** `py -3 -B -m unittest scripts/test_check_matchdesk_l10n.py -v` → FAIL。
+- [x] **Step 3:** 实现脚本；`check-matchdesk.py` 的 `checks` 追加 `("MatchDesk l10n unit", "-m", "unittest", "scripts/test_check_matchdesk_l10n.py", "-v")` 与 `("MatchDesk l10n", "scripts/check-matchdesk-l10n.py")`。
+- [x] **Step 4:** `py -3 -B scripts/check-matchdesk-l10n.py` → 预期 FAIL，列出 `toolbar.dart:820` 与缺失 key。
+- [ ] **Step 5（依赖屏保分支已合入）:** `toolbar.dart` 删除 `language/locale/inChinese/traditional` 四个局部变量，菜单项改为 `child: Text(translate('Start Privacy Screensaver'))`；`flutter/test/remote_privacy_screensaver_test.dart` 中对中文文本的断言改为对 `'Start Privacy Screensaver'`（测试环境 translate 回落为 key）。（当前基线分支未合入，按 Task 0 跳过。）
+- [x] **Step 6:** 按「新增翻译 key」表写入 `cn.rs`、`tw.rs`；并把现有值改成用户语言：cn `("Sunshine address", "串流地址")`、`("Pair in Moonlight", "串流配对")`、`("Direct IP Access", "IP 直连")`；tw 同义改为 `串流位址`、`串流配對`、`IP 直連`。
+- [x] **Step 7:** `py -3 -B scripts/check-matchdesk.py` → 全部 PASS；`& $F test test\remote_privacy_screensaver_test.dart` PASS。
+- [x] **Step 8:** `git commit -s -m "chore(l10n): guard MatchDesk strings and use user-facing terms"` → 推送并开 PR（Phase A）。
 
 ---
 
