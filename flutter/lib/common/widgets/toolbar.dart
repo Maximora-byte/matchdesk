@@ -624,6 +624,18 @@ List<TTextMenu> toolbarControls(BuildContext context, String id, FFI ffi) {
           child: Text(translate('Switch to streaming')),
           onPressed: () => unawaited(_switchToStreaming(context, id, ffi))));
     }
+    if (isIPad && ffiModel.canStartPrivacyScreensaver) {
+      v.add(TTextMenu(
+        child: Text(translate('Start Privacy Screensaver')),
+        onPressed: () {
+          if (!ffiModel.canStartPrivacyScreensaver) return;
+          bind.sessionTogglePrivacyMode(
+              sessionId: sessionId,
+              implKey: kMatchDeskPrivacyScreensaver,
+              on: true);
+        },
+      ));
+    }
   }
 
   // https://github.com/rustdesk/rustdesk/pull/9731
