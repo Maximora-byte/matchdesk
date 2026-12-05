@@ -1085,5 +1085,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Decode queue", "解碼積壓"),
         ("Direct", "直連"),
         ("Relay", "中繼"),
+        ("Remote terminal access requires an active desktop session", "若要存取遠端終端機，必須有作用中的桌面工作階段"),
     ].iter().cloned().collect();
 }

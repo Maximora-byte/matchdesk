@@ -963,5 +963,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Decode queue", ""),
         ("Direct", ""),
         ("Relay", ""),
+        ("Remote terminal access requires an active desktop session", "टर्मिनल तक दूरस्थ पहुँच के लिए एक सक्रिय डेस्कटॉप सत्र आवश्यक है"),
     ].iter().cloned().collect();
 }
