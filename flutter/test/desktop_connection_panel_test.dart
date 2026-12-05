@@ -114,6 +114,15 @@ void main() {
     final card = find.byType(WindowsPcProfileCard);
     expect(card, findsOneWidget);
     expect(tester.getSize(card).width, 400);
+    final backdrop = find.ancestor(
+      of: card,
+      matching: find.byWidgetPredicate((widget) =>
+          widget is Ink &&
+          widget.decoration is BoxDecoration &&
+          (widget.decoration as BoxDecoration).gradient is LinearGradient),
+    );
+    expect(backdrop, findsOneWidget);
+    expect(tester.getSize(backdrop).width, 400);
     expect(tester.widget<WindowsPcProfileCard>(card).framed, isTrue);
     expect(MatchDeskDeviceSelection.workspaceMounted, isTrue);
     expect(find.text('Remote Computer'), findsNothing);
@@ -127,6 +136,7 @@ void main() {
     tester.view.physicalSize = const Size(1179, 900);
     await tester.pumpAndSettle();
     expect(card, findsNothing);
+    expect(backdrop, findsNothing);
     expect(MatchDeskDeviceSelection.workspaceMounted, isFalse);
     expect(find.text('Remote Computer'), findsOneWidget);
 

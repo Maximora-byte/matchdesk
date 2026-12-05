@@ -1,8 +1,48 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_hbb/common.dart' show MyTheme;
 import 'package:flutter_hbb/mobile/widgets/connection_workspace.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('workspace paints its tonal backdrop in the local ink layer',
+      (tester) async {
+    for (final theme in [MyTheme.lightTheme, MyTheme.darkTheme]) {
+      await tester.pumpWidget(MaterialApp(
+        theme: theme,
+        home: Scaffold(
+          body: const ConnectionWorkspace(
+            idField: TextField(),
+            detail: null,
+            peers: SizedBox.expand(),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      final workspace = find.byType(ConnectionWorkspace);
+      final backdrop = find.descendant(
+        of: workspace,
+        matching: find.byWidgetPredicate((widget) =>
+            widget is Ink &&
+            widget.decoration is BoxDecoration &&
+            (widget.decoration as BoxDecoration).gradient is LinearGradient),
+      );
+      expect(backdrop, findsOneWidget);
+      expect(tester.getSize(backdrop), tester.getSize(workspace));
+      final inkLayer = find.ancestor(
+        of: backdrop,
+        matching:
+            find.descendant(of: workspace, matching: find.byType(Material)),
+      );
+      expect(tester.widget<Material>(inkLayer).type, MaterialType.transparency);
+      final decoration =
+          tester.widget<Ink>(backdrop).decoration as BoxDecoration;
+      final gradient = decoration.gradient! as LinearGradient;
+      expect(gradient.colors.first, isNot(theme.scaffoldBackgroundColor));
+      expect(gradient.colors.last, theme.scaffoldBackgroundColor);
+    }
+  });
+
   testWidgets('wide workspace without device detail gives the list full width',
       (tester) async {
     tester.view.devicePixelRatio = 1;

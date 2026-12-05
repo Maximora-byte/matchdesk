@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../common/matchdesk_tokens.dart';
+import '../../common/widgets/matchdesk_workspace_backdrop.dart';
 
 class ConnectionWorkspace extends StatefulWidget {
   const ConnectionWorkspace({
@@ -67,7 +68,7 @@ class _ConnectionWorkspaceState extends State<ConnectionWorkspace> {
         ? null
         : KeyedSubtree(key: _detailKey, child: widget.detail!);
     final peers = KeyedSubtree(key: _peersKey, child: widget.peers);
-    return LayoutBuilder(builder: (context, constraints) {
+    final layout = LayoutBuilder(builder: (context, constraints) {
       _wide = constraints.maxWidth >= 760;
       if (!_wide) {
         return Padding(
@@ -114,5 +115,6 @@ class _ConnectionWorkspaceState extends State<ConnectionWorkspace> {
         ]),
       );
     });
+    return MatchDeskWorkspaceBackdrop(child: layout);
   }
 }
