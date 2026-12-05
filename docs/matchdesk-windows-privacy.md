@@ -1,5 +1,18 @@
 # MatchDesk Windows 防窥
 
+## 本机防窥屏保
+
+从开始菜单打开 MatchDesk Host，点击「本机防窥屏保」。它在当前 Windows 桌面的各个屏幕上显示黑色遮罩，并请求 Windows 将遮罩排除在捕获画面之外。键鼠仍可操作遮罩下的桌面。按本机 `Esc` 退出，或者等待 30 分钟自动退出。Windows 报告显示分辨率变化时也会退出。
+
+此功能适用于 Windows 10 2004 及以上版本，不需要安装虚拟显示器或重启 Sunshine。它属于本机视觉遮挡。启用后请同时确认现场屏幕变黑、iPad 串流仍能看到桌面。Windows 安全桌面、其他置顶窗口和部分全屏应用可能盖过遮罩。切换 Windows 虚拟桌面后，新桌面可能直接显示。
+
+可从普通 Windows PowerShell 做一次 10 秒试用。
+
+```powershell
+$screensaver = Join-Path $env:ProgramFiles 'RustDesk Windows Host\Show-PrivacyScreensaver.ps1'
+& $screensaver -DurationSeconds 10
+```
+
 ## 从 MatchDesk Host 打开显示设置
 
 进入开始菜单的 MatchDesk Host，选择「串流显示设置」。核对并填写 Sunshine 显示设备列表中的虚拟显示器 ID，再选择防窥或扩展屏。应用时会要求管理员授权并重启本安装包管理的 Sunshine，先结束正在进行的串流。可以在同一窗口撤销 MatchDesk 写入的配置。

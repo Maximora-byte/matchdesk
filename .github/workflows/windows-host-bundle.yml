@@ -32,6 +32,7 @@ jobs:
           ./packaging/windows-host/Test-Install-Sunshine.ps1
           ./packaging/windows-host/Test-Open-Host.ps1
           ./packaging/windows-host/Test-StreamPrivacy.ps1
+          ./packaging/windows-host/Show-PrivacyScreensaver.ps1 -Check
           ./packaging/windows-host/Test-StrictSunshineCandidateFixtures.ps1
           ./packaging/windows-host/Test-DisplayRecoveryTrialFixtures.ps1
 

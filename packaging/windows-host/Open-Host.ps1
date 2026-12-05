@@ -324,6 +324,10 @@ function Show-WindowsHost {
     $displaySettings = Add-ActionButton '串流显示设置' 429
     $displaySettings.Left = 205
     $displaySettings.Enabled = Test-Path -LiteralPath (Join-Path $PSScriptRoot 'Set-StreamPrivacy.ps1') -PathType Leaf
+    $privacyScreensaver = Add-ActionButton '本机防窥屏保' 429
+    $privacyScreensaver.Left = 24
+    $screensaverPath = Join-Path $PSScriptRoot 'Show-PrivacyScreensaver.ps1'
+    $privacyScreensaver.Enabled = Test-Path -LiteralPath $screensaverPath -PathType Leaf
 
     $tailscaleLabels = @{
         Running = '已连接'
@@ -441,6 +445,23 @@ function Show-WindowsHost {
     })
     $refreshButton.Add_Click($refresh)
     $displaySettings.Add_Click({ Show-StreamDisplaySettings $form; & $refresh })
+    $privacyScreensaver.Add_Click({
+        $confirm = [Windows.Forms.MessageBox]::Show(
+            $form,
+            '遮黑本机桌面。请先确认当前串流仍有画面。按本机 Esc 退出，也会在 30 分钟后自动退出。现在开启？',
+            $privacyScreensaver.Text,
+            [Windows.Forms.MessageBoxButtons]::YesNo,
+            [Windows.Forms.MessageBoxIcon]::Question,
+            [Windows.Forms.MessageBoxDefaultButton]::Button2)
+        if ($confirm -ne [Windows.Forms.DialogResult]::Yes) { return }
+        try {
+            $arguments = @('-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'RemoteSigned',
+                '-File', ('"{0}"' -f $screensaverPath), '-ShowErrors')
+            Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $arguments -WindowStyle Hidden
+        } catch {
+            [void][Windows.Forms.MessageBox]::Show($form, '无法启动本机防窥屏保。', $privacyScreensaver.Text)
+        }
+    })
     $form.Add_Shown($refresh)
     try {
         [void]$form.ShowDialog()
