@@ -348,16 +348,16 @@ class DeviceHeader extends StatelessWidget {
 - **StatusChip**：体育场形（圆角 999），最小高 24，水平内边距 8，背景为语气色 12% 不透明度，前景为语气色；`icon` 为空时前置 8px 圆点。语气色：success→`success`，warning→`warning`，info→`desktop`，neutral→`onSurfaceVariant`。
 - **DeviceHeader**：`Row[ 48×48 平台图标块（圆角 12，背景 desktopContainer，图标 24 onDesktopContainer），间距 12，Expanded(Column[ 标题 20/w700 最多 2 行省略，间距 2，副标题 bodySmall + FontFeature.tabularFigures()，有 chips 时间距 8 + Wrap(spacing 6, runSpacing 6) ]), ...trailing ]`。
 
-- [ ] **Step 1: 写失败测试**（`MaterialApp(theme: MyTheme.lightTheme, ...)`）：
+- [x] **Step 1: 写失败测试**（`MaterialApp(theme: MyTheme.lightTheme, ...)`）：
   - `preferred tile uses the mode fill color`：preferred=stream，`md-mode-stream` 后代 `Material.color == MdModeColors.light.stream`；`md-mode-desktop` 为 `desktopContainer`
   - `disabled tile shows its reason`：stream `onPressed: null, disabledReason: 'Stream not set up'` → `find.text('Stream not set up')` 一个；其 `InkWell.onTap` 为 null；点 desktop 回调计数 1
   - `stacks on a narrow phone at 2x text`：`view.physicalSize = Size(375, 812)`、`MediaQuery(textScaler: TextScaler.linear(2))` → `tester.takeException()` 为 null，`getTopLeft(md-mode-stream).dy > getTopLeft(md-mode-desktop).dy`
   - `lays out in a row on tablets`：1024×768 → 三块 `dy` 相等
   - `tiles are at least 44 tall`：每块 `getSize().height >= 44`
-- [ ] **Step 2:** 运行 → FAIL。
-- [ ] **Step 3:** 实现三个组件（只依赖 `matchdesk_tokens.dart` 与 Material）。
-- [ ] **Step 4:** 运行 → PASS。
-- [ ] **Step 5:** `git commit -s -m "feat(workspace): add device header, status chips and mode action bar"`
+- [x] **Step 2:** 运行 → FAIL。
+- [x] **Step 3:** 实现三个组件（只依赖 `matchdesk_tokens.dart` 与 Material）。
+- [x] **Step 4:** 运行 → PASS。
+- [x] **Step 5:** `git commit -s -m "feat(workspace): add device header, status chips and mode action bar"`
 
 ### Task 5: 重排设备卡
 
