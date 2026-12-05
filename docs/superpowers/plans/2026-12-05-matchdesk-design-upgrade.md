@@ -379,18 +379,18 @@ class DeviceHeader extends StatelessWidget {
 7. 编辑对话框顶部新增可选字段 `Device name`（`maxLength: 40`）写入 `alias`；`Sunshine address` 字段标签改为 `Stream address`。
 8. 本 Task 暂时保留设备下拉框（Task 6 删除）。
 
-- [ ] **Step 1: 更新现有测试**：`'Open desktop'`→`'Remote desktop'`，`'Game streaming'`→`'Stream'`，`'Transfer file'`→`'Files'`；`find.byTooltip('Add')` → 先点 `find.byTooltip('More actions')` 再点 `find.text('Add device')`；`find.byTooltip('Remove')` → 菜单 `Remove device`；串流按钮可用性改为 `tester.widget<InkWell>(find.descendant(of: find.byKey(const Key('md-mode-stream')), matching: find.byType(InkWell))).onTap`。
-- [ ] **Step 2: 新增失败测试**：
+- [x] **Step 1: 更新现有测试**：`'Open desktop'`→`'Remote desktop'`，`'Game streaming'`→`'Stream'`，`'Transfer file'`→`'Files'`；`find.byTooltip('Add')` → 先点 `find.byTooltip('More actions')` 再点 `find.text('Add device')`；`find.byTooltip('Remove')` → 菜单 `Remove device`；串流按钮可用性改为 `tester.widget<InkWell>(find.descendant(of: find.byKey(const Key('md-mode-stream')), matching: find.byType(InkWell))).onTap`。
+- [x] **Step 2: 新增失败测试**：
   - `remembers the last mode per device`：点 `md-mode-files` → `jsonDecode(saved!)['lastMode'] == 'files'`（单设备形态）；重新 mount 后 `md-mode-files` 的 `Material.color == MdModeColors.light.files`
   - `header shows the device alias`：初始 `{"peerId":"123456789","host":"pc.local","alias":"书房 PC"}` → `find.text('书房 PC')` 一个、`find.text('Remote Computer')` 无
   - `privacy chip follows the stream profile`：`streamProfile: {"requirePrivacy": true}` → `find.text('Privacy required')` 一个
   - `stream disabled without an address explains why`：`host: ''` → `find.text('Stream not set up')` 至少一个，且 `find.text('Set up streaming')` 一个
   - `resume banner only shows for its device`：沿用现有恢复测试的通道 mock，触发待恢复后切到另一台设备 → `find.byKey(const Key('md-resume-banner'))` 无；切回 → 一个
   - `details are collapsed by default`：`find.text('pc.local')` 在点开 `md-device-details` 前无、点开后一个
-- [ ] **Step 3:** 运行 → 新用例 FAIL。
-- [ ] **Step 4:** 实现。
-- [ ] **Step 5:** `& $F test test\windows_pc_profile_card_test.dart test\device_workspace_widgets_test.dart` → PASS；`py -3 -B scripts/check-matchdesk.py` PASS。
-- [ ] **Step 6:** `git commit -s -m "feat(workspace): device-first card with remembered mode and progressive actions"`
+- [x] **Step 3:** 运行 → 新用例 FAIL。
+- [x] **Step 4:** 实现。
+- [x] **Step 5:** `& $F test test\windows_pc_profile_card_test.dart test\device_workspace_widgets_test.dart` → PASS；`py -3 -B scripts/check-matchdesk.py` PASS。
+- [x] **Step 6:** `git commit -s -m "feat(workspace): device-first card with remembered mode and progressive actions"`
 
 ### Task 6: 列表即选择器 + 主从布局
 

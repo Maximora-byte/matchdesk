@@ -6,8 +6,13 @@ import 'package:flutter/services.dart';
 
 import '../../common/formatter/id_formatter.dart';
 import '../../common/matchdesk_device.dart';
+import '../../common/matchdesk_device_selection.dart';
 import '../../common/matchdesk_stream_profile.dart';
 import '../../common/matchdesk_streaming.dart';
+import '../../common/matchdesk_tokens.dart';
+import 'device_workspace/device_header.dart';
+import 'device_workspace/mode_action_bar.dart';
+import 'device_workspace/status_chip.dart';
 import 'matchdesk_stream_profile_dialog.dart';
 
 const _moonlightChannel = MethodChannel('rustdesk/moonlight');
@@ -52,6 +57,8 @@ bool _isTailnetAddress(String address) {
       int.parse(match[3]!) <= 255;
 }
 
+enum _DeviceMenuAction { add, edit, pair, terminal, remove }
+
 class WindowsPcProfileCard extends StatefulWidget {
   const WindowsPcProfileCard({
     super.key,
@@ -63,6 +70,8 @@ class WindowsPcProfileCard extends StatefulWidget {
     this.connectTerminal,
     this.buildWakeAction,
     this.streamingAvailable = true,
+    this.framed = true,
+    this.peerSummary,
     required this.translate,
   });
 
@@ -76,6 +85,8 @@ class WindowsPcProfileCard extends StatefulWidget {
       buildWakeAction;
   final String Function(String) translate;
   final bool streamingAvailable;
+  final bool framed;
+  final MatchDeskPeerSummary? peerSummary;
 
   static const profileOptionKey = 'matchdesk-device-workspace';
   static const legacyProfileOptionKey = 'ipad-windows-pc-profile';
@@ -225,303 +236,381 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
 
   @override
   Widget build(BuildContext context) {
-    final profile = _profile;
-    final tr = widget.translate;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final actionShape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(12),
+    final profile = _profile;
+    final content = Padding(
+      padding: const EdgeInsets.all(MdSpace.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (profile == null) _emptyState() else ..._deviceContent(profile),
+          if (_actionError case final error?)
+            Padding(
+              padding: const EdgeInsets.only(top: MdSpace.sm),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  error,
+                  style:
+                      theme.textTheme.bodySmall?.copyWith(color: colors.error),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
-    final primaryButtonStyle = FilledButton.styleFrom(
-      backgroundColor: colors.primary,
-      foregroundColor: colors.onPrimary,
-      minimumSize: const Size(0, 48),
-      shape: actionShape,
-    );
-    final useTailnet = profile?.useTailnet == true;
-    final streamHost = profile?.streamHost;
-    final useEmbeddedTailnet =
-        useTailnet && MatchDeskStreaming.supportsEmbeddedTailnet;
-    final tailnetCanOpen = _tailnetAvailable == true &&
-        !_tailnetBusy &&
-        _tailnetState != 'NeedsLogin' &&
-        _tailnetState != 'NeedsMachineAuth' &&
-        _isTailnetAddress(profile?.tailnetHost ?? '');
+    if (!widget.framed) return content;
     return Card(
-      margin: const EdgeInsets.only(bottom: 16),
+      margin: const EdgeInsets.only(bottom: MdSpace.lg),
       elevation: 0,
       color: colors.surface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(MdRadius.lg),
         side: BorderSide(color: colors.outlineVariant),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            LayoutBuilder(builder: (context, constraints) {
-              final heading = Row(children: [
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: colors.primaryContainer,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: SizedBox.square(
-                    dimension: 48,
-                    child: Icon(
-                      Icons.desktop_windows_outlined,
-                      color: colors.onPrimaryContainer,
-                      size: 22,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Semantics(
-                    header: true,
-                    child: Text(
-                      tr('Remote Computer'),
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.35,
-                      ),
-                    ),
-                  ),
-                ),
-              ]);
-              if (profile == null) return heading;
-              final compact = constraints.maxWidth <
-                  24 * MediaQuery.textScalerOf(context).scale(16);
-              return Row(children: [
-                Expanded(child: heading),
-                IconButton(
-                  tooltip: tr('Edit'),
-                  icon: const Icon(Icons.edit_outlined),
-                  onPressed: _busy ? null : () => _editProfile(profile),
-                ),
-                if (compact)
-                  PopupMenuButton<bool>(
-                    enabled: !_busy,
-                    tooltip: tr('More'),
-                    onSelected: (add) =>
-                        add ? _editProfile() : _removeDevice(profile),
-                    itemBuilder: (_) => [
-                      PopupMenuItem(value: true, child: Text(tr('Add'))),
-                      PopupMenuItem(value: false, child: Text(tr('Remove'))),
-                    ],
-                  )
-                else ...[
-                  IconButton(
-                    tooltip: tr('Add'),
-                    icon: const Icon(Icons.add),
-                    onPressed: _busy ? null : () => _editProfile(),
-                  ),
-                  IconButton(
-                    tooltip: tr('Remove'),
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: _busy ? null : () => _removeDevice(profile),
-                  ),
-                ],
-              ]);
-            }),
-            if (profile == null) ...[
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                style: primaryButtonStyle,
-                onPressed: _busy ? null : () => _editProfile(),
-                icon: const Icon(Icons.add),
-                label: Text(tr('Add')),
+      child: content,
+    );
+  }
+
+  Widget _emptyState() {
+    final theme = Theme.of(context);
+    final tr = widget.translate;
+    return Column(
+      children: [
+        Icon(Icons.devices_other,
+            size: 40, color: theme.colorScheme.onSurfaceVariant),
+        const SizedBox(height: MdSpace.sm),
+        Text(tr('No devices yet'),
+            textAlign: TextAlign.center, style: theme.textTheme.titleMedium),
+        Text(tr('Pick a device from the list'),
+            textAlign: TextAlign.center, style: theme.textTheme.bodySmall),
+        const SizedBox(height: MdSpace.md),
+        FilledButton.icon(
+          onPressed: _busy ? null : () => _editProfile(),
+          icon: const Icon(Icons.add),
+          label: Text(tr('Add device')),
+        ),
+      ],
+    );
+  }
+
+  List<Widget> _deviceContent(MatchDeskDevice profile) {
+    final tr = widget.translate;
+    final theme = Theme.of(context);
+    final summary =
+        widget.peerSummary?.id == profile.peerId ? widget.peerSummary : null;
+    final platform =
+        profile.platform.isEmpty ? summary?.platform ?? '' : profile.platform;
+    final useEmbeddedTailnet =
+        profile.useTailnet && MatchDeskStreaming.supportsEmbeddedTailnet;
+    final tailnetBlocked = useEmbeddedTailnet &&
+        (_tailnetAvailable != true ||
+            _tailnetBusy ||
+            _tailnetState == 'NeedsLogin' ||
+            _tailnetState == 'NeedsMachineAuth');
+    final streamMissing = profile.streamHost.isEmpty;
+    final streamDisabledReason = streamMissing
+        ? tr('Stream not set up')
+        : tailnetBlocked
+            ? _tailnetStatusMessage()
+            : useEmbeddedTailnet && !_isTailnetAddress(profile.tailnetHost)
+                ? tr('Enter the Tailscale IPv4 address.')
+                : null;
+    final wake =
+        widget.buildWakeAction?.call(profile.peerId, useEmbeddedTailnet);
+    final pendingResume = _pendingResume;
+    return [
+      if (widget.streamingAvailable &&
+          pendingResume?.route == _streamRoute(profile)) ...[
+        _resumeBanner(profile, pendingResume!.handoff, streamDisabledReason),
+        const SizedBox(height: MdSpace.md),
+      ],
+      DeviceHeader(
+        title: profile.title(formatID),
+        subtitle: platform,
+        platformIcon: mdPlatformIcon(platform),
+        chips: [
+          if (summary case final peer?)
+            StatusChip(
+              label: tr(peer.online ? 'Online' : 'Offline'),
+              tone: peer.online ? StatusTone.success : StatusTone.neutral,
+            ),
+          if (widget.streamingAvailable && streamMissing)
+            StatusChip(
+                label: tr('Stream not set up'), tone: StatusTone.warning),
+          if (profile.streamProfile.requirePrivacy)
+            StatusChip(
+              label: tr('Privacy required'),
+              tone: StatusTone.info,
+              icon: Icons.lock_outline,
+            ),
+        ],
+        trailing: [
+          if (widget.streamingAvailable &&
+              MatchDeskStreaming.supportsStreamProfileEditor)
+            IconButton(
+              tooltip: tr('Streaming settings'),
+              icon: const Icon(Icons.tune),
+              onPressed: _busy ? null : () => _editStreaming(profile),
+            ),
+          _moreActions(profile),
+        ],
+      ),
+      if (_workspace.devices.length > 1)
+        DropdownButton<String>(
+          key: const Key('matchdesk-selected-device'),
+          value: profile.peerId,
+          isExpanded: true,
+          items: [
+            for (final device in _workspace.devices.values)
+              DropdownMenuItem(
+                key: ValueKey('matchdesk-device-${device.peerId}'),
+                value: device.peerId,
+                child: Text(device.title(formatID),
+                    overflow: TextOverflow.ellipsis),
               ),
-            ] else ...[
-              if (_workspace.devices.length > 1)
-                DropdownButton<String>(
-                  key: const Key('matchdesk-selected-device'),
-                  value: profile.peerId,
-                  isExpanded: true,
-                  items: [
-                    for (final device in _workspace.devices.values)
-                      DropdownMenuItem(
-                        key: ValueKey('matchdesk-device-${device.peerId}'),
-                        value: device.peerId,
-                        child: Text(
-                          device.host.isEmpty
-                              ? formatID(device.peerId)
-                              : '${formatID(device.peerId)} · ${device.host}',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                  ],
-                  onChanged: _busy
-                      ? null
-                      : (id) {
-                          if (id != null) _selectDevice(id);
-                        },
-                ),
-              const SizedBox(height: 16),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: LayoutBuilder(builder: (context, constraints) {
-                    final remote = _endpoint(
-                      tr(_isDirectAccessEndpoint(profile.peerId)
-                          ? 'Direct IP Access'
-                          : 'Remote ID'),
-                      formatID(profile.peerId),
-                    );
-                    if (streamHost == null || streamHost.isEmpty) return remote;
-                    final streaming = _endpoint(
-                        tr(useTailnet
-                            ? 'Tailscale IPv4 address'
-                            : 'Sunshine address'),
-                        streamHost);
-                    if (constraints.maxWidth >=
-                        27 * MediaQuery.textScalerOf(context).scale(16)) {
-                      return Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(child: remote),
-                          const SizedBox(width: 16),
-                          Expanded(child: streaming),
-                        ],
-                      );
-                    }
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [remote, const SizedBox(height: 8), streaming],
-                    );
-                  }),
-                ),
-              ),
-              if (widget.streamingAvailable && useEmbeddedTailnet) ...[
-                const SizedBox(height: 8),
-                ..._tailnetControls(),
-              ],
-              const SizedBox(height: 16),
-              LayoutBuilder(builder: (context, constraints) {
-                final desktop = OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(0, 48),
-                    shape: actionShape,
-                  ),
-                  onPressed: _busy
-                      ? null
-                      : () => widget.connectDesktop(profile.peerId),
-                  icon: const Icon(Icons.desktop_windows_outlined),
-                  label: Text(tr('Open desktop'), textAlign: TextAlign.center),
-                );
-                if (!widget.streamingAvailable) return desktop;
-                final gaming = FilledButton.icon(
-                  style: primaryButtonStyle,
-                  onPressed: _busy ||
-                          streamHost?.isNotEmpty != true ||
-                          (useEmbeddedTailnet && !tailnetCanOpen)
-                      ? null
-                      : () => _openGame(profile),
-                  icon: const Icon(Icons.sports_esports_outlined),
-                  label:
-                      Text(tr('Game streaming'), textAlign: TextAlign.center),
-                );
-                if (constraints.maxWidth >=
-                    30 * MediaQuery.textScalerOf(context).scale(16)) {
-                  return Row(children: [
-                    Expanded(child: desktop),
-                    const SizedBox(width: 8),
-                    Expanded(child: gaming),
-                  ]);
-                }
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [desktop, const SizedBox(height: 8), gaming],
-                );
-              }),
-              if (widget.connectFiles != null ||
-                  widget.connectTerminal != null ||
-                  (widget.streamingAvailable &&
-                      MatchDeskStreaming.supportsStreamProfileEditor)) ...[
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    if (widget.streamingAvailable &&
-                        _pendingResume?.route == _streamRoute(profile))
-                      TextButton.icon(
-                        onPressed:
-                            _busy || (useEmbeddedTailnet && !tailnetCanOpen)
-                                ? null
-                                : () => _openGame(profile,
-                                    resume: _pendingResume?.handoff),
-                        icon: const Icon(Icons.play_arrow),
-                        label: Text(tr('Resume stream')),
-                      ),
-                    if (widget.connectFiles case final connectFiles?)
-                      TextButton.icon(
-                        onPressed:
-                            _busy ? null : () => connectFiles(profile.peerId),
-                        icon: const Icon(Icons.folder_copy_outlined),
-                        label: Text(tr('Transfer file')),
-                      ),
-                    if (widget.connectTerminal case final connectTerminal?)
-                      TextButton.icon(
-                        onPressed: _busy
-                            ? null
-                            : () => connectTerminal(profile.peerId),
-                        icon: const Icon(Icons.terminal),
-                        label: Text("${tr('Terminal')} (beta)"),
-                      ),
-                    if (widget.streamingAvailable &&
-                        MatchDeskStreaming.supportsStreamProfileEditor) ...[
-                      TextButton.icon(
-                        onPressed: _busy ? null : () => _editStreaming(profile),
-                        icon: const Icon(Icons.tune_outlined),
-                        label: Text(tr('Streaming settings')),
-                      ),
-                      if (MatchDeskStreaming.canPairHost &&
-                          streamHost?.isNotEmpty == true)
-                        TextButton.icon(
-                          onPressed: _busy ? null : () => _pairGame(profile),
-                          icon: const Icon(Icons.link),
-                          label: Text(tr('Pair in Moonlight')),
-                        ),
-                    ],
-                  ],
-                ),
-              ],
-              if (widget.streamingAvailable &&
-                  _androidHandoff &&
-                  streamHost?.isNotEmpty == true)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    tr('Paste the copied host address in Moonlight.'),
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ),
-              if (widget.buildWakeAction case final buildWakeAction?)
-                buildWakeAction(profile.peerId, useEmbeddedTailnet),
+          ],
+          onChanged: _busy
+              ? null
+              : (id) {
+                  if (id != null) _selectDevice(id);
+                },
+        ),
+      const SizedBox(height: MdSpace.lg),
+      ModeActionBar(
+        preferred: profile.preferredMode(
+            streamingAvailable: widget.streamingAvailable),
+        actions: [
+          ModeAction(
+            mode: MdMode.desktop,
+            title: tr('Remote desktop'),
+            subtitle: tr('Full control and clipboard'),
+            onPressed: _busy ? null : () => _runMode(profile, MdMode.desktop),
+          ),
+          if (widget.streamingAvailable)
+            ModeAction(
+              mode: MdMode.stream,
+              title: tr('Stream'),
+              subtitle: tr('Low latency and gamepad'),
+              disabledReason: streamDisabledReason,
+              onPressed: _busy || streamDisabledReason != null
+                  ? null
+                  : () => _runMode(profile, MdMode.stream),
+            ),
+          if (widget.connectFiles != null)
+            ModeAction(
+              mode: MdMode.files,
+              title: tr('Files'),
+              subtitle: tr('Send and receive'),
+              onPressed: _busy ? null : () => _runMode(profile, MdMode.files),
+            ),
+        ],
+      ),
+      if (widget.streamingAvailable && streamMissing)
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+            onPressed: _busy ? null : () => _editProfile(profile),
+            icon: const Icon(Icons.add_link),
+            label: Text(tr('Set up streaming')),
+          ),
+        ),
+      if (summary?.online == false && wake != null)
+        Padding(
+          padding: const EdgeInsets.only(top: MdSpace.sm),
+          child: Wrap(
+            spacing: MdSpace.sm,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              StatusChip(
+                  label: tr('Device is offline'), tone: StatusTone.neutral),
+              wake,
             ],
-            if (_actionError != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    _actionError!,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.error,
-                    ),
-                  ),
+          ),
+        ),
+      if (widget.streamingAvailable && useEmbeddedTailnet) ...[
+        const SizedBox(height: MdSpace.sm),
+        ..._tailnetControls(showStatus: !tailnetBlocked || streamMissing),
+      ],
+      if (widget.streamingAvailable && _androidHandoff && !streamMissing)
+        Padding(
+          padding: const EdgeInsets.only(top: MdSpace.sm),
+          child: Text(
+            tr('Paste the copied host address in Moonlight.'),
+            style: theme.textTheme.bodySmall,
+          ),
+        ),
+      const SizedBox(height: MdSpace.sm),
+      KeyedSubtree(
+        key: ValueKey(profile.peerId),
+        child: ExpansionTile(
+          key: const Key('md-device-details'),
+          tilePadding: EdgeInsets.zero,
+          childrenPadding: const EdgeInsets.only(bottom: MdSpace.sm),
+          title: Text(tr('Device details')),
+          expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _deviceEndpoints(profile),
+            if (summary?.online != false && wake != null) wake,
+          ],
+        ),
+      ),
+    ];
+  }
+
+  Widget _moreActions(MatchDeskDevice profile) {
+    final tr = widget.translate;
+    return PopupMenuButton<_DeviceMenuAction>(
+      enabled: !_busy,
+      tooltip: tr('More actions'),
+      icon: const Icon(Icons.more_horiz),
+      onSelected: (action) {
+        switch (action) {
+          case _DeviceMenuAction.add:
+            _editProfile();
+          case _DeviceMenuAction.edit:
+            _editProfile(profile);
+          case _DeviceMenuAction.pair:
+            _pairGame(profile);
+          case _DeviceMenuAction.terminal:
+            widget.connectTerminal?.call(profile.peerId);
+          case _DeviceMenuAction.remove:
+            _removeDevice(profile);
+        }
+      },
+      itemBuilder: (context) => [
+        PopupMenuItem(
+            value: _DeviceMenuAction.add, child: Text(tr('Add device'))),
+        PopupMenuItem(
+            value: _DeviceMenuAction.edit, child: Text(tr('Edit device'))),
+        if (widget.streamingAvailable &&
+            MatchDeskStreaming.canPairHost &&
+            profile.streamHost.isNotEmpty)
+          PopupMenuItem(
+            value: _DeviceMenuAction.pair,
+            child: Text(tr('Pair streaming')),
+          ),
+        if (widget.connectTerminal != null)
+          PopupMenuItem(
+            value: _DeviceMenuAction.terminal,
+            child: Text("${tr('Terminal')} (beta)"),
+          ),
+        const PopupMenuDivider(),
+        PopupMenuItem(
+          value: _DeviceMenuAction.remove,
+          child: Text(
+            tr('Remove device'),
+            style: TextStyle(color: MdModeColors.from(context).danger),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _resumeBanner(MatchDeskDevice profile, MatchDeskFileHandoff handoff,
+      String? disabledReason) {
+    final label = widget.translate('Resume stream');
+    final modes = MdModeColors.from(context);
+    return DecoratedBox(
+      key: const Key('md-resume-banner'),
+      decoration: BoxDecoration(
+        color: modes.streamContainer,
+        borderRadius: BorderRadius.circular(MdRadius.md),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(MdSpace.sm),
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: MdSpace.sm,
+          runSpacing: MdSpace.xs,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.play_circle_outline, color: modes.onStreamContainer),
+                const SizedBox(width: MdSpace.sm),
+                Flexible(
+                  child: Text(label,
+                      style: TextStyle(color: modes.onStreamContainer)),
                 ),
+              ],
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: modes.stream,
+                foregroundColor: modes.onStream,
               ),
+              onPressed: _busy || disabledReason != null
+                  ? null
+                  : () => _runMode(profile, MdMode.stream, resume: handoff),
+              child: Text(label),
+            ),
           ],
         ),
       ),
     );
+  }
+
+  Widget _deviceEndpoints(MatchDeskDevice profile) {
+    final tr = widget.translate;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(MdRadius.md),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(MdSpace.lg),
+        child: LayoutBuilder(builder: (context, constraints) {
+          final remote = _endpoint(
+            tr(_isDirectAccessEndpoint(profile.peerId)
+                ? 'Direct IP Access'
+                : 'Remote ID'),
+            formatID(profile.peerId),
+          );
+          if (profile.streamHost.isEmpty) return remote;
+          final streaming = _endpoint(
+            tr(profile.useTailnet
+                ? 'Tailscale IPv4 address'
+                : 'Stream address'),
+            profile.streamHost,
+          );
+          if (constraints.maxWidth >=
+              27 * MediaQuery.textScalerOf(context).scale(16)) {
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: remote),
+                const SizedBox(width: MdSpace.lg),
+                Expanded(child: streaming),
+              ],
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [remote, const SizedBox(height: MdSpace.sm), streaming],
+          );
+        }),
+      ),
+    );
+  }
+
+  Future<void> _runMode(MatchDeskDevice profile, MdMode mode,
+      {MatchDeskFileHandoff? resume}) async {
+    if (_busy) return;
+    await _save(_workspace.upsert(profile.copyWith(lastMode: mode)));
+    if (!mounted) return;
+    switch (mode) {
+      case MdMode.desktop:
+        widget.connectDesktop(profile.peerId);
+      case MdMode.stream:
+        await _openGame(_workspace.devices[profile.peerId] ?? profile,
+            resume: resume);
+      case MdMode.files:
+        widget.connectFiles?.call(profile.peerId);
+    }
   }
 
   Widget _endpoint(String label, String value) {
@@ -542,29 +631,31 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
     );
   }
 
-  List<Widget> _tailnetControls() {
+  String _tailnetStatusMessage() {
     final tr = widget.translate;
     if (_tailnetAvailable == false) {
-      return [
-        Text(tr(
-            'Tailscale is unavailable in this build. Edit the Windows PC to use its LAN address.')),
-      ];
+      return tr(
+          'Tailscale is unavailable in this build. Edit the Windows PC to use its LAN address.');
     }
-    final message = switch (_tailnetState) {
-      'Running' => tr('Tailscale is connected.'),
-      'Starting' => tr('Tailscale is starting.'),
-      'NeedsMachineAuth' =>
-        tr('Approve this iPad in the Tailscale admin console.'),
-      'NeedsLogin' => tr('Sign in to connect this iPad to Tailscale.'),
-      _ => tr('Tailscale is disconnected.'),
-    };
+    if (_tailnetBusy || _tailnetAvailable == null) {
+      return tr('Checking Tailscale…');
+    }
+    return _tailnetError ??
+        switch (_tailnetState) {
+          'Running' => tr('Tailscale is connected.'),
+          'Starting' => tr('Tailscale is starting.'),
+          'NeedsMachineAuth' =>
+            tr('Approve this iPad in the Tailscale admin console.'),
+          'NeedsLogin' => tr('Sign in to connect this iPad to Tailscale.'),
+          _ => tr('Tailscale is disconnected.'),
+        };
+  }
+
+  List<Widget> _tailnetControls({required bool showStatus}) {
+    final tr = widget.translate;
     return [
-      Semantics(
-        liveRegion: true,
-        child: Text(_tailnetBusy || _tailnetAvailable == null
-            ? tr('Checking Tailscale…')
-            : _tailnetError ?? message),
-      ),
+      if (showStatus)
+        Semantics(liveRegion: true, child: Text(_tailnetStatusMessage())),
       if (_tailnetAvailable == true)
         Wrap(
           spacing: 8,
@@ -590,6 +681,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
     if (_actionError != null) setState(() => _actionError = null);
     final tr = widget.translate;
     final formKey = GlobalKey<FormState>();
+    var alias = current?.alias ?? '';
     var peerId = current?.peerId ?? '';
     var host = current?.host ?? '';
     var tailnetHost = current?.tailnetHost ?? '';
@@ -607,7 +699,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
           Navigator.of(dialogContext).pop(MatchDeskDevice(
             peerId,
             host,
-            alias: current?.alias ?? '',
+            alias: alias,
             platform: current?.platform ?? '',
             tailnetHost: tailnetHost,
             useTailnet: useTailnet,
@@ -629,9 +721,11 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
         }
 
         return AlertDialog(
-          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Text(tr('Remote Computer')),
+          insetPadding:
+              const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Text(tr(current == null ? 'Add device' : 'Edit device')),
           scrollable: true,
           content: StatefulBuilder(
             builder: (context, setDialogState) => Form(
@@ -640,6 +734,14 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  TextFormField(
+                    initialValue: alias,
+                    decoration: InputDecoration(labelText: tr('Device name')),
+                    maxLength: 40,
+                    textInputAction: TextInputAction.next,
+                    onSaved: (value) => alias = value?.trim() ?? '',
+                  ),
+                  const SizedBox(height: MdSpace.sm),
                   TextFormField(
                     initialValue: formatID(peerId),
                     decoration: InputDecoration(
@@ -668,7 +770,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
                     decoration: InputDecoration(
                       labelText: tr(useTailnet
                           ? 'Sunshine LAN address (optional)'
-                          : 'Sunshine address'),
+                          : 'Stream address'),
                       hintText: '192.168.1.20',
                     ),
                     autocorrect: false,
@@ -823,7 +925,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
               _endpoint(
                   tr(profile.useTailnet
                       ? 'Tailscale IPv4 address'
-                      : 'Sunshine address'),
+                      : 'Stream address'),
                   streamHost),
             ],
           ),

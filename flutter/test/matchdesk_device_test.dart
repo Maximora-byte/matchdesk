@@ -138,7 +138,9 @@ void main() {
       ),
     ));
 
-    await tester.tap(find.byTooltip('Edit'));
+    await tester.tap(find.byTooltip('More actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit device'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).last, 'new-pc.local');
     await tester.tap(find.text('Save'));
@@ -169,7 +171,7 @@ void main() {
       ),
     ));
 
-    await tester.tap(find.text('Streaming settings'));
+    await tester.tap(find.byTooltip('Streaming settings'));
     await tester.pumpAndSettle();
     await tester.tap(find.byType(DropdownButton<String>).first);
     await tester.pumpAndSettle();
