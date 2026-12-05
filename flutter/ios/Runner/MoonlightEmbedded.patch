@@ -1144,7 +1144,7 @@ index a72df63..c262ec7 100644
              callback(host, nil);
          }
 diff --git a/Limelight/Network/HttpManager.h b/Limelight/Network/HttpManager.h
-index 4d23846..de52c08 100644
+index 4d23846..331f252 100644
 --- a/Limelight/Network/HttpManager.h
 +++ b/Limelight/Network/HttpManager.h
 @@ -11,7 +11,7 @@
@@ -1156,8 +1156,18 @@ index 4d23846..de52c08 100644
  
  - (id) initWithHost:(TemporaryHost*) host;
  - (id) initWithAddress:(NSString*) hostAddressPortString httpsPort:(unsigned short) httpsPort serverCert:(NSData*) serverCert;
+@@ -30,6 +30,9 @@
+ - (NSURLRequest*) newQuitAppRequest;
+ - (NSURLRequest*) newAppAssetRequestWithAppId:(NSString*)appId;
+ - (void) executeRequestSynchronously:(HttpRequest*)request;
++- (void) useSunshinePairingId;
++- (void) cancelPairingRequests;
++- (void) cleanupPairing;
+ 
+ @end
+ 
 diff --git a/Limelight/Network/HttpManager.m b/Limelight/Network/HttpManager.m
-index 39bd354..3b83cfe 100644
+index 39bd354..ef8ca64 100644
 --- a/Limelight/Network/HttpManager.m
 +++ b/Limelight/Network/HttpManager.m
 @@ -11,6 +11,7 @@
@@ -1179,10 +1189,43 @@ index 39bd354..3b83cfe 100644
  @implementation HttpManager {
      NSString* _urlSafeHostName;
      NSString* _baseHTTPURL;
-@@ -106,8 +111,9 @@
+@@ -31,6 +36,9 @@
+     
+     TemporaryHost *_host; // May be nil
+     NSString* _baseHTTPSURL;
++    NSString *_sunshinePairingId;
++    NSURLSessionDataTask *_pairingRequestTask;
++    BOOL _pairingRequestsCancelled;
  }
  
+ + (NSData*) fixXmlVersion:(NSData*) xmlData {
+@@ -105,9 +113,32 @@
+     return YES;
+ }
+ 
++- (void)useSunshinePairingId {
++    // Sunshine may retain a disconnected PIN request until its session expires.
++    _sunshinePairingId = [NSUUID UUID].UUIDString;
++}
++
++- (void)cancelPairingRequests {
++    @synchronized (self) {
++        _pairingRequestsCancelled = YES;
++        [_pairingRequestTask cancel];
++    }
++}
++
++- (void)cleanupPairing {
++    if (_sunshinePairingId == nil) {
++        [self executeRequestSynchronously:[HttpRequest requestWithUrlRequest:[self newUnpairRequest]] pairingCleanup:YES];
++    }
++}
++
  - (void) executeRequestSynchronously:(HttpRequest*)request {
++    [self executeRequestSynchronously:request pairingCleanup:NO];
++}
++
++- (void)executeRequestSynchronously:(HttpRequest *)request pairingCleanup:(BOOL)pairingCleanup {
 +    request.matchDeskPairedHTTPSResponse = NO;
      // This is a special case to handle failure of HTTPS port fetching
 -    if (!request.request) {
@@ -1190,7 +1233,7 @@ index 39bd354..3b83cfe 100644
          if (request.response) {
              request.response.statusCode = EHOSTDOWN;
              request.response.statusMessage = @"Host is unreachable";
-@@ -116,13 +122,29 @@
+@@ -116,13 +147,29 @@
          return;
      }
  
@@ -1222,7 +1265,7 @@ index 39bd354..3b83cfe 100644
          
          if (error != NULL) {
              Log(LOG_D, @"Connection error: %@", error);
-@@ -130,6 +152,9 @@
+@@ -130,6 +177,9 @@
          }
          else {
              Log(LOG_D, @"Received response: %@", response);
@@ -1232,29 +1275,46 @@ index 39bd354..3b83cfe 100644
  
              if (data != NULL) {
                  Log(LOG_D, @"\n\nReceived data: %@\n\n", [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]);
-@@ -142,13 +167,45 @@
+@@ -142,13 +192,62 @@
          }
          
          dispatch_semaphore_signal(requestLock);
 -    }] resume];
 -    
 +    }];
-+    if (_host.loopbackOnly) {
-+        @synchronized (_host) {
-+            if (_host.loopbackClosed) {
-+                [urlSession invalidateAndCancel];
-+                request.response.statusCode = ECANCELED;
-+                request.response.statusMessage = @"The Tailnet route was closed.";
-+                return;
++    @synchronized (self) {
++        if (_pairingRequestsCancelled && !pairingCleanup) {
++            [urlSession invalidateAndCancel];
++            request.response.statusCode = NSURLErrorCancelled;
++            request.response.statusMessage = @"Pairing was cancelled.";
++            return;
++        }
++        if (!pairingCleanup) {
++            _pairingRequestTask = task;
++        }
++        if (_host.loopbackOnly) {
++            @synchronized (_host) {
++                if (_host.loopbackClosed) {
++                    _pairingRequestTask = nil;
++                    [urlSession invalidateAndCancel];
++                    request.response.statusCode = ECANCELED;
++                    request.response.statusMessage = @"The Tailnet route was closed.";
++                    return;
++                }
++                [_host.loopbackSessions addObject:urlSession];
++                [task resume];
 +            }
-+            [_host.loopbackSessions addObject:urlSession];
++        } else {
 +            [task resume];
 +        }
-+    } else {
-+        [task resume];
 +    }
 +
      dispatch_semaphore_wait(requestLock, DISPATCH_TIME_FOREVER);
++    @synchronized (self) {
++        if (_pairingRequestTask == task) {
++            _pairingRequestTask = nil;
++        }
++    }
 +    if (_host.loopbackOnly) {
 +        @synchronized (_host) {
 +            [_host.loopbackSessions removeObject:urlSession];
@@ -1280,7 +1340,47 @@ index 39bd354..3b83cfe 100644
          
          // If the fallback error code was detected, issue the fallback request
          if (request.response.statusCode == request.fallbackError && request.fallbackRequest != NULL) {
-@@ -281,6 +338,9 @@
+@@ -189,7 +288,7 @@
+ 
+ - (NSURLRequest*) newPairRequest:(NSData*)salt clientCert:(NSData*)clientCert {
+     NSString* urlString = [NSString stringWithFormat:@"%@/pair?uniqueid=%@&devicename=%@&updateState=1&phrase=getservercert&salt=%@&clientcert=%@",
+-                           _baseHTTPURL, _uniqueId, _deviceName, [self bytesToHex:salt], [self bytesToHex:clientCert]];
++                           _baseHTTPURL, _sunshinePairingId ?: _uniqueId, _deviceName, [self bytesToHex:salt], [self bytesToHex:clientCert]];
+     // This call blocks while waiting for the user to input the PIN on the PC
+     return [self createRequestFromString:urlString timeout:EXTRA_LONG_TIMEOUT_SEC];
+ }
+@@ -201,18 +300,18 @@
+ 
+ - (NSURLRequest*) newChallengeRequest:(NSData*)challenge {
+     NSString* urlString = [NSString stringWithFormat:@"%@/pair?uniqueid=%@&devicename=%@&updateState=1&clientchallenge=%@",
+-                           _baseHTTPURL, _uniqueId, _deviceName, [self bytesToHex:challenge]];
++                           _baseHTTPURL, _sunshinePairingId ?: _uniqueId, _deviceName, [self bytesToHex:challenge]];
+     return [self createRequestFromString:urlString timeout:NORMAL_TIMEOUT_SEC];
+ }
+ 
+ - (NSURLRequest*) newChallengeRespRequest:(NSData*)challengeResp {
+     NSString* urlString = [NSString stringWithFormat:@"%@/pair?uniqueid=%@&devicename=%@&updateState=1&serverchallengeresp=%@",
+-                           _baseHTTPURL, _uniqueId, _deviceName, [self bytesToHex:challengeResp]];
++                           _baseHTTPURL, _sunshinePairingId ?: _uniqueId, _deviceName, [self bytesToHex:challengeResp]];
+     return [self createRequestFromString:urlString timeout:NORMAL_TIMEOUT_SEC];
+ }
+ 
+ - (NSURLRequest*) newClientSecretRespRequest:(NSString*)clientPairSecret {
+-    NSString* urlString = [NSString stringWithFormat:@"%@/pair?uniqueid=%@&devicename=%@&updateState=1&clientpairingsecret=%@", _baseHTTPURL, _uniqueId, _deviceName, clientPairSecret];
++    NSString* urlString = [NSString stringWithFormat:@"%@/pair?uniqueid=%@&devicename=%@&updateState=1&clientpairingsecret=%@", _baseHTTPURL, _sunshinePairingId ?: _uniqueId, _deviceName, clientPairSecret];
+     return [self createRequestFromString:urlString timeout:NORMAL_TIMEOUT_SEC];
+ }
+ 
+@@ -221,7 +320,7 @@
+         return nil;
+     }
+     
+-    NSString* urlString = [NSString stringWithFormat:@"%@/pair?uniqueid=%@&devicename=%@&updateState=1&phrase=pairchallenge", _baseHTTPSURL, _uniqueId, _deviceName];
++    NSString* urlString = [NSString stringWithFormat:@"%@/pair?uniqueid=%@&devicename=%@&updateState=1&phrase=pairchallenge", _baseHTTPSURL, _sunshinePairingId ?: _uniqueId, _deviceName];
+     return [self createRequestFromString:urlString timeout:NORMAL_TIMEOUT_SEC];
+ }
+ 
+@@ -281,6 +380,9 @@
                             config.gamepadMask, config.gamepadMask,
                             !config.multiController ? 1 : 0,
                             LiGetLaunchUrlQueryParameters()];
@@ -1290,7 +1390,7 @@ index 39bd354..3b83cfe 100644
      Log(LOG_I, @"Requesting: %@", urlString);
      // This blocks while the app is launching
      return [self createRequestFromString:urlString timeout:LONG_TIMEOUT_SEC];
-@@ -349,39 +409,53 @@
+@@ -349,39 +451,53 @@
      return identityApp;
  }
  
@@ -1349,6 +1449,85 @@ index 39bd354..3b83cfe 100644
          // Allow TLS handshake to proceed
          completionHandler(NSURLSessionAuthChallengeUseCredential,
                            [NSURLCredential credentialForTrust: challenge.protectionSpace.serverTrust]);
+diff --git a/Limelight/Network/PairManager.h b/Limelight/Network/PairManager.h
+index 2cc29d2..d10e3d6 100644
+--- a/Limelight/Network/PairManager.h
++++ b/Limelight/Network/PairManager.h
+@@ -13,7 +13,7 @@
+ - (void) startPairing:(NSString*)PIN;
+ - (void) pairSuccessful:(NSData*)serverCert;
+ - (void) pairFailed:(NSString*)message;
+-- (void) alreadyPaired;
++- (void) pairingAlreadyPaired;
+ 
+ @end
+ 
+diff --git a/Limelight/Network/PairManager.m b/Limelight/Network/PairManager.m
+index bac91b8..a567998 100644
+--- a/Limelight/Network/PairManager.m
++++ b/Limelight/Network/PairManager.m
+@@ -29,6 +29,11 @@
+     return self;
+ }
+ 
++- (void)cancel {
++    [super cancel];
++    [_httpManager cancelPairingRequests];
++}
++
+ - (void) main {
+     // We have to call startPairing before calling any other _callback functions
+     NSString* PIN = [self generatePIN];
+@@ -37,7 +42,10 @@
+     ServerInfoResponse* serverInfoResp = [[ServerInfoResponse alloc] init];
+     [_httpManager executeRequestSynchronously:[HttpRequest requestForResponse:serverInfoResp withUrlRequest:[_httpManager newServerInfoRequest:false]
+                                                fallbackError:401 fallbackRequest:[_httpManager newHttpServerInfoRequest]]];
+-    if ([serverInfoResp isStatusOk]) {
++    if (self.isCancelled) {
++        [_callback pairFailed:nil];
++    }
++    else if ([serverInfoResp isStatusOk]) {
+         if (![[serverInfoResp getStringTag:@"PairStatus"] isEqual:@"1"]) {
+             NSString* appversion = [serverInfoResp getStringTag:@"appversion"];
+             if (appversion == nil) {
+@@ -46,7 +54,7 @@
+             }            
+             [self initiatePairWithPin:PIN forServerMajorVersion:[[appversion substringToIndex:1] intValue] withState:[serverInfoResp getStringTag:@"state"]];
+         } else {
+-            [_callback alreadyPaired];
++            [_callback pairingAlreadyPaired];
+         }
+     }
+     else {
+@@ -57,7 +65,7 @@
+ - (void) finishPairing:(UIBackgroundTaskIdentifier)bgId
+            forResponse:(HttpResponse*)resp
+      withFallbackError:(NSString*)errorMsg {
+-    [_httpManager executeRequestSynchronously:[HttpRequest requestWithUrlRequest:[_httpManager newUnpairRequest]]];
++    [_httpManager cleanupPairing];
+     
+     if (bgId != UIBackgroundTaskInvalid) {
+         [[UIApplication sharedApplication] endBackgroundTask:bgId];
+@@ -72,6 +80,10 @@
+ }
+ 
+ - (void) finishPairing:(UIBackgroundTaskIdentifier)bgId withSuccess:(NSData*)derCertBytes {
++    if (self.isCancelled) {
++        [self finishPairing:bgId forResponse:nil withFallbackError:nil];
++        return;
++    }
+     if (bgId != UIBackgroundTaskInvalid) {
+         [[UIApplication sharedApplication] endBackgroundTask:bgId];
+     }
+@@ -212,7 +224,7 @@
+ 
+ // Caller calls finishPairing for us on failure
+ - (BOOL) verifyResponseStatus:(HttpResponse*)resp {
+-    if (![resp isStatusOk]) {
++    if (self.isCancelled || ![resp isStatusOk]) {
+         return false;
+     } else {
+         NSInteger pairedStatus;
 diff --git a/Limelight/Network/HttpRequest.h b/Limelight/Network/HttpRequest.h
 index ace3da2..007526a 100644
 --- a/Limelight/Network/HttpRequest.h
@@ -2136,7 +2315,7 @@ index 5461ec9..9d219e7 100644
 +
  @end
 diff --git a/Limelight/ViewControllers/MainFrameViewController.m b/Limelight/ViewControllers/MainFrameViewController.m
-index 169bb13..7a9ff3e 100644
+index 169bb13..7f76fef 100644
 --- a/Limelight/ViewControllers/MainFrameViewController.m
 +++ b/Limelight/ViewControllers/MainFrameViewController.m
 @@ -8,8 +8,10 @@
@@ -2150,7 +2329,14 @@ index 169bb13..7a9ff3e 100644
  #import "Connection.h"
  #import "StreamManager.h"
  #import "Utils.h"
-@@ -53,16 +55,184 @@
+@@ -47,27 +49,202 @@
+     AppAssetManager* _appManager;
+     StreamConfiguration* _streamConfig;
+     UIAlertController* _pairAlert;
++    PairManager *_embeddedPairManager;
+     LoadingFrameViewController* _loadingFrame;
+     UIScrollView* hostScrollView;
+     FrontViewPosition currentPosition;
      NSArray* _sortedAppList;
      NSCache* _boxArtCache;
      bool _background;
@@ -2203,6 +2389,8 @@ index 169bb13..7a9ff3e 100644
 +        return;
 +    }
 +    _leavingEmbedded = YES;
++    [_embeddedPairManager cancel];
++    _embeddedPairManager = nil;
 +    if (_embeddedLoopbackHost != nil) {
 +        @synchronized (_embeddedLoopbackHost) {
 +            _embeddedLoopbackHost.loopbackClosed = YES;
@@ -2333,24 +2521,68 @@ index 169bb13..7a9ff3e 100644
 +            return;
 +        }
          self->_pairAlert = [UIAlertController alertControllerWithTitle:@"Pairing"
-                                                                message:[NSString stringWithFormat:@"Enter the following PIN on the host machine: %@\n\nIf your host PC is running Sunshine, navigate to the Sunshine web UI to enter the PIN.", PIN]
+-                                                               message:[NSString stringWithFormat:@"Enter the following PIN on the host machine: %@\n\nIf your host PC is running Sunshine, navigate to the Sunshine web UI to enter the PIN.", PIN]
++                                                               message:[NSString stringWithFormat:@"Enter the following PIN on the host machine: %@\n\nIf your host PC is running Sunshine, navigate to the Sunshine web UI to enter the PIN. If this device appears more than once, choose its newest request.", PIN]
                                                          preferredStyle:UIAlertControllerStyleAlert];
-@@ -94,7 +264,7 @@ static NSMutableSet* hostList;
+         [self->_pairAlert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleDestructive handler:^(UIAlertAction* action) {
+             self->_pairAlert = nil;
++            if (self->_embeddedPairManager != nil) {
++                [self returnToRustDesk];
++                return;
++            }
+             [self->_discMan startDiscovery];
+             [self hideLoadingFrame: ^{
+                 [self showHostSelectionView];
+@@ -78,6 +255,18 @@ static NSMutableSet* hostList;
+ }
+ 
+ - (void)displayPairingFailureDialog:(NSString *)message {
++    if (_embeddedPairManager != nil) {
++        UIAlertController *failure = [UIAlertController alertControllerWithTitle:@"Pairing Failed"
++            message:message ?: @"Could not pair with Sunshine." preferredStyle:UIAlertControllerStyleAlert];
++        [failure addAction:[UIAlertAction actionWithTitle:@"Back to MatchDesk" style:UIAlertActionStyleDefault
++            handler:^(__kindof UIAlertAction *action) { [self returnToRustDesk]; }]];
++        [self hideLoadingFrame:^{
++            if (!self->_leavingEmbedded) {
++                [[self activeViewController] presentViewController:failure animated:YES completion:nil];
++            }
++        }];
++        return;
++    }
+     UIAlertController* failedDialog = [UIAlertController alertControllerWithTitle:@"Pairing Failed"
+                                                                           message:message
+                                                                    preferredStyle:UIAlertControllerStyleAlert];
+@@ -94,19 +283,36 @@ static NSMutableSet* hostList;
  
  - (void)pairFailed:(NSString *)message {
      dispatch_async(dispatch_get_main_queue(), ^{
 -        if (self->_pairAlert != nil) {
+-            [self->_pairAlert dismissViewControllerAnimated:YES completion:^{
+-                [self displayPairingFailureDialog:message];
+-            }];
 +        if (!self->_leavingEmbedded && self->_pairAlert != nil) {
-             [self->_pairAlert dismissViewControllerAnimated:YES completion:^{
-                 [self displayPairingFailureDialog:message];
-             }];
-@@ -105,8 +275,16 @@ static NSMutableSet* hostList;
++            UIAlertController *pinAlert = self->_pairAlert;
+             self->_pairAlert = nil;
++            void (^showFailure)(void) = ^{
++                if (!self->_leavingEmbedded) {
++                    [self displayPairingFailureDialog:message];
++                }
++            };
++            if (pinAlert.presentingViewController != nil) {
++                [pinAlert dismissViewControllerAnimated:YES completion:showFailure];
++            } else {
++                showFailure();
++            }
+         }
+     });
+ }
  
  - (void)pairSuccessful:(NSData*)serverCert {
      dispatch_async(dispatch_get_main_queue(), ^{
 +        if (self->_leavingEmbedded || self->_selectedHost == nil) {
 +            return;
 +        }
++        self->_embeddedPairManager = nil;
          // Store the cert from pairing with the host
          self->_selectedHost.serverCert = serverCert;
 +        if (self->_selectedHost.loopbackOnly) {
@@ -2361,7 +2593,32 @@ index 169bb13..7a9ff3e 100644
          
          [self->_pairAlert dismissViewControllerAnimated:YES completion:nil];
          self->_pairAlert = nil;
-@@ -124,7 +302,9 @@ static NSMutableSet* hostList;
+@@ -116,6 +322,24 @@ static NSMutableSet* hostList;
+     });
+ }
+ 
++- (void)pairingAlreadyPaired {
++    dispatch_async(dispatch_get_main_queue(), ^{
++        if (self->_leavingEmbedded) {
++            return;
++        }
++        if (self->_embeddedPairManager != nil) {
++            NSData *certificate = self->_selectedHost.serverCert;
++            if (certificate.length > 0) {
++                [self pairSuccessful:certificate];
++            } else {
++                [self pairFailed:@"Could not verify the existing pairing with Sunshine."];
++            }
++            return;
++        }
++        [self alreadyPaired];
++    });
++}
++
+ - (void)disableUpButton {
+ #if !TARGET_OS_TV
+     [self->_upButton setTitle:nil];
+@@ -124,7 +348,9 @@ static NSMutableSet* hostList;
  
  - (void)enableUpButton {
  #if !TARGET_OS_TV
@@ -2372,7 +2629,7 @@ index 169bb13..7a9ff3e 100644
  #endif
  }
  
-@@ -132,6 +312,9 @@ static NSMutableSet* hostList;
+@@ -132,6 +358,9 @@ static NSMutableSet* hostList;
      if (_selectedHost != nil) {
          self.title = _selectedHost.name;
      }
@@ -2382,7 +2639,7 @@ index 169bb13..7a9ff3e 100644
      else if ([hostList count] == 0) {
          self.title = @"Searching for PCs on your network...";
      }
-@@ -146,7 +329,7 @@ static NSMutableSet* hostList;
+@@ -146,7 +375,7 @@ static NSMutableSet* hostList;
      // Capture the host here because it can change once we
      // leave the main thread
      TemporaryHost* host = _selectedHost;
@@ -2391,7 +2648,7 @@ index 169bb13..7a9ff3e 100644
          [self hideLoadingFrame: nil];
          return;
      }
-@@ -169,6 +352,9 @@ static NSMutableSet* hostList;
+@@ -169,6 +398,9 @@ static NSMutableSet* hostList;
          [self->_discMan pauseDiscoveryForHost:host];
          
          AppListResponse* appListResp = [ConnectionHelper getAppListForHost:host];
@@ -2401,10 +2658,13 @@ index 169bb13..7a9ff3e 100644
          
          [self->_discMan resumeDiscoveryForHost:host];
  
-@@ -326,11 +512,14 @@ static NSMutableSet* hostList;
+@@ -326,11 +558,17 @@ static NSMutableSet* hostList;
  }
  
  - (void) hostClicked:(TemporaryHost *)host view:(UIView *)view {
++    if (_leavingEmbedded || _embeddedPairManager != nil) {
++        return;
++    }
 +    if (_embeddedLoopbackHost != nil && (host != _embeddedLoopbackHost || host.loopbackClosed)) {
 +        return;
 +    }
@@ -2417,7 +2677,27 @@ index 169bb13..7a9ff3e 100644
          [self hostLongClicked:host view:view];
          return;
      }
-@@ -436,7 +625,7 @@ static NSMutableSet* hostList;
+@@ -420,7 +658,18 @@ static NSMutableSet* hostList;
+                     // Polling the server while pairing causes the server to screw up
+                     [self->_discMan stopDiscoveryBlocking];
+                     PairManager* pMan = [[PairManager alloc] initWithManager:hMan clientCert:self->_clientCert callback:self];
+-                    [self->_opQueue addOperation:pMan];
++                    dispatch_async(dispatch_get_main_queue(), ^{
++                        if (self->_leavingEmbedded || self->_selectedHost != host || self->_embeddedPairManager != nil) {
++                            return;
++                        }
++                        if (self.embeddedExitHandler != nil) {
++                            if ([[serverInfoResp getStringTag:@"state"] hasPrefix:@"SUNSHINE_"]) {
++                                [hMan useSunshinePairingId];
++                            }
++                            self->_embeddedPairManager = pMan;
++                        }
++                        [self->_opQueue addOperation:pMan];
++                    });
+                 }
+                 else {
+                     // Not user action, so just return to host screen
+@@ -436,7 +685,7 @@ static NSMutableSet* hostList;
  }
  
  - (UIViewController*) activeViewController {
@@ -2426,7 +2706,7 @@ index 169bb13..7a9ff3e 100644
  
      while (topController.presentedViewController) {
          topController = topController.presentedViewController;
-@@ -446,6 +635,9 @@ static NSMutableSet* hostList;
+@@ -446,6 +695,9 @@ static NSMutableSet* hostList;
  }
  
  - (void)hostLongClicked:(TemporaryHost *)host view:(UIView *)view {
@@ -2436,7 +2716,7 @@ index 169bb13..7a9ff3e 100644
      Log(LOG_D, @"Long clicked host: %@", host.name);
      NSString* message;
      
-@@ -560,6 +752,9 @@ static NSMutableSet* hostList;
+@@ -560,6 +812,9 @@ static NSMutableSet* hostList;
  }
  
  - (void) addHostClicked {
@@ -2446,7 +2726,7 @@ index 169bb13..7a9ff3e 100644
      Log(LOG_D, @"Clicked add host");
      UIAlertController* alertController = [UIAlertController alertControllerWithTitle:@"Add Host Manually" message:@"If Moonlight doesn't find your local gaming PC automatically,\nenter the IP address of your PC" preferredStyle:UIAlertControllerStyleAlert];
      [alertController addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
-@@ -603,16 +798,31 @@ static NSMutableSet* hostList;
+@@ -603,16 +858,31 @@ static NSMutableSet* hostList;
  
  - (void) prepareToStreamApp:(TemporaryApp *)app {
      _streamConfig = [[StreamConfiguration alloc] init];
@@ -2480,7 +2760,7 @@ index 169bb13..7a9ff3e 100644
      if (@available(iOS 10.3, *)) {
          // Don't stream more FPS than the display can show
          if (_streamConfig.frameRate > [UIScreen mainScreen].maximumFramesPerSecond) {
-@@ -621,8 +831,8 @@ static NSMutableSet* hostList;
+@@ -621,8 +891,8 @@ static NSMutableSet* hostList;
          }
      }
      
@@ -2491,7 +2771,7 @@ index 169bb13..7a9ff3e 100644
  #if TARGET_OS_TV
      // Don't allow streaming 4K on the Apple TV HD
      struct utsname systemInfo;
-@@ -634,7 +844,7 @@ static NSMutableSet* hostList;
+@@ -634,7 +904,7 @@ static NSMutableSet* hostList;
      }
  #endif
      
@@ -2500,7 +2780,7 @@ index 169bb13..7a9ff3e 100644
      _streamConfig.optimizeGameSettings = streamSettings.optimizeGames;
      _streamConfig.playAudioOnPC = streamSettings.playAudioOnPC;
      _streamConfig.useFramePacing = streamSettings.useFramePacing;
-@@ -642,6 +852,11 @@ static NSMutableSet* hostList;
+@@ -642,6 +912,11 @@ static NSMutableSet* hostList;
      
      // multiController must be set before calling getConnectedGamepadMask
      _streamConfig.multiController = streamSettings.multiController;
@@ -2512,7 +2792,7 @@ index 169bb13..7a9ff3e 100644
      _streamConfig.gamepadMask = [ControllerSupport getConnectedGamepadMask:_streamConfig];
      
      // Probe for supported channel configurations
-@@ -684,18 +899,19 @@ static NSMutableSet* hostList;
+@@ -684,18 +959,19 @@ static NSMutableSet* hostList;
      }
      
      // HEVC is supported if the user wants it (or it's required by the chosen resolution) and the SoC supports it
@@ -2535,7 +2815,7 @@ index 169bb13..7a9ff3e 100644
          VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1) && (AVPlayer.availableHDRModes & AVPlayerHDRModeHDR10) != 0) {
          _streamConfig.supportedVideoFormats |= VIDEO_FORMAT_AV1_MAIN10;
      }
-@@ -703,6 +919,9 @@ static NSMutableSet* hostList;
+@@ -703,6 +979,9 @@ static NSMutableSet* hostList;
  }
  
  - (void)appLongClicked:(TemporaryApp *)app view:(UIView *)view {
@@ -2545,7 +2825,7 @@ index 169bb13..7a9ff3e 100644
      Log(LOG_D, @"Long clicked app: %@", app.name);
      
      [_appManager stopRetrieving];
-@@ -839,6 +1058,9 @@ static NSMutableSet* hostList;
+@@ -839,6 +1118,9 @@ static NSMutableSet* hostList;
  }
  
  - (void) appClicked:(TemporaryApp *)app view:(UIView *)view {
@@ -2555,7 +2835,7 @@ index 169bb13..7a9ff3e 100644
      Log(LOG_D, @"Clicked app: %@", app.name);
      
      [_appManager stopRetrieving];
-@@ -895,7 +1117,7 @@ static NSMutableSet* hostList;
+@@ -895,7 +1177,7 @@ static NSMutableSet* hostList;
  }
  
  - (void) showLoadingFrame:(void (^)(void))completion {
@@ -2564,7 +2844,7 @@ index 169bb13..7a9ff3e 100644
  }
  
  - (void) hideLoadingFrame:(void (^)(void))completion {
-@@ -927,7 +1149,7 @@ static NSMutableSet* hostList;
+@@ -927,7 +1209,7 @@ static NSMutableSet* hostList;
      // Set the side bar button action. When it's tapped, it'll show the sidebar.
      [_settingsButton setTarget:self.revealViewController];
      [_settingsButton setAction:@selector(revealToggle:)];
@@ -2573,7 +2853,7 @@ index 169bb13..7a9ff3e 100644
      // Set the host name button action. When it's tapped, it'll show the host selection view.
      [_upButton setTarget:self];
      [_upButton setAction:@selector(showHostSelectionView)];
-@@ -994,16 +1216,13 @@ static NSMutableSet* hostList;
+@@ -994,16 +1276,13 @@ static NSMutableSet* hostList;
      [self.collectionView addGestureRecognizer:cellLongPress];
  #endif
      
@@ -2596,7 +2876,7 @@ index 169bb13..7a9ff3e 100644
  }
  
  #if TARGET_OS_TV
-@@ -1030,47 +1249,26 @@ static NSMutableSet* hostList;
+@@ -1030,47 +1309,26 @@ static NSMutableSet* hostList;
  
  -(void)beginForegroundRefresh
  {
@@ -2619,7 +2899,7 @@ index 169bb13..7a9ff3e 100644
      }
 -}
 +#endif
-+    if (!_background && !_leavingEmbedded) {
++    if (!_background && !_leavingEmbedded && _embeddedPairManager == nil) {
 +        // This will kick off box art caching
 +        if (_embeddedLoopbackHost == nil) {
 +            [self updateHosts];
@@ -2659,7 +2939,7 @@ index 169bb13..7a9ff3e 100644
          }
      }
  }
-@@ -1080,9 +1278,6 @@ static NSMutableSet* hostList;
+@@ -1080,9 +1338,6 @@ static NSMutableSet* hostList;
      _background = NO;
      
      [self beginForegroundRefresh];
@@ -2669,7 +2949,7 @@ index 169bb13..7a9ff3e 100644
  }
  
  -(void)handleEnterBackground
-@@ -1107,18 +1302,32 @@ static NSMutableSet* hostList;
+@@ -1107,18 +1362,32 @@ static NSMutableSet* hostList;
      [self.navigationController.navigationBar setShadowImage:fakeImage];
      [self.navigationController.navigationBar setBackgroundImage:fakeImage forBarPosition:UIBarPositionAny barMetrics:UIBarMetricsDefault];
      
@@ -2708,7 +2988,7 @@ index 169bb13..7a9ff3e 100644
  }
  
  - (void)viewWillAppear:(BOOL)animated
-@@ -1159,7 +1368,11 @@ static NSMutableSet* hostList;
+@@ -1159,7 +1428,11 @@ static NSMutableSet* hostList;
      DataManager* dataMan = [[DataManager alloc] init];
      NSArray* hosts = [dataMan getHosts];
      @synchronized(hostList) {
@@ -2721,7 +3001,7 @@ index 169bb13..7a9ff3e 100644
          
          // Initialize the non-persistent host state
          for (TemporaryHost* host in hostList) {
-@@ -1184,6 +1397,9 @@ static NSMutableSet* hostList;
+@@ -1184,6 +1457,9 @@ static NSMutableSet* hostList;
      // before our main thread dispatch happens.
      NSArray* hostsCopy = [NSArray arrayWithArray:hosts];
      dispatch_async(dispatch_get_main_queue(), ^{
@@ -2731,7 +3011,7 @@ index 169bb13..7a9ff3e 100644
          Log(LOG_D, @"New host list:");
          for (TemporaryHost* host in hostsCopy) {
              Log(LOG_D, @"Host: \n{\n\t name:%@ \n\t address:%@ \n\t localAddress:%@ \n\t externalAddress:%@ \n\t ipv6Address:%@ \n\t uuid:%@ \n\t mac:%@ \n\t pairState:%d \n\t online:%d \n\t activeAddress:%@ \n}", host.name, host.address, host.localAddress, host.externalAddress, host.ipv6Address, host.uuid, host.mac, host.pairState, host.state, host.activeAddress);
-@@ -1198,6 +1414,9 @@ static NSMutableSet* hostList;
+@@ -1198,6 +1474,9 @@ static NSMutableSet* hostList;
  
  - (void)updateHostShortcuts {
  #if !TARGET_OS_TV
