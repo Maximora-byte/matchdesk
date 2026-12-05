@@ -9,6 +9,18 @@ import 'package:flutter_hbb/mobile/widgets/windows_pc_profile_card.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _channel = MethodChannel('rustdesk/moonlight');
+const _streamLabels = {
+  'back': 'Back',
+  'performanceOverlay': 'Performance overlay',
+  'touchLayout': 'Touch layout',
+  'cancel': 'Cancel',
+  'reset': 'Reset',
+  'save': 'Save',
+  'ok': 'OK',
+  'touchControlsHidden': 'Touch controls are hidden',
+  'privacyConfirmed': 'Host privacy confirmed',
+  'streamControls': 'Stream controls',
+};
 
 Future<void> _chooseDeviceAction(WidgetTester tester, String action) async {
   await tester.tap(find.byTooltip('More actions'));
@@ -549,7 +561,8 @@ void main() {
     await tester.tap(find.text('Stream'));
     await tester.pumpAndSettle();
     expect(streamCall?.method, 'open');
-    expect(streamCall?.arguments, {'host': 'gaming-pc.local'});
+    expect(streamCall?.arguments,
+        {'host': 'gaming-pc.local', 'labels': _streamLabels});
     expect(connectedId, '123456789');
   }, variant: ios);
 
@@ -593,6 +606,7 @@ void main() {
     expect(launch?.arguments, {
       'host': 'gaming-pc.local',
       'streamProfile': {'requirePrivacy': true},
+      'labels': _streamLabels,
     });
   }, variant: ios);
 
@@ -667,6 +681,7 @@ void main() {
       'host': 'gaming-pc.local',
       'streamProfile': {'requirePrivacy': true, 'fps': 120},
       'openFilesTitle': 'Leave stream and transfer files',
+      'labels': _streamLabels,
       'resumeAppId': '7',
       'resumeCertificateDigest': certificate,
     });
@@ -712,6 +727,7 @@ void main() {
     expect(calls.single.arguments, {
       'host': 'sunshine.local',
       'openFilesTitle': 'Leave stream and transfer files',
+      'labels': _streamLabels,
     });
     result.complete(null);
     await tester.pumpAndSettle();
@@ -893,8 +909,11 @@ void main() {
     expect(streamCall, isNull);
     await tester.tap(find.text('Stream'));
     await tester.pumpAndSettle();
-    expect(
-        streamCall?.arguments, {'host': '100.127.255.254', 'useTailnet': true});
+    expect(streamCall?.arguments, {
+      'host': '100.127.255.254',
+      'useTailnet': true,
+      'labels': _streamLabels,
+    });
   }, variant: ios);
 
   testWidgets('a missing Tailnet bridge requires an explicit switch to LAN',
@@ -934,6 +953,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Stream'));
     await tester.pumpAndSettle();
-    expect(streamCall?.arguments, {'host': 'gaming-pc.local'});
+    expect(streamCall?.arguments,
+        {'host': 'gaming-pc.local', 'labels': _streamLabels});
   }, variant: ios);
 }

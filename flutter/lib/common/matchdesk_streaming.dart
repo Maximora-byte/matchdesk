@@ -64,6 +64,7 @@ class MatchDeskStreaming {
     String? openFilesTitle,
     MatchDeskFileHandoff? resume,
     MatchDeskStreamProfile profile = const MatchDeskStreamProfile(),
+    Map<String, String> labels = const {},
   }) async {
     if (supportsEmbeddedTailnet) {
       final resumeAppId = resume?.appId;
@@ -79,6 +80,7 @@ class MatchDeskStreaming {
         if (useTailnet) 'useTailnet': true,
         if (overrides.isNotEmpty) 'streamProfile': overrides,
         if (openFilesTitle != null) 'openFilesTitle': openFilesTitle,
+        if (labels.isNotEmpty) 'labels': labels,
         if (resume != null) ...{
           'resumeAppId': resumeAppId,
           'resumeCertificateDigest': resume.certificateDigest,

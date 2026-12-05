@@ -1048,6 +1048,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
   Future<void> _openGame(MatchDeskDevice profile,
       {MatchDeskFileHandoff? resume}) async {
     if (!_canStream(profile.peerId)) return;
+    final tr = widget.translate;
     setState(() {
       _actionError = null;
       _busy = true;
@@ -1059,6 +1060,18 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
         useTailnet: profile.useTailnet,
         profile: profile.streamProfile,
         resume: resume,
+        labels: {
+          'back': tr('Back'),
+          'performanceOverlay': tr('Performance overlay'),
+          'touchLayout': tr('Touch layout'),
+          'cancel': tr('Cancel'),
+          'reset': tr('Reset'),
+          'save': tr('Save'),
+          'ok': tr('OK'),
+          'touchControlsHidden': tr('Touch controls are hidden'),
+          'privacyConfirmed': tr('Host privacy confirmed'),
+          'streamControls': tr('Stream controls'),
+        },
         openFilesTitle: widget.connectFiles == null
             ? null
             : widget.translate('Leave stream and transfer files'),

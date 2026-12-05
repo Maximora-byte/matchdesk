@@ -509,9 +509,9 @@ git -C $v diff --cached --binary --output="$repo\flutter\ios\Runner\MoonlightEmb
 # 自检：在全新克隆上 git apply --check 通过
 ```
 
-- [ ] **Step 1: 写失败测试**（`matchdesk_streaming_test.dart`）`open forwards localized stream labels`：iOS variant，mock 通道捕获参数，调用 `open(host: 'pc.local', labels: {'back': '返回'})` → `arguments['labels'] == {'back': '返回'}`；`labels` 为空时参数不含 `'labels'` 键。
-- [ ] **Step 2:** `check-matchdesk.py` 追加静态检查：补丁中以 `+` 开头（排除 `+++`）的行若匹配 `(setTitle:|actionWithTitle:|alertControllerWithTitle:|title\.text = )@"` 则失败并打印行；`MoonlightEmbedded.patch` 必须包含 `MatchDeskLabels.h`。
-- [ ] **Step 3:** 运行两者 → FAIL；**Step 4:** 实现 Dart、`MoonlightBridge.m`、补丁；**Step 5:** 运行 → PASS。
+- [x] **Step 1: 写失败测试**（`matchdesk_streaming_test.dart`）`open forwards localized stream labels`：iOS variant，mock 通道捕获参数，调用 `open(host: 'pc.local', labels: {'back': '返回'})` → `arguments['labels'] == {'back': '返回'}`；`labels` 为空时参数不含 `'labels'` 键。
+- [x] **Step 2:** `check-matchdesk.py` 追加静态检查：补丁中以 `+` 开头（排除 `+++`）的行若匹配 `(setTitle:|actionWithTitle:|alertControllerWithTitle:|title\.text = )@"` 则失败并打印行；`MoonlightEmbedded.patch` 必须包含 `MatchDeskLabels.h`。
+- [x] **Step 3:** 运行两者 → FAIL；**Step 4:** 实现 Dart、`MoonlightBridge.m`、补丁；**Step 5:** 运行 → PASS。
 - [ ] **Step 6:** 推送后触发 IPA 构建验证编译：`gh workflow run ipad-prototype.yml -R Maximora-byte/matchdesk --ref design/session-chrome`；`gh run watch -R Maximora-byte/matchdesk` → success。
 - [ ] **Step 7:** `git commit -s -m "feat(iOS): localize the stream overlay and fade it when idle"` → PR（Phase D）。
 
