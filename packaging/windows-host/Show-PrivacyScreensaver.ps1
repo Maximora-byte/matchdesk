@@ -13,6 +13,8 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
@@ -28,6 +30,7 @@ public static class MatchDeskPrivacyScreensaver
     private const uint KeyboardInput = 1;
     private const ushort KeyReleased = 1;
     private const uint ReceiveBackgroundInput = 0x00000100;
+    private const uint ReplaceExistingFile = 1;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct RawInputDevice
@@ -77,6 +80,103 @@ public static class MatchDeskPrivacyScreensaver
     [DllImport("user32.dll", SetLastError = true)]
     private static extern uint GetRawInputData(IntPtr input, uint command, out RawKeyboardInput keyboard, ref uint size, uint headerSize);
 
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool MoveFileEx(string existingFile, string newFile, uint flags);
+
+    public static string ImagePath
+    {
+        get
+        {
+            string profile = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData,
+                Environment.SpecialFolderOption.DoNotVerify);
+            return string.IsNullOrEmpty(profile) ? null : Path.Combine(profile, "MatchDesk", "privacy-screensaver.image");
+        }
+    }
+
+    private static string LocalPath(string path)
+    {
+        if (string.IsNullOrEmpty(path) || path.Length < 3 || path[1] != ':' || path[2] != '\\' || path.IndexOf(':', 2) >= 0)
+            throw new ArgumentException("Choose an image on a local Windows drive.");
+
+        path = Path.GetFullPath(path);
+        DriveType drive = new DriveInfo(Path.GetPathRoot(path)).DriveType;
+        if (drive != DriveType.Fixed && drive != DriveType.Removable && drive != DriveType.CDRom && drive != DriveType.Ram)
+            throw new ArgumentException("Choose an image on a local Windows drive.");
+
+        CheckPathComponents(path);
+        return path;
+    }
+
+    private static void CheckPathComponents(string path)
+    {
+        string parent = Path.GetDirectoryName(path);
+        if (parent != null) CheckPathComponents(parent);
+        FileAttributes attributes;
+        try { attributes = File.GetAttributes(path); }
+        catch (FileNotFoundException) { return; }
+        catch (DirectoryNotFoundException) { return; }
+
+        if ((attributes & FileAttributes.ReparsePoint) != 0)
+            throw new ArgumentException("Choose a local image outside linked folders.");
+    }
+
+    private static Bitmap DecodeImage(FileStream file)
+    {
+        if (file.Length > 32L * 1024 * 1024)
+            throw new ArgumentException("Choose a PNG or JPEG image of at most 32 MiB.");
+
+        using (var image = Image.FromStream(file, false, true))
+        {
+            if ((!image.RawFormat.Equals(ImageFormat.Png) && !image.RawFormat.Equals(ImageFormat.Jpeg)) ||
+                image.Width > 8192 || image.Height > 8192 || (long)image.Width * image.Height > 32000000)
+                throw new ArgumentException("Choose a PNG or JPEG of at most 8192 pixels per side and 32 megapixels.");
+            return new Bitmap(image);
+        }
+    }
+
+    public static Bitmap LoadImage(string destination)
+    {
+        try
+        {
+            using (var file = File.OpenRead(LocalPath(destination))) return DecodeImage(file);
+        }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+        catch (ArgumentException) { return null; }
+        catch (OutOfMemoryException) { return null; } // GDI+ also reports invalid images this way.
+        catch (ExternalException) { return null; }
+    }
+
+    public static void SaveImage(string destination, string source)
+    {
+        destination = LocalPath(destination);
+        string directory = Path.GetDirectoryName(destination);
+        using (var file = File.OpenRead(LocalPath(source)))
+        {
+            using (var image = DecodeImage(file)) { }
+            Directory.CreateDirectory(directory);
+            string temporary = Path.Combine(directory, Path.GetRandomFileName());
+            var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write);
+            try
+            {
+                using (output)
+                {
+                    file.Position = 0;
+                    file.CopyTo(output);
+                }
+                if (!MoveFileEx(temporary, destination, ReplaceExistingFile))
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not save the privacy screensaver image.");
+            }
+            finally { File.Delete(temporary); }
+        }
+    }
+
+    public static void ResetImage(string destination)
+    {
+        destination = LocalPath(destination);
+        if (Directory.Exists(Path.GetDirectoryName(destination))) File.Delete(destination);
+    }
+
     public static void Run(int durationSeconds)
     {
         using (var session = new Mutex(false, @"Local\MatchDeskPrivacyScreensaver"))
@@ -91,12 +191,15 @@ public static class MatchDeskPrivacyScreensaver
                 // The previous process exited and Windows has already removed its windows.
             }
 
-            try { ShowOverlays(durationSeconds); }
+            try
+            {
+                using (var image = LoadImage(ImagePath)) ShowOverlays(durationSeconds, image);
+            }
             finally { session.ReleaseMutex(); }
         }
     }
 
-    private static void ShowOverlays(int durationSeconds)
+    private static void ShowOverlays(int durationSeconds, Image image)
     {
         if (Environment.OSVersion.Version.Build < 19041)
             throw new PlatformNotSupportedException("The privacy screensaver requires Windows 10 version 2004 or newer.");
@@ -114,7 +217,7 @@ public static class MatchDeskPrivacyScreensaver
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
             foreach (Screen screen in Screen.AllScreens)
             {
-                var overlay = new Overlay(screen.Bounds, exit);
+                var overlay = new Overlay(screen.Bounds, exit, image);
                 overlays.Add(overlay);
                 overlay.ExcludeFromCaptureBeforeShowing();
             }
@@ -167,7 +270,7 @@ public static class MatchDeskPrivacyScreensaver
         private const int NoActivate = 0x08000000;
         private readonly Action exit;
 
-        internal Overlay(Rectangle bounds, Action exit)
+        internal Overlay(Rectangle bounds, Action exit, Image image)
         {
             this.exit = exit;
             AutoScaleMode = AutoScaleMode.None;
@@ -175,6 +278,8 @@ public static class MatchDeskPrivacyScreensaver
             StartPosition = FormStartPosition.Manual;
             ShowInTaskbar = false;
             BackColor = Color.Black;
+            BackgroundImage = image;
+            BackgroundImageLayout = ImageLayout.Zoom;
             TopMost = true;
             Bounds = bounds;
         }

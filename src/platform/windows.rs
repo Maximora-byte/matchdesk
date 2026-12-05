@@ -848,6 +848,71 @@ pub fn run_as_user(arg: Vec<&str>) -> ResultType<Option<std::process::Child>> {
     run_exe_in_cur_session(std::env::current_exe()?.to_str().unwrap_or(""), arg, false)
 }
 
+const PRIVACY_SCREENSAVER_SCRIPT: &str = "RustDesk Windows Host\\Show-PrivacyScreensaver.ps1";
+
+fn privacy_screensaver_script() -> ResultType<std::path::PathBuf> {
+    use windows::Win32::UI::Shell::FOLDERID_ProgramFiles;
+
+    let script =
+        installer_shell::get_known_folder(&FOLDERID_ProgramFiles)?.join(PRIVACY_SCREENSAVER_SCRIPT);
+    if !script.is_file() {
+        bail!("The MatchDesk Host privacy screensaver is not installed.");
+    }
+    Ok(script)
+}
+
+pub(crate) fn supports_privacy_screensaver() -> bool {
+    base::platform::windows::is_windows_version_or_greater(10, 0, 19041, 0, 0)
+        && privacy_screensaver_script().is_ok()
+}
+
+pub(crate) fn start_privacy_screensaver() -> ResultType<()> {
+    use std::{
+        sync::Mutex,
+        time::{Duration, Instant},
+    };
+
+    // Limit repeated starts before the overlay acquires its interactive-session mutex.
+    static LAST_START: Mutex<Option<Instant>> = Mutex::new(None);
+    let mut last_start = LAST_START.lock().unwrap();
+    if last_start
+        .as_ref()
+        .is_some_and(|start| start.elapsed() < Duration::from_secs(3))
+    {
+        return Ok(());
+    }
+
+    let exe = installer_shell::get_system_executable("WindowsPowerShell\\v1.0\\powershell.exe")?;
+    let exe = exe
+        .to_str()
+        .ok_or_else(|| anyhow!("Invalid PowerShell path"))?;
+    let script = privacy_screensaver_script()?;
+    let script = script
+        .to_str()
+        .ok_or_else(|| anyhow!("Invalid screensaver path"))?;
+    let mut args = vec![
+        "-NoProfile",
+        "-NonInteractive",
+        "-STA",
+        "-ExecutionPolicy",
+        "RemoteSigned",
+        "-File",
+    ];
+    if is_root() {
+        // Select the interactive user's desktop for the overlay. The launcher
+        // takes a raw command line and detaches PowerShell from the console.
+        // The only file argument comes from the fixed install path.
+        let quoted = format!("\"{script}\"");
+        args.push(&quoted);
+        run_exe_in_cur_session(exe, args, true)?;
+    } else {
+        args.push(script);
+        run_exe_direct(exe, args, false)?;
+    }
+    *last_start = Some(Instant::now());
+    Ok(())
+}
+
 pub fn run_exe_direct(
     exe: &str,
     arg: Vec<&str>,
@@ -920,6 +985,7 @@ pub fn run_exe_in_session(
             io::Error::last_os_error()
         );
     }
+    unsafe { CloseHandle(h) };
     Ok(None)
 }
 
