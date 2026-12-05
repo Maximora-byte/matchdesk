@@ -302,7 +302,7 @@ MatchDeskDevice? matchDeskStreamTarget(String raw, String peerId); // 该 peer �
 ```
 `preferredMode` 规则：`lastMode == stream` 但串流不可用或 `streamHost` 为空 → `desktop`；`lastMode` 为 null → 串流可用且有地址时 `stream`，否则 `desktop`；其余返回 `lastMode`。
 
-- [ ] **Step 1: 写失败测试** `matchdesk_device_test.dart`：
+- [x] **Step 1: 写失败测试** `matchdesk_device_test.dart`：
   - `decode('{"peerId":"legacy","host":"gaming-pc.local","tailnetHost":"100.64.0.1","streamProfile":{"fps":60}}')`：1 台，`selectedId == 'legacy'`，`streamProfile.fps == 60`
   - `decode('not json').devices` 为空
   - 新字段往返：`MatchDeskDevice('a','h',alias:'书房',platform:'Windows',lastMode:MdMode.files)` → `toJson()` → `fromJson` 后三个字段相等；`MatchDeskDevice('a','h').toJson()` 不含 `alias/platform/lastMode`
@@ -310,10 +310,10 @@ MatchDeskDevice? matchDeskStreamTarget(String raw, String peerId); // 该 peer �
   - `ensure('b', alias: 'Laptop')` → 新增 `host == ''`，`selectedId == 'b'`
   - `preferredMode`：`MatchDeskDevice('a','').preferredMode(streamingAvailable: true) == MdMode.desktop`；`MatchDeskDevice('a','h').preferredMode(streamingAvailable: true) == MdMode.stream`；`MatchDeskDevice('a','h', lastMode: MdMode.stream).preferredMode(streamingAvailable: false) == MdMode.desktop`
   - `encode` 空工作台 == `'{"devices":[]}'`
-- [ ] **Step 2:** 运行 → FAIL。
-- [ ] **Step 3:** 实现；卡片内部 `_devices/_selectedId` 改为持有一个 `MatchDeskWorkspace _workspace`，`_saveDevices` 改为 `_save(MatchDeskWorkspace next)`，写入 `next.encode()`。
-- [ ] **Step 4:** `& $F test test\matchdesk_device_test.dart test\windows_pc_profile_card_test.dart` → 全 PASS（**现有卡片测试不改一行**，证明纯重构）。
-- [ ] **Step 5:** `git commit -s -m "refactor(workspace): extract MatchDesk device model"`
+- [x] **Step 2:** 运行 → FAIL。
+- [x] **Step 3:** 实现；卡片内部 `_devices/_selectedId` 改为持有一个 `MatchDeskWorkspace _workspace`，`_saveDevices` 改为 `_save(MatchDeskWorkspace next)`，写入 `next.encode()`。
+- [x] **Step 4:** `& $F test test\matchdesk_device_test.dart test\windows_pc_profile_card_test.dart` → 全 PASS（**现有卡片测试不改一行**，证明纯重构）。
+- [x] **Step 5:** `git commit -s -m "refactor(workspace): extract MatchDesk device model"`
 
 ### Task 4: 设备卡展示组件
 
