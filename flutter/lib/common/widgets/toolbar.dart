@@ -805,6 +805,29 @@ List<TTextMenu> toolbarControls(BuildContext context, String id, FFI ffi) {
       child: Text(translate('Copy Fingerprint')),
       onPressed: () => onCopyFingerprint(FingerprintState.find(id).value),
     ));
+    if (isIPad && ffiModel.canStartPrivacyScreensaver) {
+      final language = bind.mainGetLocalOption(key: kCommConfKeyLang);
+      final locale = WidgetsBinding.instance.platformDispatcher.locale;
+      final inChinese = language.isEmpty
+          ? locale.languageCode == 'zh'
+          : language == 'zh-cn' || language == 'zh-tw';
+      final traditional = language == 'zh-tw' ||
+          (language.isEmpty &&
+              (locale.scriptCode == 'Hant' ||
+                  const ['TW', 'HK', 'MO'].contains(locale.countryCode)));
+      v.add(TTextMenu(
+        child: Text(inChinese
+            ? (traditional ? '啟動隱私螢幕保護程式' : '启动隐私屏保')
+            : 'Start Privacy Screensaver'),
+        onPressed: () {
+          if (!ffiModel.canStartPrivacyScreensaver) return;
+          bind.sessionTogglePrivacyMode(
+              sessionId: sessionId,
+              implKey: kMatchDeskPrivacyScreensaver,
+              on: true);
+        },
+      ));
+    }
   }
   // Register tagged TTextMenu callbacks. The else-unregister is defense in
   // depth for actionIds tagged but missing from `_kToolbarOwnedActionIds`.

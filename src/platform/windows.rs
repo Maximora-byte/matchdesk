@@ -958,6 +958,9 @@ pub fn run_exe_in_session(
         .encode_wide()
         .chain(Some(0).into_iter())
         .collect();
+    if wstr.len() > windows::Win32::Foundation::MAX_PATH as usize {
+        bail!("Interactive process command line is too long");
+    }
     let wstr = wstr.as_ptr();
     let mut token_pid = 0;
     let h = unsafe {

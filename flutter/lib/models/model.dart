@@ -170,6 +170,18 @@ class FfiModel with ChangeNotifier {
   bool get isPeerLinux => _pi.platform == kPeerPlatformLinux;
   bool get isPeerWindows => _pi.platform == kPeerPlatformWindows;
 
+  bool get canStartPrivacyScreensaver {
+    final ffi = parent.target;
+    return ffi != null &&
+        !ffi.closed &&
+        ffi.connType == ConnType.defaultConn &&
+        isPeerWindows &&
+        pi.platformAdditions[kMatchDeskPrivacyScreensaver] == true &&
+        keyboard &&
+        permissions['privacy_mode'] != false &&
+        !viewOnly;
+  }
+
   bool get viewOnly => _viewOnly;
   bool get showMyCursor => _showMyCursor;
 

@@ -52,6 +52,7 @@ final globalKey = GlobalKey<NavigatorState>();
 
 final isAndroid = isAndroid_;
 final isIOS = isIOS_;
+bool isIPad = false;
 final isWindows = isWindows_;
 final isMacOS = isMacOS_;
 final isLinux = isLinux_;
