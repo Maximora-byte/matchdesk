@@ -2,6 +2,10 @@
 #import "CryptoManager.h"
 #import "MainFrameViewController.h"
 #import <AVFoundation/AVFoundation.h>
+#import <dispatch/dispatch.h>
+
+#define SDL_MAIN_HANDLED
+#import <SDL_main.h>
 
 #include <arpa/inet.h>
 
@@ -106,6 +110,12 @@ static NSString * const MatchDeskStreamLabelsKey = @"MatchDeskStreamLabels";
     if (![CryptoManager prepareIdentity]) {
         return [self errorWithMessage:@"Moonlight could not access its pairing identity. Unlock the device and try again."];
     }
+
+    // MatchDesk uses Swift's @main, so Moonlight's main.m never marks SDL ready.
+    static dispatch_once_t sdlReadyOnce;
+    dispatch_once(&sdlReadyOnce, ^{
+        SDL_SetMainReady();
+    });
 
     UIStoryboard *storyboard = [UIStoryboard storyboardWithName:storyboardName bundle:NSBundle.mainBundle];
     UIViewController *root = [storyboard instantiateInitialViewController];
