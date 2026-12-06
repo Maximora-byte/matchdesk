@@ -105,6 +105,111 @@ void main() {
     expect(find.text('Windows'), findsOneWidget);
   }, variant: ios);
 
+  testWidgets('stream tile summarizes the saved preset', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: WindowsPcProfileCard(
+          initialProfile: '{"peerId":"office","host":"pc.local",'
+              '"streamProfile":{"resolution":"1920x1080","fps":120,'
+              '"bitrate":40000,"hdr":false}}',
+          saveProfile: (_) async {},
+          connectDesktop: (_) {},
+          translate: (name) => name,
+        ),
+      ),
+    ));
+    expect(
+        find.text('Game preset · 1080p · 120 fps · 40 Mbps'), findsOneWidget);
+    expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Game preset'))
+            .selected,
+        isTrue);
+  }, variant: ios);
+
+  testWidgets('preset chips switch without losing privacy', (tester) async {
+    String? saved;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: WindowsPcProfileCard(
+          initialProfile: '{"peerId":"office","host":"pc.local",'
+              '"streamProfile":{"requirePrivacy":true}}',
+          saveProfile: (value) async => saved = value,
+          connectDesktop: (_) {},
+          translate: (name) => name,
+        ),
+      ),
+    ));
+    final custom = find.widgetWithText(Chip, 'Custom');
+    expect(custom, findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'Custom'), findsNothing);
+
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Office preset'));
+    await tester.pumpAndSettle();
+
+    expect(jsonDecode(saved!)['streamProfile'], {
+      'requirePrivacy': true,
+      'resolution': '1920x1080',
+      'fps': 60,
+      'bitrate': 20000,
+      'hdr': false,
+    });
+    expect(custom, findsNothing);
+  }, variant: ios);
+
+  testWidgets('preset bar hides without a stream address', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: WindowsPcProfileCard(
+          initialProfile: '{"peerId":"office","host":""}',
+          saveProfile: (_) async {},
+          connectDesktop: (_) {},
+          translate: (name) => name,
+        ),
+      ),
+    ));
+    expect(find.byType(ChoiceChip), findsNothing);
+  }, variant: ios);
+
+  testWidgets('preset chips wrap with full tap targets at two times text size',
+      (tester) async {
+    final view = tester.view;
+    view.devicePixelRatio = 1;
+    view.physicalSize = const Size(320, 800);
+    addTearDown(view.resetPhysicalSize);
+    addTearDown(view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(MaterialApp(
+      theme: ThemeData(useMaterial3: false),
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(
+          textScaler: TextScaler.linear(2),
+        ),
+        child: child!,
+      ),
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: WindowsPcProfileCard(
+            initialProfile: '{"peerId":"office","host":"pc.local"}',
+            saveProfile: (_) async {},
+            connectDesktop: (_) {},
+            translate: (name) => name,
+          ),
+        ),
+      ),
+    ));
+    final office = find.widgetWithText(ChoiceChip, 'Office preset');
+    final game = find.widgetWithText(ChoiceChip, 'Game preset');
+    for (final chip in [office, game]) {
+      final size = tester.getSize(chip);
+      expect(size.width, greaterThanOrEqualTo(44));
+      expect(size.height, greaterThanOrEqualTo(44));
+    }
+    expect(tester.getTopLeft(game).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(office).dy));
+    expect(tester.takeException(), isNull);
+  }, variant: ios);
+
   testWidgets('header shows alias and privacy while details hide endpoints',
       (tester) async {
     await tester.pumpWidget(MaterialApp(
@@ -449,13 +554,15 @@ void main() {
       ),
       home: Scaffold(
         body: Center(
-          child: SizedBox(
-            width: 375,
-            child: WindowsPcProfileCard(
-              initialProfile: '{"peerId":"pc","host":"gaming-pc.local"}',
-              saveProfile: (_) async {},
-              connectDesktop: (_) {},
-              translate: (name) => name,
+          child: SingleChildScrollView(
+            child: SizedBox(
+              width: 375,
+              child: WindowsPcProfileCard(
+                initialProfile: '{"peerId":"pc","host":"gaming-pc.local"}',
+                saveProfile: (_) async {},
+                connectDesktop: (_) {},
+                translate: (name) => name,
+              ),
             ),
           ),
         ),

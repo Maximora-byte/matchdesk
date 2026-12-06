@@ -137,3 +137,51 @@ class MatchDeskStreamProfile {
           value ? '--swap-gamepad-buttons' : '--no-swap-gamepad-buttons',
       ];
 }
+
+enum MatchDeskStreamPreset { office, game, custom }
+
+extension MatchDeskStreamProfilePresets on MatchDeskStreamProfile {
+  (String?, int?, int?, bool?) get _videoSettings =>
+      (resolution, fps, bitrate, hdr);
+
+  MatchDeskStreamPreset get preset {
+    final settings = _videoSettings;
+    if (settings == MatchDeskStreamProfile.office._videoSettings) {
+      return MatchDeskStreamPreset.office;
+    }
+    if (settings == MatchDeskStreamProfile.game._videoSettings) {
+      return MatchDeskStreamPreset.game;
+    }
+    return MatchDeskStreamPreset.custom;
+  }
+
+  MatchDeskStreamProfile withPreset(MatchDeskStreamProfile preset) =>
+      MatchDeskStreamProfile(
+        resolution: preset.resolution,
+        fps: preset.fps,
+        bitrate: preset.bitrate,
+        hdr: preset.hdr,
+        swapCommandControl: swapCommandControl,
+        codec: codec,
+        displayMode: displayMode,
+        trackpad: trackpad,
+        swapButtons: swapButtons,
+        requirePrivacy: requirePrivacy,
+      );
+
+  String summary() => [
+        if (resolution case final value?) mdResolutionLabel(value),
+        if (fps case final value?) '$value fps',
+        if (bitrate case final value?)
+          '${value % 1000 == 0 ? value ~/ 1000 : value / 1000} Mbps',
+        if (hdr == true) 'HDR',
+      ].join(' · ');
+}
+
+String mdResolutionLabel(String resolution) => switch (resolution) {
+      '1280x720' => '720p',
+      '1920x1080' => '1080p',
+      '2560x1440' => '1440p',
+      '3840x2160' => '4K',
+      _ => resolution,
+    };
