@@ -903,5 +903,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Reset", "重設"),
         ("Touch controls are hidden", "觸控按鍵已隱藏"),
         ("Host privacy confirmed", "主機已確認防窺"),
+        ("Stream controls", "串流控制"),
     ].iter().cloned().collect();
 }

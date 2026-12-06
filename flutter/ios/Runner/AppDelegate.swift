@@ -187,6 +187,7 @@ import CryptoKit
       }
       let streamProfile = self.embeddedStreamProfile(arguments["streamProfile"])
       let openFilesTitle = arguments["openFilesTitle"] as? String
+      let labels = arguments["labels"]
       let resumeAppId = arguments["resumeAppId"] as? String
       let resumeCertificateDigest = arguments["resumeCertificateDigest"] as? String
       if arguments["resumeAppId"] != nil || arguments["resumeCertificateDigest"] != nil {
@@ -213,7 +214,7 @@ import CryptoKit
       if arguments["useTailnet"] as? Bool == true {
 #if MOONLIGHT_TAILNET
         self.openTailnetMoonlight(from: controller, peer: host, streamProfile: streamProfile,
-                                  openFilesTitle: openFilesTitle, resumeAppId: resumeAppId,
+                                  openFilesTitle: openFilesTitle, labels: labels, resumeAppId: resumeAppId,
                                   resumeCertificateDigest: resumeCertificateDigest, didPresent: didPresent,
                                   didExit: didExit, result: result)
 #else
@@ -223,6 +224,7 @@ import CryptoKit
       }
       if let error = MoonlightBridge.present(from: controller, address: address, loopbackOnly: false,
                                              streamProfile: streamProfile, openFilesTitle: openFilesTitle,
+                                             labels: labels,
                                              resumeAppId: resumeAppId, resumeCertificateDigest: resumeCertificateDigest,
                                              onExit: didExit, completion: didPresent) {
         result(FlutterError(code: "presentation_unavailable", message: error.localizedDescription, details: nil))
@@ -234,6 +236,7 @@ import CryptoKit
 #if MOONLIGHT_TAILNET
   private func openTailnetMoonlight(from controller: FlutterViewController, peer: String,
                                    streamProfile: [String: NSNumber]?, openFilesTitle: String?,
+                                   labels: Any?,
                                    resumeAppId: String?, resumeCertificateDigest: String?,
                                    didPresent: @escaping () -> Void, didExit: @escaping (Data?, String?) -> Void,
                                    result: @escaping FlutterResult) {
@@ -260,6 +263,7 @@ import CryptoKit
         }
         if let error = MoonlightBridge.present(from: controller, address: address, loopbackOnly: true,
                                                streamProfile: streamProfile, openFilesTitle: openFilesTitle,
+                                               labels: labels,
                                                resumeAppId: resumeAppId, resumeCertificateDigest: resumeCertificateDigest,
                                                onExit: onExit, completion: didPresent) {
           tailnet.closeForwarding()

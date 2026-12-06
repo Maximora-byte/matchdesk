@@ -5,6 +5,8 @@
 
 #include <arpa/inet.h>
 
+static NSString * const MatchDeskStreamLabelsKey = @"MatchDeskStreamLabels";
+
 @implementation MoonlightBridge
 
 + (BOOL)retireLegacyIdentityAtURL:(NSURL *)documents {
@@ -86,6 +88,7 @@
 + (NSError *)presentFrom:(UIViewController *)presenter address:(NSString *)address loopbackOnly:(BOOL)loopbackOnly
            streamProfile:(NSDictionary<NSString *, NSNumber *> *)streamProfile
           openFilesTitle:(NSString *)openFilesTitle
+                  labels:(id)labels
                 resumeAppId:(NSString *)resumeAppId
      resumeCertificateDigest:(NSString *)resumeCertificateDigest
                   onExit:(void (^)(NSData *certificate, NSString *appId))onExit completion:(void (^)(void))completion {
@@ -119,6 +122,7 @@
         return [self errorWithMessage:@"The embedded Moonlight host picker could not be loaded."];
     }
     MainFrameViewController *hostPicker = (MainFrameViewController *)navigation.topViewController;
+    [self storeStreamLabels:labels];
     AVAudioSession *audioSession = AVAudioSession.sharedInstance;
     NSString *audioCategory = audioSession.category;
     NSString *audioMode = audioSession.mode;
@@ -132,6 +136,7 @@
         NSData *certificate = weakHostPicker.matchDeskOpenFilesCertificate;
         NSString *appId = weakHostPicker.matchDeskOpenFilesAppId;
         void (^finishExit)(void) = ^{
+            [NSUserDefaults.standardUserDefaults removeObjectForKey:MatchDeskStreamLabelsKey];
             if (![audioSession.category isEqualToString:audioCategory] ||
                 ![audioSession.mode isEqualToString:audioMode] || audioSession.categoryOptions != audioOptions) {
                 NSError *error = nil;
@@ -152,6 +157,22 @@
     reveal.modalPresentationStyle = UIModalPresentationFullScreen;
     [presenter presentViewController:reveal animated:YES completion:completion];
     return nil;
+}
+
++ (void)storeStreamLabels:(id)labels {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    if ([labels isKindOfClass:NSDictionary.class]) {
+        NSDictionary *dictionary = labels;
+        for (id key in dictionary) {
+            if (![key isKindOfClass:NSString.class] || ![dictionary[key] isKindOfClass:NSString.class]) {
+                [defaults removeObjectForKey:MatchDeskStreamLabelsKey];
+                return;
+            }
+        }
+        [defaults setObject:dictionary forKey:MatchDeskStreamLabelsKey];
+        return;
+    }
+    [defaults removeObjectForKey:MatchDeskStreamLabelsKey];
 }
 
 + (NSError *)errorWithMessage:(NSString *)message {

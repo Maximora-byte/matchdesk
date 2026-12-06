@@ -620,15 +620,19 @@ String formatDurationToTime(Duration duration) {
   return "${totalTime.toString().padLeft(2, "0")}:${mins.toString().padLeft(2, "0")}:${secs.toString().padLeft(2, "0")}";
 }
 
+Future<bool> closeMobileConnection({bool Function()? shouldClose}) async {
+  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
+      overlays: SystemUiOverlay.values);
+  if (shouldClose?.call() == false) return false;
+  gFFI.chatModel.hideChatOverlay();
+  Navigator.popUntil(globalKey.currentContext!, ModalRoute.withName("/"));
+  stateGlobal.isInMainPage = true;
+  return true;
+}
+
 closeConnection({String? id}) {
   if (isAndroid || isIOS) {
-    () async {
-      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
-          overlays: SystemUiOverlay.values);
-      gFFI.chatModel.hideChatOverlay();
-      Navigator.popUntil(globalKey.currentContext!, ModalRoute.withName("/"));
-      stateGlobal.isInMainPage = true;
-    }();
+    unawaited(closeMobileConnection());
   } else {
     if (isWeb) {
       Navigator.popUntil(globalKey.currentContext!, ModalRoute.withName("/"));

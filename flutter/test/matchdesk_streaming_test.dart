@@ -85,6 +85,7 @@ void main() {
 
     await MatchDeskStreaming.open(
       host: '100.70.8.9',
+      labels: {'back': '返回'},
       profile: const MatchDeskStreamProfile(
         resolution: '1920x1080',
         fps: 90,
@@ -269,6 +270,38 @@ void main() {
     await MatchDeskStreaming.open(host: '100.70.8.9', useTailnet: true);
     expect(launch?.method, 'open');
     expect(launch?.arguments, {'host': '100.70.8.9', 'useTailnet': true});
+  });
+
+  test('open forwards localized stream labels when supplied on iOS', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    final launches = <MethodCall>[];
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(embeddedChannel,
+        (call) async {
+      launches.add(call);
+      return null;
+    });
+
+    await MatchDeskStreaming.open(host: 'pc.local', labels: {'back': '返回'});
+    await MatchDeskStreaming.open(
+      host: '100.70.8.9',
+      useTailnet: true,
+      labels: {'back': '返回'},
+    );
+    await MatchDeskStreaming.open(host: 'pc.local', labels: const {});
+
+    expect(launches.map((call) => call.method), ['open', 'open', 'open']);
+    expect(launches.map((call) => call.arguments), [
+      {
+        'host': 'pc.local',
+        'labels': {'back': '返回'},
+      },
+      {
+        'host': '100.70.8.9',
+        'useTailnet': true,
+        'labels': {'back': '返回'},
+      },
+      {'host': 'pc.local'},
+    ]);
   });
 
   test('iOS sends only supported per-device stream overrides', () async {

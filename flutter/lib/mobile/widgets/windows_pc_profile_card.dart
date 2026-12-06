@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -27,6 +28,42 @@ final _ipv4OrDomainEndpointPattern = RegExp(r'^([^:]+)(?::(\d{1,5}))?$');
 final _domainPattern = RegExp(
     r'^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z-]{0,61}[a-z]$',
     caseSensitive: false);
+
+bool _isSunshineAddress(String address) {
+  if (address.length > 255 ||
+      address.startsWith('-') ||
+      !_sunshineAddressPattern.hasMatch(address)) {
+    return false;
+  }
+  if (!MatchDeskStreaming.supportsEmbeddedTailnet) return true;
+
+  // Embedded Moonlight accepts IPs, single-label names and .local names.
+  final bracketed = _bracketedEndpointPattern.firstMatch(address);
+  final hostAndPort = _ipv4OrDomainEndpointPattern.firstMatch(address);
+  final host = bracketed?[1] ?? hostAndPort?[1] ?? address;
+  final port = bracketed?[2] ?? hostAndPort?[2];
+  if (port != null) {
+    final value = int.parse(port);
+    if (value == 0 || value > 65535) return false;
+  }
+  if (bracketed != null || hostAndPort == null) {
+    return InternetAddress.tryParse(host)?.type == InternetAddressType.IPv6;
+  }
+  final name = host.endsWith('.') ? host.substring(0, host.length - 1) : host;
+  if (InternetAddress.tryParse(name)?.type == InternetAddressType.IPv4) {
+    return true;
+  }
+  if (name.contains('.') && !name.toLowerCase().endsWith('.local')) {
+    return false;
+  }
+  return name.split('.').every((label) =>
+      label.isNotEmpty &&
+      label.length <= 63 &&
+      !label.startsWith('-') &&
+      !label.endsWith('-') &&
+      !label.contains('[') &&
+      !label.contains(']'));
+}
 
 bool _isDirectAccessEndpoint(String endpoint) {
   final bracketed = _bracketedEndpointPattern.firstMatch(endpoint);
@@ -156,14 +193,53 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
   }
 
   void _attachSelection() {
-    MatchDeskDeviceSelection.attach();
+    MatchDeskDeviceSelection.attach(canStream: _canStream);
     MatchDeskDeviceSelection.selected.addListener(_onPeerSelected);
+    MatchDeskDeviceSelection.intent.addListener(_onModeIntent);
     _onPeerSelected();
+    _onModeIntent();
   }
 
   void _detachSelection() {
     MatchDeskDeviceSelection.selected.removeListener(_onPeerSelected);
-    MatchDeskDeviceSelection.detach();
+    MatchDeskDeviceSelection.intent.removeListener(_onModeIntent);
+    MatchDeskDeviceSelection.detach(canStream: _canStream);
+  }
+
+  bool _canStream(String id) {
+    final device = _workspace.devices[id];
+    return widget.streamingAvailable &&
+        !_busy &&
+        device != null &&
+        _streamDisabledReason(device) == null;
+  }
+
+  void _onModeIntent() {
+    final intent = MatchDeskDeviceSelection.intent.value;
+    if (intent == null) return;
+    final canStream = intent.mode == MdMode.stream && _canStream(intent.id);
+    if (!canStream &&
+        intent.mode == MdMode.stream &&
+        MatchDeskDeviceSelection.canStream(intent.id)) {
+      return;
+    }
+    MatchDeskDeviceSelection.intent.value = null;
+    if (!canStream) return;
+
+    final binding = WidgetsBinding.instance;
+    binding
+        .addPostFrameCallback((_) => unawaited(_launchStreamIntent(intent.id)));
+    binding.ensureVisualUpdate();
+  }
+
+  Future<void> _launchStreamIntent(String id) async {
+    if (!mounted || !widget.registerForSelection || !_canStream(id)) return;
+    await _selectDevice(id);
+    if (!mounted || !widget.registerForSelection || !_canStream(id)) return;
+    final device = _workspace.devices[id];
+    if (device != null) {
+      await _runMode(device, MdMode.stream);
+    }
   }
 
   Future<void> _onPeerSelected() async {
@@ -373,19 +449,9 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
         profile.platform.isEmpty ? summary?.platform ?? '' : profile.platform;
     final useEmbeddedTailnet =
         profile.useTailnet && MatchDeskStreaming.supportsEmbeddedTailnet;
-    final tailnetBlocked = useEmbeddedTailnet &&
-        (_tailnetAvailable != true ||
-            _tailnetBusy ||
-            _tailnetState == 'NeedsLogin' ||
-            _tailnetState == 'NeedsMachineAuth');
+    final tailnetBlocked = useEmbeddedTailnet && !_isEmbeddedTailnetReady;
     final streamMissing = profile.streamHost.isEmpty;
-    final streamDisabledReason = streamMissing
-        ? tr('Stream not set up')
-        : tailnetBlocked
-            ? _tailnetStatusMessage()
-            : useEmbeddedTailnet && !_isTailnetAddress(profile.tailnetHost)
-                ? tr('Enter the Tailscale IPv4 address.')
-                : null;
+    final streamDisabledReason = _streamDisabledReason(profile);
     final preferred = profile.preferredMode(
         streamingAvailable:
             widget.streamingAvailable && streamDisabledReason == null);
@@ -685,6 +751,29 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
     );
   }
 
+  // Native stream launch can start a stopped Tailnet node.
+  bool get _isEmbeddedTailnetReady =>
+      _tailnetAvailable == true &&
+      !_tailnetBusy &&
+      _tailnetState != 'Unavailable' &&
+      _tailnetState != 'NeedsLogin' &&
+      _tailnetState != 'NeedsMachineAuth';
+
+  String? _streamDisabledReason(MatchDeskDevice profile) {
+    final host = profile.streamHost.trim();
+    final tr = widget.translate;
+    if (host.isEmpty) return tr('Stream not set up');
+    if (profile.useTailnet && MatchDeskStreaming.supportsEmbeddedTailnet) {
+      if (!_isEmbeddedTailnetReady) return _tailnetStatusMessage();
+      if (!_isTailnetAddress(host)) {
+        return tr('Enter the Tailscale IPv4 address.');
+      }
+    } else if (!_isSunshineAddress(host)) {
+      return tr('Enter a Sunshine IP address or hostname.');
+    }
+    return null;
+  }
+
   Future<void> _runMode(MatchDeskDevice profile, MdMode mode,
       {MatchDeskFileHandoff? resume}) async {
     if (_busy) return;
@@ -875,8 +964,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
                     validator: (value) {
                       final address = value?.trim() ?? '';
                       if (address.isEmpty) return null;
-                      return address.length <= 255 &&
-                              _sunshineAddressPattern.hasMatch(address)
+                      return _isSunshineAddress(address)
                           ? null
                           : tr('Enter a Sunshine IP address or hostname.');
                     },
@@ -959,6 +1047,8 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
 
   Future<void> _openGame(MatchDeskDevice profile,
       {MatchDeskFileHandoff? resume}) async {
+    if (!_canStream(profile.peerId)) return;
+    final tr = widget.translate;
     setState(() {
       _actionError = null;
       _busy = true;
@@ -970,6 +1060,18 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
         useTailnet: profile.useTailnet,
         profile: profile.streamProfile,
         resume: resume,
+        labels: {
+          'back': tr('Back'),
+          'performanceOverlay': tr('Performance overlay'),
+          'touchLayout': tr('Touch layout'),
+          'cancel': tr('Cancel'),
+          'reset': tr('Reset'),
+          'save': tr('Save'),
+          'ok': tr('OK'),
+          'touchControlsHidden': tr('Touch controls are hidden'),
+          'privacyConfirmed': tr('Host privacy confirmed'),
+          'streamControls': tr('Stream controls'),
+        },
         openFilesTitle: widget.connectFiles == null
             ? null
             : widget.translate('Leave stream and transfer files'),

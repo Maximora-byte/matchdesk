@@ -472,9 +472,9 @@ class ConnectionWorkspace extends StatefulWidget {
 - 卡片监听 `intent`：值的 `id` 在工作台中 → `select(id)` 后在下一帧（`WidgetsBinding.instance.addPostFrameCallback`）调用现有 `_openGame(device)`，随后把 `intent.value = null`。复用 `_openGame` 的全部校验（Tailscale、地址、防窥）。
 - `remote_page.dart` 底栏：`Icons.clear` → `Icons.close`，颜色 `MdModeColors.from(context).danger`；`Icons.tv` → `Icons.display_settings_outlined`；`Icons.build` → `Icons.bolt_outlined`。tooltip 不变。
 
-- [ ] **Step 1: 写失败测试** `intent opens the stream for the selected device`：mock `rustdesk/moonlight` 通道记录 `open` 调用；mount 卡片（`{"peerId":"a","host":"pc.local"}`、`streamingAvailable: true`）；`intent.value = (id: 'a', mode: MdMode.stream)` + `pumpAndSettle` → 通道收到一次 `open` 且 `arguments['host'] == 'pc.local'`，`intent.value` 为 null。
-- [ ] **Step 2:** 运行 → FAIL；**Step 3:** 实现；**Step 4:** 运行 → PASS，并跑 `test\request_approval_menu_test.dart test\popup_menu_hover_test.dart` 确认菜单未回归。
-- [ ] **Step 5:** `git commit -s -m "feat(session): switch a desktop session to streaming in one step"`
+- [x] **Step 1: 写失败测试** `intent opens the stream for the selected device`：mock `rustdesk/moonlight` 通道记录 `open` 调用；mount 卡片（`{"peerId":"a","host":"pc.local"}`、`streamingAvailable: true`）；`intent.value = (id: 'a', mode: MdMode.stream)` + `pumpAndSettle` → 通道收到一次 `open` 且 `arguments['host'] == 'pc.local'`，`intent.value` 为 null。
+- [x] **Step 2:** 运行 → FAIL；**Step 3:** 实现；**Step 4:** 运行 → PASS，并跑 `test\request_approval_menu_test.dart test\popup_menu_hover_test.dart` 确认菜单未回归。
+- [x] **Step 5:** `git commit -s -m "feat(session): switch a desktop session to streaming in one step"`
 
 ### Task 9: iPad 原生串流层本地化与自动隐藏
 
@@ -509,9 +509,9 @@ git -C $v diff --cached --binary --output="$repo\flutter\ios\Runner\MoonlightEmb
 # 自检：在全新克隆上 git apply --check 通过
 ```
 
-- [ ] **Step 1: 写失败测试**（`matchdesk_streaming_test.dart`）`open forwards localized stream labels`：iOS variant，mock 通道捕获参数，调用 `open(host: 'pc.local', labels: {'back': '返回'})` → `arguments['labels'] == {'back': '返回'}`；`labels` 为空时参数不含 `'labels'` 键。
-- [ ] **Step 2:** `check-matchdesk.py` 追加静态检查：补丁中以 `+` 开头（排除 `+++`）的行若匹配 `(setTitle:|actionWithTitle:|alertControllerWithTitle:|title\.text = )@"` 则失败并打印行；`MoonlightEmbedded.patch` 必须包含 `MatchDeskLabels.h`。
-- [ ] **Step 3:** 运行两者 → FAIL；**Step 4:** 实现 Dart、`MoonlightBridge.m`、补丁；**Step 5:** 运行 → PASS。
+- [x] **Step 1: 写失败测试**（`matchdesk_streaming_test.dart`）`open forwards localized stream labels`：iOS variant，mock 通道捕获参数，调用 `open(host: 'pc.local', labels: {'back': '返回'})` → `arguments['labels'] == {'back': '返回'}`；`labels` 为空时参数不含 `'labels'` 键。
+- [x] **Step 2:** `check-matchdesk.py` 追加静态检查：补丁中以 `+` 开头（排除 `+++`）的行若匹配 `(setTitle:|actionWithTitle:|alertControllerWithTitle:|title\.text = )@"` 则失败并打印行；`MoonlightEmbedded.patch` 必须包含 `MatchDeskLabels.h`。
+- [x] **Step 3:** 运行两者 → FAIL；**Step 4:** 实现 Dart、`MoonlightBridge.m`、补丁；**Step 5:** 运行 → PASS。
 - [ ] **Step 6:** 推送后触发 IPA 构建验证编译：`gh workflow run ipad-prototype.yml -R Maximora-byte/matchdesk --ref design/session-chrome`；`gh run watch -R Maximora-byte/matchdesk` → success。
 - [ ] **Step 7:** `git commit -s -m "feat(iOS): localize the stream overlay and fade it when idle"` → PR（Phase D）。
 

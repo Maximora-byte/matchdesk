@@ -4,11 +4,15 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
+import 'package:flutter_hbb/common/matchdesk_device.dart';
+import 'package:flutter_hbb/common/matchdesk_device_selection.dart';
+import 'package:flutter_hbb/common/matchdesk_tokens.dart';
 import 'package:flutter_hbb/common/shared_state.dart';
 import 'package:flutter_hbb/common/widgets/dialog.dart';
 import 'package:flutter_hbb/common/widgets/login.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/widgets/remote_toolbar.dart';
+import 'package:flutter_hbb/mobile/widgets/windows_pc_profile_card.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/shortcut_model.dart';
@@ -444,6 +448,33 @@ void showWaylandKeyboardInputWarningDialog(
   unawaited(dialogFuture.whenComplete(() => dialogClosed = true));
 }
 
+bool _canSwitchToStreaming(String id) {
+  if (!MatchDeskDeviceSelection.workspaceMounted) return false;
+  var raw =
+      bind.getLocalFlutterOption(k: WindowsPcProfileCard.profileOptionKey);
+  if (raw.isEmpty) {
+    raw = bind.getLocalFlutterOption(
+        k: WindowsPcProfileCard.legacyProfileOptionKey);
+  }
+  return matchDeskStreamTarget(raw, id) != null &&
+      MatchDeskDeviceSelection.canStream(id);
+}
+
+Future<void> _switchToStreaming(
+    BuildContext context, String id, FFI ffi) async {
+  if (!context.mounted || !_canSwitchToStreaming(id)) return;
+  final route = ModalRoute.of(context);
+  if (route == null || !route.isCurrent) return;
+  if (await showConnEndAuditDialogCloseCanceled(ffi: ffi)) return;
+  final closed = await closeMobileConnection(
+      shouldClose: () => route.isCurrent && _canSwitchToStreaming(id));
+  if (!closed) return;
+  await route.completed;
+  if (MatchDeskDeviceSelection.canStream(id)) {
+    MatchDeskDeviceSelection.intent.value = (id: id, mode: MdMode.stream);
+  }
+}
+
 List<TTextMenu> toolbarControls(BuildContext context, String id, FFI ffi) {
   final ffiModel = ffi.ffiModel;
   final pi = ffiModel.pi;
@@ -588,6 +619,11 @@ List<TTextMenu> toolbarControls(BuildContext context, String id, FFI ffi) {
         child: Text(translate('Reset canvas')),
         onPressed: () => ffi.cursorModel.reset(),
         actionId: kShortcutActionResetCanvas));
+    if (_canSwitchToStreaming(id)) {
+      v.add(TTextMenu(
+          child: Text(translate('Switch to streaming')),
+          onPressed: () => unawaited(_switchToStreaming(context, id, ffi))));
+    }
   }
 
   // https://github.com/rustdesk/rustdesk/pull/9731
