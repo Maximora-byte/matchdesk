@@ -32,6 +32,7 @@ appimage/*.xz
 # flutter
 flutter/linux/build/**
 flutter/linux/cmake-build-debug/**
+flutter/tool/gallery/
 # flatpak
 flatpak/.flatpak-builder/**
 flatpak/ccache/**

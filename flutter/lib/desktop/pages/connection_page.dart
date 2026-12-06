@@ -18,6 +18,7 @@ import '../../common.dart' hide Dialog;
 import '../../common/formatter/id_formatter.dart';
 import '../../common/matchdesk_streaming.dart';
 import '../../common/widgets/matchdesk_mark.dart';
+import '../../common/widgets/matchdesk_workspace_backdrop.dart';
 import '../../common/widgets/peer_tab_page.dart';
 import '../../common/widgets/autocomplete.dart';
 import '../../mobile/widgets/matchdesk_wake_action.dart';
@@ -353,10 +354,12 @@ class _ConnectionPageState extends State<ConnectionPage>
                     const SizedBox(width: 16),
                     SizedBox(
                       width: 400,
-                      child: SingleChildScrollView(
-                        primary: false,
-                        padding: const EdgeInsets.only(top: 16),
-                        child: _buildDeviceWorkspace(),
+                      child: MatchDeskWorkspaceBackdrop(
+                        child: SingleChildScrollView(
+                          primary: false,
+                          padding: const EdgeInsets.only(top: 16),
+                          child: _buildDeviceWorkspace(),
+                        ),
                       ),
                     ),
                   ],

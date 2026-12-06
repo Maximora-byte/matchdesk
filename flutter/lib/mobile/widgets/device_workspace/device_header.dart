@@ -21,7 +21,7 @@ class DeviceHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final modes = MdModeColors.from(context);
+    final desktop = MdModeColors.from(context).of(MdMode.desktop);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -29,10 +29,21 @@ class DeviceHeader extends StatelessWidget {
           width: 48,
           height: 48,
           decoration: BoxDecoration(
-            color: modes.desktopContainer,
             borderRadius: BorderRadius.circular(MdRadius.md),
+            border: Border.all(color: desktop.onContainer.withOpacity(0.16)),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                desktop.container,
+                Color.alphaBlend(
+                  desktop.container.withOpacity(0.58),
+                  theme.colorScheme.surface,
+                ),
+              ],
+            ),
           ),
-          child: Icon(platformIcon, size: 24, color: modes.onDesktopContainer),
+          child: Icon(platformIcon, size: 24, color: desktop.onContainer),
         ),
         const SizedBox(width: MdSpace.md),
         Expanded(

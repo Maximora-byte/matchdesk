@@ -97,6 +97,42 @@ Finder _within(Finder tile, Type widget) =>
     find.descendant(of: tile, matching: find.byType(widget));
 
 void main() {
+  testWidgets('platform glyph stays legible over its layered tile',
+      (tester) async {
+    for (final theme in [MyTheme.lightTheme, MyTheme.darkTheme]) {
+      const platform = Icons.desktop_windows_outlined;
+      await tester.pumpWidget(MaterialApp(
+        theme: theme,
+        home: const Scaffold(
+          body: DeviceHeader(
+            title: 'Studio PC',
+            subtitle: 'Windows',
+            platformIcon: platform,
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      final glyph = find.byIcon(platform);
+      final tile = tester.widget<Container>(find.ancestor(
+        of: glyph,
+        matching: find.byWidgetPredicate((widget) =>
+            widget is Container && widget.decoration is BoxDecoration),
+      ));
+      final decoration = tile.decoration! as BoxDecoration;
+      expect(decoration.gradient, isA<LinearGradient>());
+      expect(decoration.border, isNotNull);
+      final foreground = tester.widget<Icon>(glyph).color!.computeLuminance();
+      for (final color in decoration.gradient!.colors) {
+        final background = color.computeLuminance();
+        final ratio = (foreground > background)
+            ? (foreground + 0.05) / (background + 0.05)
+            : (background + 0.05) / (foreground + 0.05);
+        expect(ratio, greaterThanOrEqualTo(4.5));
+      }
+    }
+  });
+
   testWidgets('online status text meets AA contrast over its tinted surface',
       (tester) async {
     final theme = MyTheme.lightTheme;

@@ -542,7 +542,8 @@ git -C $v diff --cached --binary --output="$repo\flutter\ios\Runner\MoonlightEmb
 | 记忆 | 同一设备第二次打开时首选模式＝上次使用模式 |
 | 会话 | 桌控"更多"里有"切换到串流"；iPad 串流工具条 4 秒后淡出、点一下恢复、中文显示 |
 
-- [ ] **Step 1:** 实现 gallery 测试；**Step 2:** 生成截图并逐项对照清单；**Step 3:** 全量回归 `& $F test`（在 `flutter\`）与 `py -3 -B scripts/check-matchdesk.py`；**Step 4:** `git commit -s -m "test(design): add a local design review gallery"` → PR（Phase E）。
+- [x] **Step 1:** 实现 gallery 测试；**Step 2:** 生成截图并逐项对照清单；**Step 3:** 全量回归 `& $F test`（在 `flutter\`）与 `py -3 -B scripts/check-matchdesk.py`；**Step 4:** `git commit -s -m "test(design): add a local design review gallery"` → PR（Phase E）。
+- 本地生成并像素复验 24 张截图。Windows 全量回归 259 通过、1 跳过，已有的 download_path_test.dart 符号链接用例因 errno 1314 失败。iPad 交互留待真机验收。
 
 ---
 
