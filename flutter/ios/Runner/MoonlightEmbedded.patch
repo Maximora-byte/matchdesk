@@ -1113,10 +1113,18 @@ index ba26549..1be1166 100644
  
  @end
 diff --git a/Limelight/Network/DiscoveryManager.m b/Limelight/Network/DiscoveryManager.m
-index a72df63..c262ec7 100644
+index a72df63..fd6c170 100644
 --- a/Limelight/Network/DiscoveryManager.m
 +++ b/Limelight/Network/DiscoveryManager.m
-@@ -23,7 +23,7 @@
+@@ -7,6 +7,7 @@
+ //
+ 
+ #import "DiscoveryManager.h"
++#import "MatchDeskLabels.h"
+ #import "CryptoManager.h"
+ #import "HttpManager.h"
+ #import "Utils.h"
+@@ -23,7 +24,7 @@
  @implementation DiscoveryManager {
      NSMutableArray* _hostQueue;
      NSMutableSet* _pausedHosts;
@@ -1125,7 +1133,7 @@ index a72df63..c262ec7 100644
      MDNSManager* _mdnsMan;
      NSOperationQueue* _opQueue;
      NSString* _uniqueId;
-@@ -127,6 +127,14 @@
+@@ -127,6 +128,14 @@
  }
  
  - (void) discoverHost:(NSString *)hostAddress withCallback:(void (^)(TemporaryHost *, NSString*))callback {
@@ -1140,14 +1148,14 @@ index a72df63..c262ec7 100644
      BOOL prohibitedAddress = [DiscoveryManager isProhibitedAddress:hostAddress];
      NSString* prohibitedAddressMessage = [NSString stringWithFormat: @"Moonlight only supports adding PCs on your local network on %s.",
      #if TARGET_OS_TV
-@@ -197,7 +205,9 @@
+@@ -197,7 +206,9 @@
          }
          
          if (![self addHostToDiscovery:host]) {
 -            callback(nil, @"Host information updated");
 +            // Use the stored host so an authenticated connection keeps its pinned certificate.
 +            TemporaryHost *existingHost = includeExisting ? [self getHostInDiscovery:host.uuid] : nil;
-+            callback(existingHost, existingHost != nil ? nil : @"Host information updated");
++            callback(existingHost, existingHost != nil ? nil : MatchDeskLabel(@"hostInfoUpdated", @"Host information updated"));
          } else {
              callback(host, nil);
          }
@@ -1175,10 +1183,15 @@ index 4d23846..331f252 100644
  @end
  
 diff --git a/Limelight/Network/HttpManager.m b/Limelight/Network/HttpManager.m
-index 39bd354..ef8ca64 100644
+index 39bd354..af10567 100644
 --- a/Limelight/Network/HttpManager.m
 +++ b/Limelight/Network/HttpManager.m
-@@ -11,6 +11,7 @@
+@@ -7,10 +7,12 @@
+ //
+ 
+ #import "HttpManager.h"
++#import "MatchDeskLabels.h"
+ #import "HttpRequest.h"
  #import "CryptoManager.h"
  #import "TemporaryApp.h"
  #import "ServerInfoResponse.h"
@@ -1186,7 +1199,7 @@ index 39bd354..ef8ca64 100644
  
  #include <libxml2/libxml/xmlreader.h>
  #include <string.h>
-@@ -22,6 +23,10 @@
+@@ -22,6 +24,10 @@
  #define LONG_TIMEOUT_SEC 60
  #define EXTRA_LONG_TIMEOUT_SEC 180
  
@@ -1197,7 +1210,7 @@ index 39bd354..ef8ca64 100644
  @implementation HttpManager {
      NSString* _urlSafeHostName;
      NSString* _baseHTTPURL;
-@@ -31,6 +36,9 @@
+@@ -31,6 +37,9 @@
      
      TemporaryHost *_host; // May be nil
      NSString* _baseHTTPSURL;
@@ -1207,7 +1220,7 @@ index 39bd354..ef8ca64 100644
  }
  
  + (NSData*) fixXmlVersion:(NSData*) xmlData {
-@@ -105,9 +113,32 @@
+@@ -105,24 +114,63 @@
      return YES;
  }
  
@@ -1240,8 +1253,10 @@ index 39bd354..ef8ca64 100644
 +    if (!request.request || _host.loopbackClosed) {
          if (request.response) {
              request.response.statusCode = EHOSTDOWN;
-             request.response.statusMessage = @"Host is unreachable";
-@@ -116,13 +147,29 @@
+-            request.response.statusMessage = @"Host is unreachable";
++            request.response.statusMessage = MatchDeskLabel(@"hostUnreachable", @"Host is unreachable");
+         }
+         
          return;
      }
  
@@ -1249,7 +1264,7 @@ index 39bd354..ef8ca64 100644
 +    if (request.matchDeskRequiresPairedHTTPS &&
 +        (_serverCert.length == 0 || ![requestURL.scheme isEqualToString:@"https"])) {
 +        request.response.statusCode = EACCES;
-+        request.response.statusMessage = @"A paired HTTPS connection is required for host privacy.";
++        request.response.statusMessage = MatchDeskLabel(@"pairedHttpsRequired", @"A paired HTTPS connection is required for host privacy.");
 +        return;
 +    }
 +
@@ -1273,7 +1288,7 @@ index 39bd354..ef8ca64 100644
          
          if (error != NULL) {
              Log(LOG_D, @"Connection error: %@", error);
-@@ -130,6 +177,9 @@
+@@ -130,6 +178,9 @@
          }
          else {
              Log(LOG_D, @"Received response: %@", response);
@@ -1283,7 +1298,7 @@ index 39bd354..ef8ca64 100644
  
              if (data != NULL) {
                  Log(LOG_D, @"\n\nReceived data: %@\n\n", [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]);
-@@ -142,13 +192,62 @@
+@@ -142,13 +193,62 @@
          }
          
          dispatch_semaphore_signal(requestLock);
@@ -1294,7 +1309,7 @@ index 39bd354..ef8ca64 100644
 +        if (_pairingRequestsCancelled && !pairingCleanup) {
 +            [urlSession invalidateAndCancel];
 +            request.response.statusCode = NSURLErrorCancelled;
-+            request.response.statusMessage = @"Pairing was cancelled.";
++            request.response.statusMessage = MatchDeskLabel(@"pairingCancelled", @"Pairing was cancelled.");
 +            return;
 +        }
 +        if (!pairingCleanup) {
@@ -1306,7 +1321,7 @@ index 39bd354..ef8ca64 100644
 +                    _pairingRequestTask = nil;
 +                    [urlSession invalidateAndCancel];
 +                    request.response.statusCode = ECANCELED;
-+                    request.response.statusMessage = @"The Tailnet route was closed.";
++                    request.response.statusMessage = MatchDeskLabel(@"tailnetClosed", @"The Tailnet route was closed.");
 +                    return;
 +                }
 +                [_host.loopbackSessions addObject:urlSession];
@@ -1342,13 +1357,13 @@ index 39bd354..ef8ca64 100644
 +            [request.response isKindOfClass:ServerInfoResponse.class] && request.response.statusCode == 200 &&
 +            ![[[(ServerInfoResponse *)request.response getStringTag:TAG_UNIQUE_ID] trim] isEqualToString:_host.uuid]) {
 +            request.response.statusCode = EHOSTUNREACH;
-+            request.response.statusMessage = @"The Sunshine host on this Tailnet route changed.";
++            request.response.statusMessage = MatchDeskLabel(@"tailnetHostChanged", @"The Sunshine host on this Tailnet route changed.");
 +            return;
 +        }
          
          // If the fallback error code was detected, issue the fallback request
          if (request.response.statusCode == request.fallbackError && request.fallbackRequest != NULL) {
-@@ -189,7 +288,7 @@
+@@ -189,7 +289,7 @@
  
  - (NSURLRequest*) newPairRequest:(NSData*)salt clientCert:(NSData*)clientCert {
      NSString* urlString = [NSString stringWithFormat:@"%@/pair?uniqueid=%@&devicename=%@&updateState=1&phrase=getservercert&salt=%@&clientcert=%@",
@@ -1357,7 +1372,7 @@ index 39bd354..ef8ca64 100644
      // This call blocks while waiting for the user to input the PIN on the PC
      return [self createRequestFromString:urlString timeout:EXTRA_LONG_TIMEOUT_SEC];
  }
-@@ -201,18 +300,18 @@
+@@ -201,18 +301,18 @@
  
  - (NSURLRequest*) newChallengeRequest:(NSData*)challenge {
      NSString* urlString = [NSString stringWithFormat:@"%@/pair?uniqueid=%@&devicename=%@&updateState=1&clientchallenge=%@",
@@ -1379,7 +1394,7 @@ index 39bd354..ef8ca64 100644
      return [self createRequestFromString:urlString timeout:NORMAL_TIMEOUT_SEC];
  }
  
-@@ -221,7 +320,7 @@
+@@ -221,7 +321,7 @@
          return nil;
      }
      
@@ -1388,7 +1403,7 @@ index 39bd354..ef8ca64 100644
      return [self createRequestFromString:urlString timeout:NORMAL_TIMEOUT_SEC];
  }
  
-@@ -281,6 +380,9 @@
+@@ -281,6 +381,9 @@
                             config.gamepadMask, config.gamepadMask,
                             !config.multiController ? 1 : 0,
                             LiGetLaunchUrlQueryParameters()];
@@ -1398,7 +1413,7 @@ index 39bd354..ef8ca64 100644
      Log(LOG_I, @"Requesting: %@", urlString);
      // This blocks while the app is launching
      return [self createRequestFromString:urlString timeout:LONG_TIMEOUT_SEC];
-@@ -349,39 +451,53 @@
+@@ -349,39 +452,53 @@
      return identityApp;
  }
  
@@ -1816,10 +1831,10 @@ index 33361fc..546c73d 100644
  
 diff --git a/Limelight/Stream/MatchDeskLabels.h b/Limelight/Stream/MatchDeskLabels.h
 new file mode 100644
-index 0000000..5083dfa
+index 0000000..b4040db
 --- /dev/null
 +++ b/Limelight/Stream/MatchDeskLabels.h
-@@ -0,0 +1,8 @@
+@@ -0,0 +1,16 @@
 +#pragma once
 +#import <Foundation/Foundation.h>
 +
@@ -1827,6 +1842,14 @@ index 0000000..5083dfa
 +    NSDictionary *labels = [NSUserDefaults.standardUserDefaults dictionaryForKey:@"MatchDeskStreamLabels"];
 +    NSString *value = labels[key];
 +    return [value isKindOfClass:NSString.class] && value.length > 0 ? value : fallback;
++}
++
++static inline NSString *MatchDeskLabelFormat(NSString *key, NSString *fallback) {
++    NSString *format = MatchDeskLabel(key, fallback);
++    NSString *remainder = [format stringByReplacingOccurrencesOfString:@"%@" withString:@""];
++    BOOL validFormat = format.length - remainder.length == 2 &&
++        [remainder rangeOfString:@"%"].location == NSNotFound;
++    return validFormat ? format : fallback;
 +}
 diff --git a/Limelight/Stream/MatchDeskVideoRates.h b/Limelight/Stream/MatchDeskVideoRates.h
 new file mode 100644
@@ -1925,18 +1948,19 @@ index 277d6fe..e10ce0e 100644
  - (NSString*) getStatsOverlayText;
  
 diff --git a/Limelight/Stream/StreamManager.m b/Limelight/Stream/StreamManager.m
-index e776fee..aee72f1 100644
+index e776fee..27869ae 100644
 --- a/Limelight/Stream/StreamManager.m
 +++ b/Limelight/Stream/StreamManager.m
-@@ -7,6 +7,7 @@
+@@ -7,6 +7,8 @@
  //
  
  #import "StreamManager.h"
++#import "MatchDeskLabels.h"
 +#import "MatchDeskVideoRates.h"
  #import "CryptoManager.h"
  #import "HttpManager.h"
  #import "Utils.h"
-@@ -17,14 +18,23 @@
+@@ -17,14 +19,23 @@
  #import "HttpRequest.h"
  #import "IdManager.h"
  
@@ -1961,7 +1985,7 @@ index e776fee..aee72f1 100644
  }
  
  - (id) initWithConfig:(StreamConfiguration*)config renderView:(UIView*)view connectionCallbacks:(id<ConnectionCallbacks>)callbacks {
-@@ -38,14 +48,23 @@
+@@ -38,14 +49,23 @@
  }
  
  - (void)main {
@@ -1989,13 +2013,13 @@ index e776fee..aee72f1 100644
      NSString* pairStatus = [serverInfoResp getStringTag:@"PairStatus"];
      NSString* appversion = [serverInfoResp getStringTag:@"appversion"];
      NSString* gfeVersion = [serverInfoResp getStringTag:@"GfeVersion"];
-@@ -65,6 +84,21 @@
+@@ -65,6 +85,21 @@
          return;
      }
      
 +    if (_config.matchDeskRequirePrivacy &&
 +        (!serverInfoRequest.matchDeskPairedHTTPSResponse || !serverInfoResp.matchDeskPrivacyStrict)) {
-+        [_callbacks launchFailed:@"This PC did not confirm a strict host privacy policy over its paired connection."];
++        [_callbacks launchFailed:MatchDeskLabel(@"privacyNotConfirmed", @"This PC did not confirm a strict host privacy policy over its paired connection.")];
 +        return;
 +    }
 +
@@ -2004,14 +2028,14 @@ index e776fee..aee72f1 100644
 +        [serverInfoResp.matchDeskCurrentGame isEqualToString:_config.appID];
 +    if (_config.matchDeskResumeOnly &&
 +        (!serverInfoRequest.matchDeskPairedHTTPSResponse || !sameRunningApp)) {
-+        [_callbacks launchFailed:@"The previous app is no longer running on the original paired host."];
++        [_callbacks launchFailed:MatchDeskLabel(@"previousAppGone", @"The previous app is no longer running on the original paired host.")];
 +        return;
 +    }
 +
      // Only perform this check on GFE (as indicated by MJOLNIR in state value)
      if ((_config.width > 4096 || _config.height > 4096) && [serverState containsString:@"MJOLNIR"]) {
          // Pascal added support for 8K HEVC encoding support. Maxwell 2 could encode HEVC but only up to 4K.
-@@ -81,24 +115,48 @@
+@@ -81,24 +116,48 @@
      _config.gfeVersion = gfeVersion;
      
      // resumeApp and launchApp handle calling launchFailed
@@ -2038,7 +2062,7 @@ index e776fee..aee72f1 100644
      
 -    // Populate RTSP session URL from launch/resume response
 +    if (_config.matchDeskRequirePrivacy && !privacyConfirmed) {
-+        [_callbacks launchFailed:@"The host did not return a valid privacy-confirmed stream."];
++        [_callbacks launchFailed:MatchDeskLabel(@"invalidPrivacyStream", @"The host did not return a valid privacy-confirmed stream.")];
 +        return;
 +    }
 +
@@ -2047,7 +2071,7 @@ index e776fee..aee72f1 100644
 +        NSURLComponents *session = [NSURLComponents componentsWithString:sessionUrl];
 +        const char *lastColon = strrchr(sessionUrl.UTF8String, ':');
 +        if (session.port.integerValue != 48010 || lastColon == NULL || strtol(lastColon + 1, NULL, 10) != 48010) {
-+            [_callbacks launchFailed:@"The Tailnet route requires Sunshine's default RTSP port (48010)."];
++            [_callbacks launchFailed:MatchDeskLabel(@"tailnetRtspPort", @"The Tailnet route requires Sunshine's default RTSP port (48010).")];
 +            return;
 +        }
 +    }
@@ -2064,7 +2088,7 @@ index e776fee..aee72f1 100644
          VideoDecoderRenderer* renderer = [[VideoDecoderRenderer alloc] initWithView:self->_renderView callbacks:self->_callbacks streamAspectRatio:(float)self->_config.width / (float)self->_config.height useFramePacing:self->_config.useFramePacing];
          self->_connection = [[Connection alloc] initWithConfig:self->_config renderer:renderer connectionCallbacks:self->_callbacks];
          NSOperationQueue* opQueue = [[NSOperationQueue alloc] init];
-@@ -108,12 +166,50 @@
+@@ -108,12 +167,50 @@
  
  - (void) stopStream
  {
@@ -2118,7 +2142,7 @@ index e776fee..aee72f1 100644
      NSString *gameSession = [launchResp getStringTag:@"gamesession"];
      if (![launchResp isStatusOk]) {
          [_callbacks launchFailed:launchResp.statusMessage];
-@@ -125,13 +221,21 @@
+@@ -125,13 +222,21 @@
          return FALSE;
      }
      
@@ -2143,14 +2167,14 @@ index e776fee..aee72f1 100644
      NSString* resume = [resumeResp getStringTag:@"resume"];
      if (![resumeResp isStatusOk]) {
          [_callbacks launchFailed:resumeResp.statusMessage];
-@@ -143,7 +247,16 @@
+@@ -143,7 +248,16 @@
          return FALSE;
      }
      
 -    *sessionUrl = [resumeResp getStringTag:@"sessionUrl0"];
 +    if (_config.matchDeskResumeOnly &&
 +        (!request.matchDeskPairedHTTPSResponse || !resumeResp.matchDeskResumeSucceeded)) {
-+        [_callbacks launchFailed:@"The original paired host did not resume the stream."];
++        [_callbacks launchFailed:MatchDeskLabel(@"resumeRefused", @"The original paired host did not resume the stream.")];
 +        return NO;
 +    }
 +    *sessionUrl = _config.matchDeskRequirePrivacy
@@ -2161,7 +2185,7 @@ index e776fee..aee72f1 100644
      return TRUE;
  }
  
-@@ -178,13 +291,20 @@
+@@ -178,13 +292,20 @@
          hostProcessingString = @"";
      }
      
@@ -2258,7 +2282,7 @@ index 5461ec9..9d219e7 100644
 +
  @end
 diff --git a/Limelight/ViewControllers/MainFrameViewController.m b/Limelight/ViewControllers/MainFrameViewController.m
-index 169bb13..8f4bc20 100644
+index 169bb13..aeb1df2 100644
 --- a/Limelight/ViewControllers/MainFrameViewController.m
 +++ b/Limelight/ViewControllers/MainFrameViewController.m
 @@ -8,8 +8,11 @@
@@ -2368,7 +2392,7 @@ index 169bb13..8f4bc20 100644
 +
 +    [info populateHost:host];
 +    if (host.uuid.length == 0 || host.isNvidiaServerSoftware) {
-+        callback(nil, @"The Tailnet route requires a Sunshine server.");
++        callback(nil, MatchDeskLabel(@"tailnetNeedsSunshine", @"The Tailnet route requires a Sunshine server."));
 +        return;
 +    }
 +    // Use the pin for the UUID that answered through the selected bridge.
@@ -2386,7 +2410,7 @@ index 169bb13..8f4bc20 100644
 +- (void)resolveEmbeddedHost {
 +    NSString *address = _embeddedAddress;
 +    _embeddedAddress = nil;
-+    self.navigationItem.prompt = [NSString stringWithFormat:@"Looking for %@…", address];
++    self.navigationItem.prompt = [NSString stringWithFormat:MatchDeskLabelFormat(@"lookingFor", @"Looking for %@…"), address];
 +    [self disableNavigation];
 +    hostScrollView.userInteractionEnabled = NO;
 +    self.collectionView.userInteractionEnabled = NO;
@@ -2413,7 +2437,7 @@ index 169bb13..8f4bc20 100644
 +                        TemporaryApp *app = [[TemporaryApp alloc] init];
 +                        app.host = host;
 +                        app.id = controller.matchDeskResumeAppId;
-+                        app.name = @"Previous stream";
++                        app.name = MatchDeskLabel(@"previousStream", @"Previous stream");
 +                        [controller prepareToStreamApp:app];
 +                        controller->_streamConfig.host = address;
 +                        controller->_streamConfig.serverCert = certificate;
@@ -2421,8 +2445,8 @@ index 169bb13..8f4bc20 100644
 +                        return;
 +                    }
 +
-+                    UIAlertController *failure = [UIAlertController alertControllerWithTitle:@"Could Not Resume Stream"
-+                        message:@"The original paired Sunshine host could not be verified."
++                    UIAlertController *failure = [UIAlertController alertControllerWithTitle:MatchDeskLabel(@"couldNotResume", @"Could Not Resume Stream")
++                        message:MatchDeskLabel(@"resumeHostUnverified", @"The original paired Sunshine host could not be verified.")
 +                        preferredStyle:UIAlertControllerStyleAlert];
 +                    [failure addAction:[UIAlertAction actionWithTitle:MatchDeskLabel(@"ok", @"OK") style:UIAlertActionStyleDefault
 +                        handler:^(__kindof UIAlertAction *action) { [weakSelf returnToRustDesk]; }]];
@@ -2442,8 +2466,8 @@ index 169bb13..8f4bc20 100644
 +                    return;
 +                }
 +
-+                UIAlertController *failure = [UIAlertController alertControllerWithTitle:@"Could Not Reach Sunshine"
-+                    message:error ?: @"Check that Sunshine is running and this iPad can reach the entered address."
++                UIAlertController *failure = [UIAlertController alertControllerWithTitle:MatchDeskLabel(@"couldNotReachSunshine", @"Could Not Reach Sunshine")
++                    message:error ?: MatchDeskLabel(@"checkSunshineReachable", @"Check that Sunshine is running and this iPad can reach the entered address.")
 +                    preferredStyle:UIAlertControllerStyleAlert];
 +                [failure addAction:[UIAlertAction actionWithTitle:MatchDeskLabel(@"ok", @"OK") style:UIAlertActionStyleDefault handler:nil]];
 +                [[controller activeViewController] presentViewController:failure animated:YES completion:nil];
@@ -2461,14 +2485,16 @@ index 169bb13..8f4bc20 100644
      // Needs to be synchronous to ensure the alert is shown before any potential
      // failure callback could be invoked.
      dispatch_sync(dispatch_get_main_queue(), ^{
+-        self->_pairAlert = [UIAlertController alertControllerWithTitle:@"Pairing"
+-                                                               message:[NSString stringWithFormat:@"Enter the following PIN on the host machine: %@\n\nIf your host PC is running Sunshine, navigate to the Sunshine web UI to enter the PIN.", PIN]
 +        if (self->_leavingEmbedded) {
 +            return;
 +        }
-         self->_pairAlert = [UIAlertController alertControllerWithTitle:@"Pairing"
--                                                               message:[NSString stringWithFormat:@"Enter the following PIN on the host machine: %@\n\nIf your host PC is running Sunshine, navigate to the Sunshine web UI to enter the PIN.", PIN]
-+                                                               message:[NSString stringWithFormat:@"Enter the following PIN on the host machine: %@\n\nIf your host PC is running Sunshine, navigate to the Sunshine web UI to enter the PIN. If this device appears more than once, choose its newest request.", PIN]
++        self->_pairAlert = [UIAlertController alertControllerWithTitle:MatchDeskLabel(@"pairing", @"Pairing")
++                                                               message:[NSString stringWithFormat:@"%@\n\n%@", [NSString stringWithFormat:MatchDeskLabelFormat(@"pairingPin", @"Enter the following PIN on the host machine: %@"), PIN], MatchDeskLabel(@"pairingSunshineHint", @"If your host PC is running Sunshine, navigate to the Sunshine web UI to enter the PIN. If this device appears more than once, choose its newest request.")]
                                                          preferredStyle:UIAlertControllerStyleAlert];
-         [self->_pairAlert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleDestructive handler:^(UIAlertAction* action) {
+-        [self->_pairAlert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleDestructive handler:^(UIAlertAction* action) {
++        [self->_pairAlert addAction:[UIAlertAction actionWithTitle:MatchDeskLabel(@"cancel", @"Cancel") style:UIAlertActionStyleDestructive handler:^(UIAlertAction* action) {
              self->_pairAlert = nil;
 +            if (self->_embeddedPairManager != nil) {
 +                [self returnToRustDesk];
@@ -2568,7 +2594,7 @@ index 169bb13..8f4bc20 100644
  #if !TARGET_OS_TV
 -    [self->_upButton setTitle:@"Select New Host"];
 +    if (_embeddedLoopbackHost == nil) {
-+        [self->_upButton setTitle:@"Select New Host"];
++        [self->_upButton setTitle:MatchDeskLabel(@"selectNewHost", @"Select New Host")];
 +    }
  #endif
  }
@@ -2578,7 +2604,7 @@ index 169bb13..8f4bc20 100644
          self.title = _selectedHost.name;
      }
 +    else if (_embeddedLoopbackHost != nil) {
-+        self.title = @"Sunshine over Tailnet";
++        self.title = MatchDeskLabel(@"sunshineOverTailnet", @"Sunshine over Tailnet");
 +    }
      else if ([hostList count] == 0) {
          self.title = @"Searching for PCs on your network...";
@@ -2621,6 +2647,15 @@ index 169bb13..8f4bc20 100644
          [self hostLongClicked:host view:view];
          return;
      }
+@@ -390,7 +629,7 @@ static NSMutableSet* hostList;
+                         return;
+                     }
+                     
+-                    UIAlertController* applistAlert = [UIAlertController alertControllerWithTitle:@"Connection Failed"
++                    UIAlertController* applistAlert = [UIAlertController alertControllerWithTitle:MatchDeskLabel(@"connectionFailed", @"Connection Failed")
+                                                                             message:serverInfoResp.statusMessage
+                                                                                    preferredStyle:UIAlertControllerStyleAlert];
+                     [Utils addHelpOptionToDialog:applistAlert];
 @@ -420,7 +659,18 @@ static NSMutableSet* hostList;
                      // Polling the server while pairing causes the server to screw up
                      [self->_discMan stopDiscoveryBlocking];
@@ -2978,7 +3013,7 @@ index 1a79162..81586c2 100644
  @interface SettingsViewController : UIViewController
  @property (strong, nonatomic) IBOutlet UILabel *bitrateLabel;
 diff --git a/Limelight/ViewControllers/StreamFrameViewController.m b/Limelight/ViewControllers/StreamFrameViewController.m
-index a4c8f34..2062365 100644
+index a4c8f34..317a321 100644
 --- a/Limelight/ViewControllers/StreamFrameViewController.m
 +++ b/Limelight/ViewControllers/StreamFrameViewController.m
 @@ -12,6 +12,8 @@
@@ -3041,7 +3076,7 @@ index a4c8f34..2062365 100644
 +        marker.clipsToBounds = YES;
 +        marker.userInteractionEnabled = YES;
 +        marker.isAccessibilityElement = YES;
-+        marker.accessibilityHint = @"Drag to move this control.";
++        marker.accessibilityHint = MatchDeskLabel(@"dragToMove", @"Drag to move this control.");
 +        [marker addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(moveMarker:)]];
 +        _markers[key] = marker;
 +        [self addSubview:marker];
@@ -3060,7 +3095,7 @@ index a4c8f34..2062365 100644
 +    UIButton *save = [self editorButton:MatchDeskLabel(@"save", @"Save") action:@selector(save)];
 +    save.backgroundColor = [UIColor colorWithRed:35.0/255 green:85.0/255 blue:216.0/255 alpha:1];
 +    [save setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-+    save.accessibilityHint = @"Apply this layout to the next stream for this game.";
++    save.accessibilityHint = MatchDeskLabel(@"applyLayoutHint", @"Apply this layout to the next stream for this game.");
 +    UIStackView *bar = [[UIStackView alloc] initWithArrangedSubviews:@[title, cancel, reset, save]];
 +    bar.spacing = 8;
 +    bar.alignment = UIStackViewAlignmentCenter;
@@ -3422,7 +3457,7 @@ index a4c8f34..2062365 100644
 +    NSDictionary<NSString *, NSValue *> *frames = [_streamView matchDeskControlFrames];
 +    if (frames.count == 0) {
 +        UIAlertController *notice = [UIAlertController alertControllerWithTitle:MatchDeskLabel(@"touchControlsHidden", @"Touch controls are hidden")
-+                message:@"Choose Basic or Full and reconnect to edit visible controls."
++                message:MatchDeskLabel(@"chooseBasicOrFull", @"Choose Basic or Full and reconnect to edit visible controls.")
 +                preferredStyle:UIAlertControllerStyleAlert];
 +        __weak typeof(self) weakSelf = self;
 +        [notice addAction:[UIAlertAction actionWithTitle:MatchDeskLabel(@"ok", @"OK") style:UIAlertActionStyleDefault
@@ -3487,7 +3522,7 @@ index a4c8f34..2062365 100644
 +    if (profileKey != nil && !_settings.absoluteTouchMode) {
 +        NSDictionary *profile = [NSUserDefaults.standardUserDefaults dictionaryForKey:profileKey];
 +        NSNumber *layout = profile[@"layout"];
-+        NSArray<NSString *> *names = @[@"Use global layout", @"Off", @"Automatic", @"Basic", @"Full"];
++        NSArray<NSString *> *names = @[MatchDeskLabel(@"layoutGlobal", @"Use global layout"), MatchDeskLabel(@"layoutOff", @"Off"), MatchDeskLabel(@"layoutAuto", @"Automatic"), MatchDeskLabel(@"layoutBasic", @"Basic"), MatchDeskLabel(@"layoutFull", @"Full")];
 +        NSMutableArray<UIMenuElement *> *layouts = [NSMutableArray array];
 +        for (NSUInteger index = 0; index < names.count; index++) {
 +            NSNumber *choice = index == 0 ? nil : @(index - 1);
@@ -3501,23 +3536,23 @@ index a4c8f34..2062365 100644
 +        }
 +
 +        BOOL mirrored = [profile[@"mirror"] boolValue];
-+        UIAction *mirror = [UIAction actionWithTitle:@"Put movement controls on right" image:nil identifier:nil handler:^(__kindof UIAction *action) {
++        UIAction *mirror = [UIAction actionWithTitle:MatchDeskLabel(@"mirrorControls", @"Put movement controls on right") image:nil identifier:nil handler:^(__kindof UIAction *action) {
 +            [weakSelf saveMatchDeskTouchValue:@(!mirrored) forKey:@"mirror"];
 +        }];
 +        mirror.state = mirrored ? UIMenuElementStateOn : UIMenuElementStateOff;
 +        [layouts addObject:mirror];
 +
 +        BOOL swap = profile[@"swap"] != nil ? [profile[@"swap"] boolValue] : self.streamConfig.swapABXYButtons;
-+        UIAction *swapButtons = [UIAction actionWithTitle:@"Swap A/B and X/Y" image:nil identifier:nil handler:^(__kindof UIAction *action) {
++        UIAction *swapButtons = [UIAction actionWithTitle:MatchDeskLabel(@"swapFaceButtons", @"Swap A/B and X/Y") image:nil identifier:nil handler:^(__kindof UIAction *action) {
 +            [weakSelf saveMatchDeskTouchValue:@(!swap) forKey:@"swap"];
 +        }];
 +        swapButtons.state = swap ? UIMenuElementStateOn : UIMenuElementStateOff;
 +        [layouts addObject:swapButtons];
-+        [layouts addObject:[UIAction actionWithTitle:@"Move controls…" image:nil identifier:nil handler:^(__kindof UIAction *action) {
++        [layouts addObject:[UIAction actionWithTitle:MatchDeskLabel(@"moveControls", @"Move controls…") image:nil identifier:nil handler:^(__kindof UIAction *action) {
 +            [weakSelf openMatchDeskTouchEditor];
 +        }]];
 +        if (profile.count > 0) {
-+            [layouts addObject:[UIAction actionWithTitle:@"Reset this game's controls" image:nil identifier:nil handler:^(__kindof UIAction *action) {
++            [layouts addObject:[UIAction actionWithTitle:MatchDeskLabel(@"resetGameControls", @"Reset this game's controls") image:nil identifier:nil handler:^(__kindof UIAction *action) {
 +                [weakSelf showMatchDeskToolbar];
 +                [NSUserDefaults.standardUserDefaults removeObjectForKey:profileKey];
 +                [weakSelf updateMatchDeskStreamMenu];
@@ -3578,7 +3613,7 @@ index a4c8f34..2062365 100644
 +        NSString *text = [_streamMan getStatsOverlayText];
 +#if !TARGET_OS_TV
 +        if (text == nil && _matchDeskStreamToolbar != nil) {
-+            text = @"Collecting streaming statistics…";
++            text = MatchDeskLabel(@"collectingStats", @"Collecting streaming statistics…");
 +        }
 +#endif
 +        [self updateOverlayText:text];
@@ -4123,10 +4158,18 @@ index 2cc29d2..d10e3d6 100644
  @end
  
 diff --git a/Limelight/Network/PairManager.m b/Limelight/Network/PairManager.m
-index bac91b8..a567998 100644
+index bac91b8..5e19071 100644
 --- a/Limelight/Network/PairManager.m
 +++ b/Limelight/Network/PairManager.m
-@@ -29,6 +29,11 @@
+@@ -7,6 +7,7 @@
+ //
+ 
+ #import "PairManager.h"
++#import "MatchDeskLabels.h"
+ #import "CryptoManager.h"
+ #import "Utils.h"
+ #import "HttpResponse.h"
+@@ -29,6 +30,11 @@
      return self;
  }
  
@@ -4138,7 +4181,7 @@ index bac91b8..a567998 100644
  - (void) main {
      // We have to call startPairing before calling any other _callback functions
      NSString* PIN = [self generatePIN];
-@@ -37,7 +42,10 @@
+@@ -37,16 +43,19 @@
      ServerInfoResponse* serverInfoResp = [[ServerInfoResponse alloc] init];
      [_httpManager executeRequestSynchronously:[HttpRequest requestForResponse:serverInfoResp withUrlRequest:[_httpManager newServerInfoRequest:false]
                                                 fallbackError:401 fallbackRequest:[_httpManager newHttpServerInfoRequest]]];
@@ -4150,7 +4193,9 @@ index bac91b8..a567998 100644
          if (![[serverInfoResp getStringTag:@"PairStatus"] isEqual:@"1"]) {
              NSString* appversion = [serverInfoResp getStringTag:@"appversion"];
              if (appversion == nil) {
-@@ -46,7 +54,7 @@
+-                [_callback pairFailed:@"Missing XML element"];
++                [_callback pairFailed:MatchDeskLabel(@"pairingXmlMissing", @"Missing XML element")];
+                 return;
              }            
              [self initiatePairWithPin:PIN forServerMajorVersion:[[appversion substringToIndex:1] intValue] withState:[serverInfoResp getStringTag:@"state"]];
          } else {
@@ -4159,7 +4204,7 @@ index bac91b8..a567998 100644
          }
      }
      else {
-@@ -57,7 +65,7 @@
+@@ -57,7 +66,7 @@
  - (void) finishPairing:(UIBackgroundTaskIdentifier)bgId
             forResponse:(HttpResponse*)resp
       withFallbackError:(NSString*)errorMsg {
@@ -4168,7 +4213,7 @@ index bac91b8..a567998 100644
      
      if (bgId != UIBackgroundTaskInvalid) {
          [[UIApplication sharedApplication] endBackgroundTask:bgId];
-@@ -72,6 +80,10 @@
+@@ -72,6 +81,10 @@
  }
  
  - (void) finishPairing:(UIBackgroundTaskIdentifier)bgId withSuccess:(NSData*)derCertBytes {
@@ -4179,7 +4224,81 @@ index bac91b8..a567998 100644
      if (bgId != UIBackgroundTaskInvalid) {
          [[UIApplication sharedApplication] endBackgroundTask:bgId];
      }
-@@ -212,7 +224,7 @@
+@@ -99,17 +112,17 @@
+     if (![self verifyResponseStatus:pairResp]) {
+         // GFE does not allow pairing while a server is busy, but Sunshine does. We give it a try and display the busy error if it fails.
+         if ([state hasSuffix:@"_SERVER_BUSY"]) {
+-            [self finishPairing:bgId forResponse:pairResp withFallbackError:@"You cannot pair while a previous session is still running on the host PC. Quit any running games or reboot the host PC, then try pairing again."];
++            [self finishPairing:bgId forResponse:pairResp withFallbackError:MatchDeskLabel(@"pairingWhileStreaming", @"You cannot pair while a previous session is still running on the host PC. Quit any running games or reboot the host PC, then try pairing again.")];
+         }
+         else {
+-            [self finishPairing:bgId forResponse:pairResp withFallbackError:@"Pairing was declined by the target."];
++            [self finishPairing:bgId forResponse:pairResp withFallbackError:MatchDeskLabel(@"pairingDeclined", @"Pairing was declined by the target.")];
+         }
+         return;
+     }
+     
+     NSString* plainCert = [pairResp getStringTag:@"plaincert"];
+     if ([plainCert length] == 0) {
+-        [self finishPairing:bgId forResponse:pairResp withFallbackError:@"Another pairing attempt is already in progress."];
++        [self finishPairing:bgId forResponse:pairResp withFallbackError:MatchDeskLabel(@"pairingInProgress", @"Another pairing attempt is already in progress.")];
+         return;
+     }
+     
+@@ -137,7 +150,7 @@
+     HttpResponse* challengeResp = [[HttpResponse alloc] init];
+     [_httpManager executeRequestSynchronously:[HttpRequest requestForResponse:challengeResp withUrlRequest:[_httpManager newChallengeRequest:encryptedChallenge]]];
+     if (![self verifyResponseStatus:challengeResp]) {
+-        [self finishPairing:bgId forResponse:challengeResp withFallbackError:@"Pairing stage #2 failed"];
++        [self finishPairing:bgId forResponse:challengeResp withFallbackError:MatchDeskLabel(@"pairingStage2Failed", @"Pairing stage #2 failed")];
+         return;
+     }
+     
+@@ -166,7 +179,7 @@
+     HttpResponse* secretResp = [[HttpResponse alloc] init];
+     [_httpManager executeRequestSynchronously:[HttpRequest requestForResponse:secretResp withUrlRequest:[_httpManager newChallengeRespRequest:challengeRespEncrypted]]];
+     if (![self verifyResponseStatus:secretResp]) {
+-        [self finishPairing:bgId forResponse:secretResp withFallbackError:@"Pairing stage #3 failed"];
++        [self finishPairing:bgId forResponse:secretResp withFallbackError:MatchDeskLabel(@"pairingStage3Failed", @"Pairing stage #3 failed")];
+         return;
+     }
+     
+@@ -175,7 +188,7 @@
+     NSData* serverSignature = [serverSecretResp subdataWithRange:NSMakeRange(16, serverSecretResp.length - 16)];
+     
+     if (![cryptoMan verifySignature:serverSecret withSignature:serverSignature andCert:[Utils hexToBytes:plainCert]]) {
+-        [self finishPairing:bgId forResponse:secretResp withFallbackError:@"Server certificate invalid"];
++        [self finishPairing:bgId forResponse:secretResp withFallbackError:MatchDeskLabel(@"pairingCertificateInvalid", @"Server certificate invalid")];
+         return;
+     }
+     
+@@ -188,7 +201,7 @@
+         serverChallengeRespHash = [cryptoMan SHA1HashData: serverChallengeRespHashInput];
+     }
+     if (![serverChallengeRespHash isEqual:serverResponse]) {
+-        [self finishPairing:bgId forResponse:secretResp withFallbackError:@"Incorrect PIN"];
++        [self finishPairing:bgId forResponse:secretResp withFallbackError:MatchDeskLabel(@"incorrectPin", @"Incorrect PIN")];
+         return;
+     }
+     
+@@ -196,14 +209,14 @@
+     HttpResponse* clientSecretResp = [[HttpResponse alloc] init];
+     [_httpManager executeRequestSynchronously:[HttpRequest requestForResponse:clientSecretResp withUrlRequest:[_httpManager newClientSecretRespRequest:[Utils bytesToHex:clientPairingSecret]]]];
+     if (![self verifyResponseStatus:clientSecretResp]) {
+-        [self finishPairing:bgId forResponse:clientSecretResp withFallbackError:@"Pairing stage #4 failed"];
++        [self finishPairing:bgId forResponse:clientSecretResp withFallbackError:MatchDeskLabel(@"pairingStage4Failed", @"Pairing stage #4 failed")];
+         return;
+     }
+     
+     HttpResponse* clientPairChallengeResp = [[HttpResponse alloc] init];
+     [_httpManager executeRequestSynchronously:[HttpRequest requestForResponse:clientPairChallengeResp withUrlRequest:[_httpManager newPairChallenge]]];
+     if (![self verifyResponseStatus:clientPairChallengeResp]) {
+-        [self finishPairing:bgId forResponse:clientPairChallengeResp withFallbackError:@"Pairing stage #5 failed"];
++        [self finishPairing:bgId forResponse:clientPairChallengeResp withFallbackError:MatchDeskLabel(@"pairingStage5Failed", @"Pairing stage #5 failed")];
+         return;
+     }
+     
+@@ -212,7 +225,7 @@
  
  // Caller calls finishPairing for us on failure
  - (BOOL) verifyResponseStatus:(HttpResponse*)resp {

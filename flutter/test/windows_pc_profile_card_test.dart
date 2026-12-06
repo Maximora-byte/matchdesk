@@ -4,27 +4,13 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_hbb/common/matchdesk_native_labels.dart';
 import 'package:flutter_hbb/common/matchdesk_tokens.dart';
 import 'package:flutter_hbb/mobile/widgets/windows_pc_profile_card.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _channel = MethodChannel('rustdesk/moonlight');
-const _streamLabels = {
-  'back': 'Back',
-  'performanceOverlay': 'Performance overlay',
-  'touchLayout': 'Touch layout',
-  'cancel': 'Cancel',
-  'reset': 'Reset',
-  'save': 'Save',
-  'ok': 'OK',
-  'touchControlsHidden': 'Touch controls are hidden',
-  'privacyConfirmed': 'Host privacy confirmed',
-  'pairingFailed': 'Pairing failed',
-  'couldNotPairWithSunshine': 'Could not pair with Sunshine.',
-  'couldNotVerifySunshinePairing':
-      'Could not verify the existing pairing with Sunshine.',
-  'streamControls': 'Stream controls',
-};
+const _streamLabels = kMatchDeskNativeLabelSources;
 
 Future<void> _chooseDeviceAction(WidgetTester tester, String action) async {
   await tester.tap(find.byTooltip('More actions'));

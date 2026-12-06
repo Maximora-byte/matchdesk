@@ -9,6 +9,7 @@ import '../../common/formatter/id_formatter.dart';
 import '../../common/matchdesk_device.dart';
 import '../../common/matchdesk_device_selection.dart';
 import '../../common/matchdesk_stream_profile.dart';
+import '../../common/matchdesk_native_labels.dart';
 import '../../common/matchdesk_streaming.dart';
 import '../../common/matchdesk_tokens.dart';
 import 'device_workspace/device_header.dart';
@@ -1103,22 +1104,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
         useTailnet: profile.useTailnet,
         profile: profile.streamProfile,
         resume: resume,
-        labels: {
-          'back': tr('Back'),
-          'performanceOverlay': tr('Performance overlay'),
-          'touchLayout': tr('Touch layout'),
-          'cancel': tr('Cancel'),
-          'reset': tr('Reset'),
-          'save': tr('Save'),
-          'ok': tr('OK'),
-          'touchControlsHidden': tr('Touch controls are hidden'),
-          'privacyConfirmed': tr('Host privacy confirmed'),
-          'pairingFailed': tr('Pairing failed'),
-          'couldNotPairWithSunshine': tr('Could not pair with Sunshine.'),
-          'couldNotVerifySunshinePairing':
-              tr('Could not verify the existing pairing with Sunshine.'),
-          'streamControls': tr('Stream controls'),
-        },
+        labels: matchDeskNativeLabels(tr),
         openFilesTitle: widget.connectFiles == null
             ? null
             : widget.translate('Leave stream and transfer files'),

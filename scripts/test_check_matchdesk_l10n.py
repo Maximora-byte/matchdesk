@@ -33,6 +33,11 @@ class MatchDeskL10nTest(unittest.TestCase):
 
         self.assertEqual(self.checker.collect_call_keys(dart), {"Open", "https://example.com"})
 
+    def test_collects_double_quoted_english_with_apostrophes(self):
+        dart = '''tr("Reset this game's controls"); tr("Dynamic $value")'''
+
+        self.assertEqual(self.checker.collect_call_keys(dart), {"Reset this game's controls"})
+
     def test_reports_missing_translation_key(self):
         rust = '        ("Stream", "串流"),\n'
 

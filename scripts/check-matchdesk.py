@@ -15,40 +15,17 @@ def check_moonlight_labels(patch: Path) -> bool:
     if not has_labels_header:
         print(f"{patch.name}: missing Limelight/Stream/MatchDeskLabels.h")
 
-    # Existing host picker and touch layout labels outside the toolbar label map.
-    legacy_titles = {
-        (
-            "Limelight/ViewControllers/MainFrameViewController.m",
-            'alertControllerWithTitle:@"Could Not Resume Stream"',
-        ),
-        (
-            "Limelight/ViewControllers/MainFrameViewController.m",
-            'alertControllerWithTitle:@"Could Not Reach Sunshine"',
-        ),
-        (
-            "Limelight/ViewControllers/MainFrameViewController.m",
-            'setTitle:@"Select New Host"',
-        ),
-        (
-            "Limelight/ViewControllers/StreamFrameViewController.m",
-            'actionWithTitle:@"Put movement controls on right"',
-        ),
-        (
-            "Limelight/ViewControllers/StreamFrameViewController.m",
-            'actionWithTitle:@"Swap A/B and X/Y"',
-        ),
-        (
-            "Limelight/ViewControllers/StreamFrameViewController.m",
-            'actionWithTitle:@"Move controls…"',
-        ),
-        (
-            "Limelight/ViewControllers/StreamFrameViewController.m",
-            "actionWithTitle:@\"Reset this game's controls\"",
-        ),
-    }
+    labels_source = ROOT / "flutter/lib/common/matchdesk_native_labels.dart"
+    manifest = labels_source.read_text(encoding="utf-8").split("};", 1)[0]
+    label_keys = set(re.findall(r"""'(\w+)'\s*:\s*['"]""", manifest))
+    label_call = re.compile(r'MatchDeskLabel(?:Format)?\s*\(\s*@"(\w+)"')
+    raw_literal = r'@"(?:[^"\\]|\\.)*[A-Za-z]{2,}(?:[^"\\]|\\.)*"'
     title_literal = re.compile(
-        r'(?:\b(?:setTitle|initWithTitle|actionWithTitle|alertControllerWithTitle)\s*:|'
-        r'\b(?:title\.text|accessibilityLabel)\s*=)\s*@"[^"]*"'
+        r'(?:\b(?:setTitle|initWithTitle|actionWithTitle|alertControllerWithTitle|'
+        r'menuWithTitle|message|launchFailed|pairFailed|withFallbackError)\s*:\s*|'
+        r'(?:\b(?:title\.text|accessibilityLabel|accessibilityHint|prompt|self\.title|'
+        r'statusMessage)\b|\.name\b)\s*=\s*|'
+        r'@\[\s*(?=@"[A-Z]))' + raw_literal
     )
     current_path = ""
     passed = has_labels_header
@@ -57,12 +34,15 @@ def check_moonlight_labels(patch: Path) -> bool:
             current_path = line.removeprefix("+++ b/").rstrip()
         if not line.startswith("+") or line.startswith("+++"):
             continue
-        for match in title_literal.finditer(line):
-            title = (current_path, match.group())
-            if title in legacy_titles:
-                legacy_titles.remove(title)
-                continue
-            print(f"{patch.name}:{index}: localize native stream title: {line}")
+        for match in label_call.finditer(line):
+            if match[1] not in label_keys:
+                print(f"{patch.name}:{index}: unknown native stream label: {match[1]}")
+                passed = False
+        # MatchDesk preserves Moonlight's technical performance readouts.
+        if current_path == "Limelight/Stream/StreamManager.m" and "received FPS" in line:
+            continue
+        if title_literal.search(line):
+            print(f"{patch.name}:{index}: localize native stream text: {line}")
             passed = False
     return passed
 
@@ -83,6 +63,7 @@ def main() -> int:
     checks = (
         ("Windows Moonlight packaging", "scripts/test-prepare-windows-moonlight.py"),
         ("Wake relay", "-m", "unittest", "discover", "-s", "packaging/wake-relay", "-v"),
+        ("Moonlight labels unit", "-m", "unittest", "scripts/test_check_matchdesk_labels.py", "-v"),
         ("MatchDesk l10n unit", "-m", "unittest", "scripts/test_check_matchdesk_l10n.py", "-v"),
         ("MatchDesk l10n", "scripts/check-matchdesk-l10n.py"),
     )
