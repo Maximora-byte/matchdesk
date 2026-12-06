@@ -43,6 +43,30 @@ void main() {
     }
   });
 
+  testWidgets('phone keeps a gap between the ID field and the device card',
+      (tester) async {
+    final view = tester.view;
+    view.devicePixelRatio = 1;
+    view.physicalSize = const Size(390, 844);
+    addTearDown(view.resetDevicePixelRatio);
+    addTearDown(view.resetPhysicalSize);
+    const detail = Key('device-detail');
+
+    await tester.pumpWidget(const MaterialApp(
+      home: Scaffold(
+        body: ConnectionWorkspace(
+          idField: TextField(),
+          detail: SizedBox(key: detail, height: 200),
+          peers: SizedBox.expand(),
+        ),
+      ),
+    ));
+
+    final idBottom = tester.getBottomLeft(find.byType(TextField)).dy;
+    final detailTop = tester.getTopLeft(find.byKey(detail)).dy;
+    expect(detailTop - idBottom, greaterThanOrEqualTo(8));
+  });
+
   testWidgets('wide workspace without device detail gives the list full width',
       (tester) async {
     tester.view.devicePixelRatio = 1;

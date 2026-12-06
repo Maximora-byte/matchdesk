@@ -94,6 +94,31 @@ void main() {
     expect(opened, ['office']);
   }, variant: ios);
 
+  testWidgets('subtitle shows platform and ID for named devices',
+      (tester) async {
+    Future<void> mount(String profile) => tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+            body: WindowsPcProfileCard(
+              key: ValueKey(profile),
+              initialProfile: profile,
+              saveProfile: (_) async {},
+              connectDesktop: (_) {},
+              translate: (name) => name,
+            ),
+          ),
+        ));
+
+    await mount('{"peerId":"842716390","host":"pc.local",'
+        '"alias":"书房 PC","platform":"Windows"}');
+    expect(find.text('书房 PC'), findsOneWidget);
+    expect(find.text('Windows · 842 716 390'), findsOneWidget);
+
+    await mount(
+        '{"peerId":"842716390","host":"pc.local","platform":"Windows"}');
+    expect(find.text('842 716 390'), findsOneWidget);
+    expect(find.text('Windows'), findsOneWidget);
+  }, variant: ios);
+
   testWidgets('header shows alias and privacy while details hide endpoints',
       (tester) async {
     await tester.pumpWidget(MaterialApp(
@@ -111,11 +136,11 @@ void main() {
     expect(find.text('Studio PC'), findsOneWidget);
     expect(find.text('Remote Computer'), findsNothing);
     expect(find.text('Privacy required'), findsOneWidget);
-    expect(find.text('office'), findsNothing);
+    expect(find.text('Remote ID'), findsNothing);
     expect(find.text('pc.local'), findsNothing);
     await tester.tap(find.byKey(const Key('md-device-details')));
     await tester.pumpAndSettle();
-    expect(find.text('office'), findsOneWidget);
+    expect(find.text('Remote ID'), findsOneWidget);
     expect(find.text('pc.local'), findsOneWidget);
   }, variant: ios);
 

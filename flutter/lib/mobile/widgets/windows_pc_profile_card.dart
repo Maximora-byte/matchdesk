@@ -489,7 +489,10 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
       ],
       DeviceHeader(
         title: profile.title(formatID),
-        subtitle: platform,
+        subtitle: [
+          platform,
+          if (profile.alias.isNotEmpty) formatID(profile.peerId),
+        ].where((value) => value.isNotEmpty).join(' · '),
         platformIcon: mdPlatformIcon(platform),
         chips: [
           if (summary case final peer?)

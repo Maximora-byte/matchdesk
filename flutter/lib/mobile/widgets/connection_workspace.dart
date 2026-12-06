@@ -76,7 +76,10 @@ class _ConnectionWorkspaceState extends State<ConnectionWorkspace> {
               const EdgeInsets.fromLTRB(MdSpace.lg, MdSpace.sm, MdSpace.lg, 0),
           child: CustomScrollView(slivers: [
             SliverToBoxAdapter(child: idField),
-            if (detail != null) SliverToBoxAdapter(child: detail),
+            if (detail != null) ...[
+              const SliverToBoxAdapter(child: SizedBox(height: MdSpace.sm)),
+              SliverToBoxAdapter(child: detail),
+            ],
             SliverFillRemaining(hasScrollBody: true, child: peers),
           ]),
         );
