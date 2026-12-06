@@ -11,6 +11,8 @@ def main() -> int:
     checks = (
         ("Windows Moonlight packaging", "scripts/test-prepare-windows-moonlight.py"),
         ("Wake relay", "-m", "unittest", "discover", "-s", "packaging/wake-relay", "-v"),
+        ("MatchDesk l10n unit", "-m", "unittest", "scripts/test_check_matchdesk_l10n.py", "-v"),
+        ("MatchDesk l10n", "scripts/check-matchdesk-l10n.py"),
     )
     for name, *arguments in checks:
         print(f"=== {name} ===", flush=True)

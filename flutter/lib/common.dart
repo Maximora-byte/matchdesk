@@ -29,6 +29,7 @@ import 'package:window_manager/window_manager.dart';
 import 'package:window_size/window_size.dart' as window_size;
 
 import '../consts.dart';
+import 'common/matchdesk_tokens.dart';
 import 'common/widgets/matchdesk_mark.dart';
 import 'common/widgets/overlay.dart';
 import 'mobile/pages/file_manager_page.dart';
@@ -423,8 +424,12 @@ class MyTheme {
         elevation: 0,
       ),
       textTheme: TextTheme(
+        headlineSmall: TextStyle(
+            fontSize: 22, fontWeight: FontWeight.w700, color: colors.onSurface),
         titleLarge: TextStyle(
             fontSize: 20, fontWeight: FontWeight.w700, color: colors.onSurface),
+        titleMedium: TextStyle(
+            fontSize: 16, fontWeight: FontWeight.w600, color: colors.onSurface),
         titleSmall: TextStyle(
             fontSize: 14, fontWeight: FontWeight.w600, color: colors.onSurface),
         bodySmall: TextStyle(
@@ -433,6 +438,10 @@ class MyTheme {
             TextStyle(fontSize: 14, height: 1.25, color: colors.onSurface),
         labelLarge: TextStyle(
             fontSize: 15, fontWeight: FontWeight.w600, color: colors.primary),
+        labelMedium: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: colors.onSurfaceVariant),
       ),
       dialogBackgroundColor: colors.surface,
       dialogTheme: DialogTheme(
@@ -483,6 +492,7 @@ class MyTheme {
       extensions: [
         darkMode ? ColorThemeExtension.dark : ColorThemeExtension.light,
         TabbarTheme.fromScheme(colors),
+        darkMode ? MdModeColors.dark : MdModeColors.light,
       ],
     );
   }
