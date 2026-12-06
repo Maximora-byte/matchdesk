@@ -219,6 +219,8 @@ class _ConnectionPageState extends State<ConnectionPage>
   Iterable<Peer> _autocompleteOpts = [];
 
   final _menuOpen = false.obs;
+  bool _workspaceDialogOpen = false;
+  Future<bool>? _workspaceReady;
 
   @override
   void initState() {
@@ -311,36 +313,57 @@ class _ConnectionPageState extends State<ConnectionPage>
     return Column(
       children: [
         Expanded(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: LayoutBuilder(builder: (context, constraints) {
-              // Leave room for the peer toolbar and a device row when the
-              // connection form grows under large text or a short window.
-              final peerSpace = min(constraints.maxHeight / 2,
-                  72.0 + MediaQuery.textScalerOf(context).scale(24));
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  ConstrainedBox(
-                    constraints: BoxConstraints(
-                        maxHeight: constraints.maxHeight - peerSpace),
-                    child: SingleChildScrollView(
-                      primary: false,
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      child: Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 720),
-                          child: _buildRemoteIDTextField(context),
-                        ),
+          child: LayoutBuilder(builder: (context, constraints) {
+            final canPairHost = MatchDeskStreaming.canPairHost;
+            final wide = MediaQuery.sizeOf(context).width >= 1180;
+            final dockWorkspace = canPairHost && wide && !_workspaceDialogOpen;
+            // Leave room for the peer toolbar and a device row when the
+            // connection form grows under large text or a short window.
+            final peerSpace = min(constraints.maxHeight / 2,
+                72.0 + MediaQuery.textScalerOf(context).scale(24));
+            final connection = Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                      maxHeight: constraints.maxHeight - peerSpace),
+                  child: SingleChildScrollView(
+                    primary: false,
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 720),
+                        child: _buildRemoteIDTextField(context,
+                            showWorkspaceAction: canPairHost && !wide),
                       ),
                     ),
                   ),
-                  Expanded(child: PeerTabPage()),
+                ),
+                Expanded(child: PeerTabPage()),
+              ],
+            );
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(child: connection),
+                  if (dockWorkspace) ...[
+                    const SizedBox(width: 16),
+                    SizedBox(
+                      width: 400,
+                      child: SingleChildScrollView(
+                        primary: false,
+                        padding: const EdgeInsets.only(top: 16),
+                        child: _buildDeviceWorkspace(),
+                      ),
+                    ),
+                  ],
                 ],
-              );
-            }),
-          ),
+              ),
+            );
+          }),
         ),
         if (!isOutgoingOnly) const Divider(height: 1),
         if (!isOutgoingOnly) OnlineStatusWidget()
@@ -396,45 +419,74 @@ class _ConnectionPageState extends State<ConnectionPage>
     );
   }
 
-  void _showDeviceWorkspace() {
-    final saved =
-        bind.getLocalFlutterOption(k: WindowsPcProfileCard.profileOptionKey);
-    showDialog<void>(
+  Future<void> _showDeviceWorkspace() async {
+    // If the window widens, wait for the dialog to release the saved workspace.
+    setState(() => _workspaceDialogOpen = true);
+    await showDialog<void>(
       context: context,
       builder: (dialogContext) => DesktopDeviceWorkspaceDialog(
         closeLabel: translate('Close'),
-        child: WindowsPcProfileCard(
-          initialProfile: saved.isNotEmpty
-              ? saved
-              : bind.getLocalFlutterOption(
-                  k: WindowsPcProfileCard.legacyProfileOptionKey),
-          saveProfile: (profile) => bind.setLocalFlutterOption(
-              k: WindowsPcProfileCard.profileOptionKey, v: profile),
-          connectDesktop: (id) {
-            Navigator.of(dialogContext).pop();
-            connect(context, id);
-          },
-          connectFiles: (id) {
-            Navigator.of(dialogContext).pop();
-            connect(context, id, isFileTransfer: true);
-          },
-          connectTerminal: (id) {
-            Navigator.of(dialogContext).pop();
-            connect(context, id, isTerminal: true);
-          },
-          buildWakeAction: (peerId, useTailnet) => MatchDeskWakeAction(
-            peerId: peerId,
-            useEmbeddedTailnet: useTailnet,
-          ),
-          translate: translate,
+        child: _buildDeviceWorkspace(
+          closeDialog: () => Navigator.of(dialogContext).pop(),
         ),
       ),
     );
+    if (mounted) setState(() => _workspaceDialogOpen = false);
   }
+
+  Future<void> _saveDeviceWorkspace(String profile) {
+    final save = bind.setLocalFlutterOption(
+        k: WindowsPcProfileCard.profileOptionKey, v: profile);
+    _workspaceReady = save.then((_) => true, onError: (Object _) => true);
+    return save;
+  }
+
+  Widget _buildDeviceWorkspace({VoidCallback? closeDialog}) =>
+      FutureBuilder<bool>(
+        future: _workspaceReady,
+        initialData: _workspaceReady == null ? true : null,
+        builder: (_, snapshot) {
+          // A replacement card waits for the last write before loading.
+          // The existing card keeps its ready snapshot while it saves.
+          if (!snapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final saved = bind.getLocalFlutterOption(
+              k: WindowsPcProfileCard.profileOptionKey);
+          final inline = closeDialog == null;
+          return WindowsPcProfileCard(
+            framed: inline,
+            registerForSelection: inline,
+            initialProfile: saved.isNotEmpty
+                ? saved
+                : bind.getLocalFlutterOption(
+                    k: WindowsPcProfileCard.legacyProfileOptionKey),
+            saveProfile: _saveDeviceWorkspace,
+            connectDesktop: (id) {
+              closeDialog?.call();
+              connect(context, id);
+            },
+            connectFiles: (id) {
+              closeDialog?.call();
+              connect(context, id, isFileTransfer: true);
+            },
+            connectTerminal: (id) {
+              closeDialog?.call();
+              connect(context, id, isTerminal: true);
+            },
+            buildWakeAction: (peerId, useTailnet) => MatchDeskWakeAction(
+              peerId: peerId,
+              useEmbeddedTailnet: useTailnet,
+            ),
+            translate: translate,
+          );
+        },
+      );
 
   /// UI for the remote ID TextField.
   /// Search for a peer.
-  Widget _buildRemoteIDTextField(BuildContext context) {
+  Widget _buildRemoteIDTextField(BuildContext context,
+      {required bool showWorkspaceAction}) {
     final field = Row(
       children: [
         Expanded(
@@ -699,7 +751,7 @@ class _ConnectionPageState extends State<ConnectionPage>
         ]);
     return DesktopConnectionPanel(
       title: getConnectionPageTitle(context, false),
-      workspaceAction: MatchDeskStreaming.canPairHost
+      workspaceAction: showWorkspaceAction
           ? OutlinedButton.icon(
               onPressed: _showDeviceWorkspace,
               icon: const Icon(Icons.devices_outlined, size: 18),
