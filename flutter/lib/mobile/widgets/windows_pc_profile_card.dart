@@ -9,6 +9,7 @@ import '../../common/formatter/id_formatter.dart';
 import '../../common/matchdesk_device.dart';
 import '../../common/matchdesk_device_selection.dart';
 import '../../common/matchdesk_stream_profile.dart';
+import '../../common/matchdesk_native_labels.dart';
 import '../../common/matchdesk_streaming.dart';
 import '../../common/matchdesk_tokens.dart';
 import 'device_workspace/device_header.dart';
@@ -138,7 +139,8 @@ class WindowsPcProfileCard extends StatefulWidget {
 
 class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
   late MatchDeskWorkspace _workspace;
-  MatchDeskDevice? get _profile => _workspace.selected;
+  MatchDeskDevice? _transient;
+  MatchDeskDevice? get _profile => _transient ?? _workspace.selected;
   MatchDeskPeerSummary? _selectedPeer;
   Future<void> _saveQueue = Future<void>.value();
   ({String route, MatchDeskFileHandoff handoff})? _pendingResume;
@@ -183,6 +185,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
     } else {
       _detachSelection();
       _selectedPeer = null;
+      _transient = null;
     }
   }
 
@@ -245,23 +248,34 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
   Future<void> _onPeerSelected() async {
     final peer = MatchDeskDeviceSelection.selected.value;
     if (peer == null) {
-      if (_selectedPeer != null) setState(() => _selectedPeer = null);
+      if (_selectedPeer != null) {
+        setState(() {
+          _selectedPeer = null;
+          _transient = null;
+        });
+      }
       return;
     }
-    await _save((workspace) => widget.registerForSelection
-        ? workspace.ensure(
-            peer.id,
-            alias: peer.title,
-            platform: peer.platform,
-          )
-        : workspace);
+    final existing = _workspace.devices.containsKey(peer.id);
+    setState(() {
+      _selectedPeer = peer;
+      _transient = existing
+          ? null
+          : MatchDeskDevice(peer.id, '',
+              alias: peer.title, platform: peer.platform);
+    });
+    if (!existing) return;
+
+    await _save((workspace) =>
+        widget.registerForSelection && workspace.selectedId != peer.id
+            ? workspace.select(peer.id)
+            : workspace);
     if (!mounted ||
         !widget.registerForSelection ||
         MatchDeskDeviceSelection.selected.value != peer ||
         _profile?.peerId != peer.id) {
       return;
     }
-    setState(() => _selectedPeer = peer);
     if (_profile?.useTailnet == true && _tailnetAvailable == true) {
       await _updateTailnet();
     }
@@ -277,7 +291,8 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
     }
   }
 
-  Future<void> _save(MatchDeskWorkspace Function(MatchDeskWorkspace) update) {
+  Future<void> _save(MatchDeskWorkspace Function(MatchDeskWorkspace) update,
+      {MatchDeskDevice? transient}) {
     _saveQueue = _saveQueue.then((_) async {
       if (!mounted) return;
       final next = update(_workspace);
@@ -288,7 +303,15 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
       });
       try {
         await widget.saveProfile(next.encode());
-        if (mounted) setState(() => _workspace = next);
+        if (mounted) {
+          setState(() {
+            _workspace = next;
+            // A save can finish after the user has picked another peer.
+            if (transient != null && _transient?.peerId == transient.peerId) {
+              _transient = null;
+            }
+          });
+        }
       } catch (_) {
         if (mounted) {
           _showError(widget
@@ -302,6 +325,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
   }
 
   Future<void> _selectDevice(String id) async {
+    if (_transient != null) setState(() => _transient = null);
     if (id == _workspace.selectedId) return;
     await _save((workspace) => workspace.select(id));
     if (mounted && _profile?.useTailnet == true && _tailnetAvailable == true) {
@@ -466,7 +490,10 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
       ],
       DeviceHeader(
         title: profile.title(formatID),
-        subtitle: platform,
+        subtitle: [
+          platform,
+          if (profile.alias.isNotEmpty) formatID(profile.peerId),
+        ].where((value) => value.isNotEmpty).join(' · '),
         platformIcon: mdPlatformIcon(platform),
         chips: [
           if (summary case final peer?)
@@ -640,7 +667,9 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
             value: _DeviceMenuAction.terminal,
             child: Text("${tr('Terminal')} (beta)"),
           ),
-        if (widget.registerForSelection && _workspace.devices.length > 1) ...[
+        if (widget.registerForSelection &&
+            _workspace.devices.values
+                .any((device) => device.peerId != profile.peerId)) ...[
           const PopupMenuDivider(),
           for (final device in _workspace.devices.values)
             if (device.peerId != profile.peerId)
@@ -649,14 +678,16 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
                 child: Text(device.title(formatID)),
               ),
         ],
-        const PopupMenuDivider(),
-        PopupMenuItem(
-          value: _DeviceMenuAction.remove,
-          child: Text(
-            tr('Remove device'),
-            style: TextStyle(color: MdModeColors.from(context).danger),
+        if (_workspace.devices.containsKey(profile.peerId)) ...[
+          const PopupMenuDivider(),
+          PopupMenuItem(
+            value: _DeviceMenuAction.remove,
+            child: Text(
+              tr('Remove device'),
+              style: TextStyle(color: MdModeColors.from(context).danger),
+            ),
           ),
-        ),
+        ],
       ],
     );
   }
@@ -774,15 +805,28 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
     return null;
   }
 
+  Future<void> _saveDeviceChange(
+    String id,
+    MatchDeskDevice Function(MatchDeskDevice) update, {
+    MatchDeskDevice? transient,
+  }) {
+    return _save((workspace) {
+      final stored = workspace.devices[id];
+      final current = stored ?? transient;
+      return current == null
+          ? workspace
+          : workspace.upsert(update(current), select: stored == null);
+    }, transient: transient);
+  }
+
   Future<void> _runMode(MatchDeskDevice profile, MdMode mode,
       {MatchDeskFileHandoff? resume}) async {
     if (_busy) return;
-    await _save((workspace) {
-      final current = workspace.devices[profile.peerId];
-      return current == null
-          ? workspace
-          : workspace.upsert(current.copyWith(lastMode: mode), select: false);
-    });
+    await _saveDeviceChange(
+      profile.peerId,
+      (current) => current.copyWith(lastMode: mode),
+      transient: identical(_transient, profile) ? profile : null,
+    );
     if (!mounted) return;
     switch (mode) {
       case MdMode.desktop:
@@ -860,6 +904,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
   }
 
   Future<void> _editProfile([MatchDeskDevice? current]) async {
+    final transient = _transient;
     if (_actionError != null) setState(() => _actionError = null);
     final tr = widget.translate;
     final formKey = GlobalKey<FormState>();
@@ -1018,13 +1063,14 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
           ? workspace.remove(current.peerId)
           : workspace;
       return updated.upsert(profile);
-    });
+    }, transient: transient);
     if (mounted && _profile?.useTailnet == true && _tailnetAvailable == true) {
       await _updateTailnet();
     }
   }
 
   Future<void> _editStreaming(MatchDeskDevice profile) async {
+    final transient = identical(_transient, profile) ? profile : null;
     final settings = await showDialog<MatchDeskStreamProfile>(
       context: context,
       builder: (context) => MatchDeskStreamProfileDialog(
@@ -1036,13 +1082,11 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
       ),
     );
     if (!mounted || settings == null) return;
-    await _save((workspace) {
-      final current = workspace.devices[profile.peerId];
-      return current == null
-          ? workspace
-          : workspace.upsert(current.copyWith(streamProfile: settings),
-              select: false);
-    });
+    await _saveDeviceChange(
+      profile.peerId,
+      (current) => current.copyWith(streamProfile: settings),
+      transient: transient,
+    );
   }
 
   Future<void> _openGame(MatchDeskDevice profile,
@@ -1060,22 +1104,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
         useTailnet: profile.useTailnet,
         profile: profile.streamProfile,
         resume: resume,
-        labels: {
-          'back': tr('Back'),
-          'performanceOverlay': tr('Performance overlay'),
-          'touchLayout': tr('Touch layout'),
-          'cancel': tr('Cancel'),
-          'reset': tr('Reset'),
-          'save': tr('Save'),
-          'ok': tr('OK'),
-          'touchControlsHidden': tr('Touch controls are hidden'),
-          'privacyConfirmed': tr('Host privacy confirmed'),
-          'pairingFailed': tr('Pairing failed'),
-          'couldNotPairWithSunshine': tr('Could not pair with Sunshine.'),
-          'couldNotVerifySunshinePairing':
-              tr('Could not verify the existing pairing with Sunshine.'),
-          'streamControls': tr('Stream controls'),
-        },
+        labels: matchDeskNativeLabels(tr),
         openFilesTitle: widget.connectFiles == null
             ? null
             : widget.translate('Leave stream and transfer files'),

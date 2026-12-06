@@ -12,7 +12,9 @@ DART_TOKEN = re.compile(
     r"(?P<raw>r)?(?P<quote>\"\"\"|'''|\"|')"
     r"(?P<literal>(?:(?(raw)(?!)|\\[\s\S])|(?!(?P=quote))[\s\S])*)(?P=quote)"
 )
-KEY_CALL = re.compile(r"\b(?:tr|translate|widget\.translate)\(\s*'([^'$\\]+)'\s*\)")
+KEY_CALL = re.compile(
+    r'''\b(?:tr|translate|widget\.translate)\(\s*(?:'([^'$\\]+)'|"([^"$\\]+)")\s*\)'''
+)
 LANG_ENTRY = re.compile(r'^\s*\(\s*"([^"\n]+)",\s*"((?:\\.|[^"\\])*)"', re.MULTILINE)
 SCANNED_KEY_GLOBS = (
     "flutter/lib/mobile/widgets/windows_pc_profile_card.dart",
@@ -74,7 +76,7 @@ def lang_keys(rs_text: str) -> set[str]:
 
 def collect_call_keys(text: str) -> set[str]:
     code = DART_TOKEN.sub(lambda token: " " if token["comment"] else token[0], text)
-    return set(KEY_CALL.findall(code))
+    return {match[1] or match[2] for match in KEY_CALL.finditer(code)}
 
 
 def missing_keys(keys: Iterable[str], rs_text: str) -> list[str]:

@@ -135,8 +135,11 @@ void main() {
 
   testWidgets('selecting a peer preserves the existing stream address',
       (tester) async {
-    var saved = initialProfile;
-    await tester.pumpWidget(workspace((value) async => saved = value));
+    var saved = '{"selectedId":"a","devices":[{"peerId":"a","host":"pc.local"},'
+        '{"peerId":"b","host":"laptop.local","alias":"Laptop",'
+        '"platform":"Mac OS","streamProfile":{"fps":90}}]}';
+    await tester
+        .pumpWidget(workspace((value) async => saved = value, profile: saved));
     expect(MatchDeskDeviceSelection.workspaceMounted, isTrue);
     expect(MatchDeskDeviceSelection.canStream('a'), isFalse);
 
@@ -145,8 +148,13 @@ void main() {
 
     final updated = jsonDecode(saved) as Map<String, dynamic>;
     expect(updated['selectedId'], 'b');
-    expect(updated['devices'], contains(containsPair('host', '')));
-    expect(updated['devices'], contains(containsPair('alias', 'Laptop')));
+    expect((updated['devices'] as List).last, {
+      'peerId': 'b',
+      'host': 'laptop.local',
+      'alias': 'Laptop',
+      'platform': 'Mac OS',
+      'streamProfile': {'fps': 90},
+    });
     expect(find.text('Laptop'), findsOneWidget);
     expect(find.text('Online'), findsOneWidget);
 
@@ -161,32 +169,98 @@ void main() {
     expect(MatchDeskDeviceSelection.workspaceMounted, isFalse);
   }, variant: ios);
 
-  testWidgets('rapid peer selection retains both devices during a slow save',
+  testWidgets('rapid peer selection does not persist unused devices',
       (tester) async {
-    final firstSave = Completer<void>();
     final writes = <String>[];
-    await tester.pumpWidget(workspace((value) async {
-      writes.add(value);
-      if (writes.length == 1) await firstSave.future;
-    }));
+    await tester.pumpWidget(workspace((value) async => writes.add(value)));
 
     MatchDeskDeviceSelection.selected.value = laptop;
     await tester.pump();
     MatchDeskDeviceSelection.selected.value = tablet;
-    await tester.pump();
-
-    firstSave.complete();
     await tester.pumpAndSettle();
 
-    final saved = jsonDecode(writes.last) as Map<String, dynamic>;
-    expect(saved['selectedId'], 'c');
-    expect(
-      (saved['devices'] as List).map((item) => item['peerId']),
-      ['a', 'b', 'c'],
-    );
+    expect(writes, isEmpty);
     expect(find.text('Tablet'), findsOneWidget);
     expect(find.text('Offline'), findsOneWidget);
-    await tester.pumpWidget(const SizedBox.shrink());
+  }, variant: ios);
+
+  testWidgets('using a transient device saves it with its mode',
+      (tester) async {
+    final save = Completer<void>();
+    final writes = <String>[];
+    await tester.pumpWidget(workspace((value) async {
+      writes.add(value);
+      await save.future;
+    }));
+
+    MatchDeskDeviceSelection.selected.value = laptop;
+    await tester.pumpAndSettle();
+    expect(writes, isEmpty);
+    await tester.tap(find.byKey(const Key('md-mode-desktop')));
+    await tester.pump();
+    MatchDeskDeviceSelection.selected.value = tablet;
+    await tester.pump();
+    save.complete();
+    await tester.pumpAndSettle();
+
+    expect(writes, hasLength(1));
+    final saved = jsonDecode(writes.single) as Map<String, dynamic>;
+    expect(saved['selectedId'], 'b');
+    expect((saved['devices'] as List).last, {
+      'peerId': 'b',
+      'host': '',
+      'alias': 'Laptop',
+      'platform': 'Mac OS',
+      'lastMode': 'desktop',
+    });
+    expect(find.text('Tablet'), findsOneWidget);
+  }, variant: ios);
+
+  testWidgets('editing a transient device saves it', (tester) async {
+    final writes = <String>[];
+    await tester.pumpWidget(workspace((value) async => writes.add(value)));
+
+    MatchDeskDeviceSelection.selected.value = laptop;
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('More actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit device'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).last, 'laptop.local');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    expect(writes, hasLength(1));
+    final saved = jsonDecode(writes.single) as Map<String, dynamic>;
+    expect(saved['selectedId'], 'b');
+    expect((saved['devices'] as List).last, {
+      'peerId': 'b',
+      'host': 'laptop.local',
+      'alias': 'Laptop',
+      'platform': 'Mac OS',
+    });
+  }, variant: ios);
+
+  testWidgets('transient devices are not offered as switch targets',
+      (tester) async {
+    await tester.pumpWidget(workspace(
+      (_) async {},
+      profile: '{"peerId":"a","host":"pc.local","alias":"Studio"}',
+    ));
+
+    MatchDeskDeviceSelection.selected.value = laptop;
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('More actions'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Studio'), findsOneWidget);
+    expect(find.text('Remove device'), findsNothing);
+    await tester.tap(find.text('Studio'));
+    await tester.pumpAndSettle();
+    expect(find.text('Laptop'), findsNothing);
+    await tester.tap(find.byTooltip('More actions'));
+    await tester.pumpAndSettle();
+    expect(find.text('Laptop'), findsNothing);
   }, variant: ios);
 
   testWidgets('a peer selection keeps the mode saved by an in-flight action',
@@ -219,9 +293,11 @@ void main() {
     await tester.pumpAndSettle();
 
     final data = jsonDecode(saved) as Map<String, dynamic>;
-    expect(data['selectedId'], laptop.id);
-    expect((data['devices'] as List).first['lastMode'], 'desktop');
+    expect(calls, 1);
+    expect(data['peerId'], 'a');
+    expect(data['lastMode'], 'desktop');
     expect(opened, ['a']);
+    expect(find.text('Laptop'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   }, variant: ios);
 }
