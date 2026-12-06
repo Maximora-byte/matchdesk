@@ -71,6 +71,15 @@ def main() -> int:
     print("=== Moonlight stream labels ===", flush=True)
     if not check_moonlight_labels(ROOT / "flutter/ios/Runner/MoonlightEmbedded.patch"):
         return 1
+
+    print("=== iPad embedded Moonlight SDL startup ===", flush=True)
+    bridge = (ROOT / "flutter/ios/Runner/MoonlightBridge.m").read_text(encoding="utf-8")
+    presentation = bridge.partition("+ (NSError *)presentFrom:")[2]
+    startup, storyboard, _ = presentation.partition("[UIStoryboard storyboardWithName:")
+    if not storyboard or not re.search(r"^\s*SDL_SetMainReady\(\);", startup, re.MULTILINE):
+        print("The embedded Moonlight bridge must mark SDL ready before loading its storyboard.", file=sys.stderr)
+        return 1
+
     checks = (
         ("Windows Moonlight packaging", "scripts/test-prepare-windows-moonlight.py"),
         ("Wake relay", "-m", "unittest", "discover", "-s", "packaging/wake-relay", "-v"),

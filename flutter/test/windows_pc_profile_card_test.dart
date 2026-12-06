@@ -19,6 +19,10 @@ const _streamLabels = {
   'ok': 'OK',
   'touchControlsHidden': 'Touch controls are hidden',
   'privacyConfirmed': 'Host privacy confirmed',
+  'pairingFailed': 'Pairing failed',
+  'couldNotPairWithSunshine': 'Could not pair with Sunshine.',
+  'couldNotVerifySunshinePairing':
+      'Could not verify the existing pairing with Sunshine.',
   'streamControls': 'Stream controls',
 };
 
