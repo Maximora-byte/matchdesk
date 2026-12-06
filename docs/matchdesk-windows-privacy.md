@@ -1,5 +1,22 @@
 # MatchDesk Windows 防窥
 
+## 本机防窥屏保
+
+从开始菜单打开 MatchDesk Host，点击「本机防窥屏保」。它在当前 Windows 桌面的各个屏幕上显示遮罩，并请求 Windows 将遮罩排除在捕获画面之外。键鼠仍可操作遮罩下的桌面。按本机 `Esc` 退出，或者等待 30 分钟自动退出。Windows 报告显示分辨率变化时也会退出。
+
+屏保默认为纯黑。点击「选择本机图片…」可保存本地磁盘上的 PNG 或 JPEG，支持 32 MiB、最长边 8192 像素和总像素 3200 万以内的图片。MatchDesk 将副本保存到当前 Windows 用户的本地应用数据目录。下次开启屏保时，各屏幕将按比例居中显示图片，留空区域为黑色。点击「恢复纯黑屏保」可移除副本。图片缺失或损坏时也会使用纯黑。
+
+在 iPad 的 MatchDesk 远程桌面中，打开底部操作菜单，选择「启动隐私屏保」。该入口需要新版 iPad 客户端、新版 Windows 被控端和已安装屏保的 MatchDesk Host。Windows 被控端必须授予本次会话键盘和隐私模式权限。屏保使用 Windows 登录用户保存的图片。
+
+此功能适用于 Windows 10 2004 及以上版本，不需要安装虚拟显示器或重启 Sunshine。它属于本机视觉遮挡。启用后请同时确认现场屏幕出现遮罩、iPad 串流仍能看到桌面。Windows 安全桌面、其他置顶窗口和部分全屏应用可能盖过遮罩。切换 Windows 虚拟桌面后，新桌面可能直接显示。
+
+可从普通 Windows PowerShell 做一次 10 秒试用。
+
+```powershell
+$screensaver = Join-Path $env:ProgramFiles 'RustDesk Windows Host\Show-PrivacyScreensaver.ps1'
+& $screensaver -DurationSeconds 10
+```
+
 ## 从 MatchDesk Host 打开显示设置
 
 进入开始菜单的 MatchDesk Host，选择「串流显示设置」。核对并填写 Sunshine 显示设备列表中的虚拟显示器 ID，再选择防窥或扩展屏。应用时会要求管理员授权并重启本安装包管理的 Sunshine，先结束正在进行的串流。可以在同一窗口撤销 MatchDesk 写入的配置。

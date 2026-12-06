@@ -267,7 +267,7 @@ function Show-WindowsHost {
     $form = [Windows.Forms.Form]::new()
     $form.Text = 'MatchDesk Host'
     $form.StartPosition = 'CenterScreen'
-    $form.ClientSize = [Drawing.Size]::new(588, 486)
+    $form.ClientSize = [Drawing.Size]::new(588, 520)
     $form.FormBorderStyle = 'FixedDialog'
     $form.AutoScaleDimensions = [Drawing.SizeF]::new(96, 96)
     $form.AutoScaleMode = 'Dpi'
@@ -324,6 +324,16 @@ function Show-WindowsHost {
     $displaySettings = Add-ActionButton '串流显示设置' 429
     $displaySettings.Left = 205
     $displaySettings.Enabled = Test-Path -LiteralPath (Join-Path $PSScriptRoot 'Set-StreamPrivacy.ps1') -PathType Leaf
+    $privacyScreensaver = Add-ActionButton '本机防窥屏保' 429
+    $privacyScreensaver.Left = 24
+    $screensaverPath = Join-Path $PSScriptRoot 'Show-PrivacyScreensaver.ps1'
+    $privacyScreensaver.Enabled = Test-Path -LiteralPath $screensaverPath -PathType Leaf
+    [void](Add-StatusLabel '防窥屏保图片' 476 176)
+    $chooseScreensaverImage = Add-ActionButton '选择本机图片…' 470
+    $chooseScreensaverImage.Left = 205
+    $chooseScreensaverImage.Enabled = $privacyScreensaver.Enabled
+    $resetScreensaverImage = Add-ActionButton '恢复纯黑屏保' 470
+    $resetScreensaverImage.Enabled = $privacyScreensaver.Enabled
 
     $tailscaleLabels = @{
         Running = '已连接'
@@ -441,6 +451,48 @@ function Show-WindowsHost {
     })
     $refreshButton.Add_Click($refresh)
     $displaySettings.Add_Click({ Show-StreamDisplaySettings $form; & $refresh })
+    $privacyScreensaver.Add_Click({
+        $confirm = [Windows.Forms.MessageBox]::Show(
+            $form,
+            '遮挡本机桌面。请先确认当前串流仍有画面。按本机 Esc 退出，也会在 30 分钟后自动退出。现在开启？',
+            $privacyScreensaver.Text,
+            [Windows.Forms.MessageBoxButtons]::YesNo,
+            [Windows.Forms.MessageBoxIcon]::Question,
+            [Windows.Forms.MessageBoxDefaultButton]::Button2)
+        if ($confirm -ne [Windows.Forms.DialogResult]::Yes) { return }
+        try {
+            $arguments = @('-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'RemoteSigned',
+                '-File', ('"{0}"' -f $screensaverPath), '-ShowErrors')
+            Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $arguments -WindowStyle Hidden
+        } catch {
+            [void][Windows.Forms.MessageBox]::Show($form, '无法启动本机防窥屏保。', $privacyScreensaver.Text)
+        }
+    })
+    $chooseScreensaverImage.Add_Click({
+        $picker = [Windows.Forms.OpenFileDialog]::new()
+        $picker.Title = $chooseScreensaverImage.Text
+        $picker.Filter = 'PNG / JPEG (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg'
+        $picker.CheckFileExists = $true
+        $picker.DereferenceLinks = $false
+        $picker.RestoreDirectory = $true
+        try {
+            if ($picker.ShowDialog($form) -ne [Windows.Forms.DialogResult]::OK) { return }
+            & $screensaverPath -Check
+            [MatchDeskPrivacyScreensaver]::SaveImage([MatchDeskPrivacyScreensaver]::ImagePath, $picker.FileName)
+            [void][Windows.Forms.MessageBox]::Show($form, '已保存图片，下次开启防窥屏保时生效。', $form.Text)
+        } catch {
+            [void][Windows.Forms.MessageBox]::Show($form, '无法保存图片。请选择本地磁盘上的 PNG 或 JPEG，文件不超过 32 MiB，最长边不超过 8192 像素，总像素不超过 3200 万。', $form.Text)
+        } finally { $picker.Dispose() }
+    })
+    $resetScreensaverImage.Add_Click({
+        try {
+            & $screensaverPath -Check
+            [MatchDeskPrivacyScreensaver]::ResetImage([MatchDeskPrivacyScreensaver]::ImagePath)
+            [void][Windows.Forms.MessageBox]::Show($form, '已恢复纯黑屏保，下次开启时生效。', $form.Text)
+        } catch {
+            [void][Windows.Forms.MessageBox]::Show($form, '无法恢复纯黑屏保。', $form.Text)
+        }
+    })
     $form.Add_Shown($refresh)
     try {
         [void]$form.ShowDialog()

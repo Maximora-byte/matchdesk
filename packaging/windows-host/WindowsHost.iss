@@ -34,6 +34,7 @@ Source: "Install-Host.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "Install-Sunshine.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "Open-Host.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "Set-StreamPrivacy.ps1"; DestDir: "{app}"; Flags: ignoreversion
+Source: "Show-PrivacyScreensaver.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "Test-StrictSunshineCandidate.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "Read-VerifiedX64Candidate.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "Test-DisplayRecoveryCandidatePair.ps1"; DestDir: "{app}"; Flags: ignoreversion

@@ -1988,6 +1988,9 @@ impl Connection {
             if crate::platform::is_installed() {
                 platform_additions.extend(virtual_display_manager::get_platform_additions());
             }
+            if crate::platform::windows::supports_privacy_screensaver() {
+                platform_additions.insert("matchdesk_privacy_screensaver".into(), json!(true));
+            }
             platform_additions.insert(
                 "supported_privacy_mode_impl".into(),
                 json!(privacy_mode::get_supported_privacy_mode_impl()),
@@ -4819,6 +4822,35 @@ impl Connection {
     }
 
     async fn toggle_privacy_mode(&mut self, t: TogglePrivacyMode) {
+        if t.impl_key == "matchdesk_privacy_screensaver" {
+            #[cfg(windows)]
+            if t.on && self.is_authed_remote_conn() {
+                let error = if !self.privacy_mode || !self.peer_keyboard_enabled() {
+                    Some("The host has not granted keyboard and privacy permissions.".to_owned())
+                } else if !crate::platform::windows::supports_privacy_screensaver() {
+                    Some("The MatchDesk Host privacy screensaver is not available.".to_owned())
+                } else {
+                    crate::platform::windows::start_privacy_screensaver()
+                        .err()
+                        .map(|error| {
+                            log::warn!("Failed to start the local privacy screensaver: {error}");
+                            "Could not start the privacy screensaver on the host.".to_owned()
+                        })
+                };
+                if let Some(text) = error {
+                    let mut msg = Message::new();
+                    msg.set_message_box(MessageBox {
+                        msgtype: "nook-nocancel-hasclose".to_owned(),
+                        title: "Privacy mode".to_owned(),
+                        text,
+                        ..Default::default()
+                    });
+                    self.send(msg).await;
+                }
+            }
+            return;
+        }
+
         if t.on {
             self.turn_on_privacy(t.impl_key).await;
         } else {
