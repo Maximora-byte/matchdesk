@@ -15,6 +15,7 @@ import '../../common/matchdesk_tokens.dart';
 import 'device_workspace/device_header.dart';
 import 'device_workspace/mode_action_bar.dart';
 import 'device_workspace/status_chip.dart';
+import 'device_workspace/stream_preset_bar.dart';
 import 'matchdesk_stream_profile_dialog.dart';
 
 const _moonlightChannel = MethodChannel('rustdesk/moonlight');
@@ -558,7 +559,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
             ModeAction(
               mode: MdMode.stream,
               title: tr('Stream'),
-              subtitle: tr('Low latency and gamepad'),
+              subtitle: _streamSubtitle(profile.streamProfile),
               disabledReason: streamDisabledReason,
               onPressed: _busy || streamDisabledReason != null
                   ? null
@@ -573,6 +574,15 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
             ),
         ],
       ),
+      if (widget.streamingAvailable && !streamMissing) ...[
+        const SizedBox(height: MdSpace.sm),
+        StreamPresetBar(
+          preset: profile.streamProfile.preset,
+          onSelected: (preset) => _applyStreamPreset(profile.peerId, preset),
+          translate: tr,
+          enabled: !_busy,
+        ),
+      ],
       if (widget.streamingAvailable && streamMissing)
         Align(
           alignment: AlignmentDirectional.centerStart,
@@ -803,6 +813,32 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
       return tr('Enter a Sunshine IP address or hostname.');
     }
     return null;
+  }
+
+  String _streamSubtitle(MatchDeskStreamProfile profile) {
+    final tr = widget.translate;
+    final summary = profile.summary();
+    return switch (profile.preset) {
+      MatchDeskStreamPreset.office => "${tr('Office preset')} · $summary",
+      MatchDeskStreamPreset.game => "${tr('Game preset')} · $summary",
+      MatchDeskStreamPreset.custom =>
+        summary.isEmpty ? tr('Low latency and gamepad') : summary,
+    };
+  }
+
+  Future<void> _applyStreamPreset(String id, MatchDeskStreamPreset preset) {
+    final settings = switch (preset) {
+      MatchDeskStreamPreset.office => MatchDeskStreamProfile.office,
+      MatchDeskStreamPreset.game => MatchDeskStreamProfile.game,
+      MatchDeskStreamPreset.custom => null,
+    };
+    if (settings == null) return Future<void>.value();
+    return _saveDeviceChange(
+      id,
+      (current) => current.copyWith(
+        streamProfile: current.streamProfile.withPreset(settings),
+      ),
+    );
   }
 
   Future<void> _saveDeviceChange(
