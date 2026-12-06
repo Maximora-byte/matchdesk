@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart' show MyTheme, gFFI, initGlobalFFI;
 import 'package:flutter_hbb/common/matchdesk_device_selection.dart';
 import 'package:flutter_hbb/desktop/pages/connection_page.dart';
+import 'package:flutter_hbb/desktop/widgets/desktop_connection_layout.dart';
 import 'package:flutter_hbb/generated_bridge.dart';
 import 'package:flutter_hbb/main.dart' show clientAppBuilder;
 import 'package:flutter_hbb/mobile/widgets/windows_pc_profile_card.dart';
@@ -106,6 +107,32 @@ void main() {
   });
 
   final windows = TargetPlatformVariant({TargetPlatform.windows});
+
+  testWidgets('layout docks a 400 wide workspace', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1440, 900);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    Future<void> show(Widget? workspace) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: DesktopConnectionLayout(
+            connectionForm: const SizedBox(),
+            peers: const SizedBox(),
+            workspace: workspace,
+          ),
+        ),
+      ));
+    }
+
+    final workspace = find.byKey(const Key('ws'));
+    await show(const SizedBox(key: Key('ws')));
+    expect(tester.getSize(workspace).width, 400);
+
+    await show(null);
+    expect(workspace, findsNothing);
+  });
 
   testWidgets('wide desktop shows the device panel inline', (tester) async {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);

@@ -18,13 +18,13 @@ import '../../common.dart' hide Dialog;
 import '../../common/formatter/id_formatter.dart';
 import '../../common/matchdesk_streaming.dart';
 import '../../common/widgets/matchdesk_mark.dart';
-import '../../common/widgets/matchdesk_workspace_backdrop.dart';
 import '../../common/widgets/peer_tab_page.dart';
 import '../../common/widgets/autocomplete.dart';
 import '../../mobile/widgets/matchdesk_wake_action.dart';
 import '../../mobile/widgets/windows_pc_profile_card.dart';
 import '../../models/platform_model.dart';
 import '../../desktop/widgets/material_mod_popup_menu.dart' as mod_menu;
+import '../widgets/desktop_connection_layout.dart';
 
 class OnlineStatusWidget extends StatefulWidget {
   const OnlineStatusWidget({Key? key, this.onSvcStatusChanged})
@@ -311,66 +311,15 @@ class _ConnectionPageState extends State<ConnectionPage>
   @override
   Widget build(BuildContext context) {
     final isOutgoingOnly = bind.isOutgoingOnly();
-    return Column(
-      children: [
-        Expanded(
-          child: LayoutBuilder(builder: (context, constraints) {
-            final canPairHost = MatchDeskStreaming.canPairHost;
-            final wide = MediaQuery.sizeOf(context).width >= 1180;
-            final dockWorkspace = canPairHost && wide && !_workspaceDialogOpen;
-            // Leave room for the peer toolbar and a device row when the
-            // connection form grows under large text or a short window.
-            final peerSpace = min(constraints.maxHeight / 2,
-                72.0 + MediaQuery.textScalerOf(context).scale(24));
-            final connection = Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                ConstrainedBox(
-                  constraints: BoxConstraints(
-                      maxHeight: constraints.maxHeight - peerSpace),
-                  child: SingleChildScrollView(
-                    primary: false,
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    child: Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 720),
-                        child: _buildRemoteIDTextField(context,
-                            showWorkspaceAction: canPairHost && !wide),
-                      ),
-                    ),
-                  ),
-                ),
-                Expanded(child: PeerTabPage()),
-              ],
-            );
-            return Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(child: connection),
-                  if (dockWorkspace) ...[
-                    const SizedBox(width: 16),
-                    SizedBox(
-                      width: 400,
-                      child: MatchDeskWorkspaceBackdrop(
-                        child: SingleChildScrollView(
-                          primary: false,
-                          padding: const EdgeInsets.only(top: 16),
-                          child: _buildDeviceWorkspace(),
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            );
-          }),
-        ),
-        if (!isOutgoingOnly) const Divider(height: 1),
-        if (!isOutgoingOnly) OnlineStatusWidget()
-      ],
+    final canPairHost = MatchDeskStreaming.canPairHost;
+    final wide = MediaQuery.sizeOf(context).width >= 1180;
+    final dockWorkspace = canPairHost && wide && !_workspaceDialogOpen;
+    return DesktopConnectionLayout(
+      connectionForm: _buildRemoteIDTextField(context,
+          showWorkspaceAction: canPairHost && !wide),
+      peers: PeerTabPage(),
+      workspace: dockWorkspace ? _buildDeviceWorkspace() : null,
+      footer: isOutgoingOnly ? null : const OnlineStatusWidget(),
     );
   }
 

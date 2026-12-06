@@ -8,6 +8,7 @@ import '../../common/widgets/chat_page.dart';
 import '../../common/widgets/matchdesk_mark.dart';
 import '../../models/platform_model.dart';
 import '../../models/state_model.dart';
+import '../widgets/mobile_home_shell.dart';
 import 'connection_page.dart';
 
 abstract class PageShape extends Widget {
@@ -78,71 +79,22 @@ class HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final wide = MediaQuery.sizeOf(context).width >= 720;
-    final showNavigation = _pages.length > 1;
     return WillPopScope(
       onWillPop: () async {
         if (_selectedIndex == 0) return true;
         _selectPage(0);
         return false;
       },
-      child: Scaffold(
-        appBar: AppBar(
-          centerTitle: bind.isCustomClient() || isChatPageCurrentTab,
-          title: appTitle(),
-          actions: _pages[_selectedIndex].appBarActions,
-          backgroundColor: colors.surface,
-          surfaceTintColor: Colors.transparent,
-        ),
-        bottomNavigationBar: wide || !showNavigation
-            ? null
-            : NavigationBar(
-                selectedIndex: _selectedIndex,
-                onDestinationSelected: _selectPage,
-                destinations: [
-                  for (final page in _pages)
-                    NavigationDestination(icon: page.icon, label: page.title),
-                ],
-              ),
-        body: SafeArea(
-          top: false,
-          bottom: wide || !showNavigation,
-          child: Row(
-            children: [
-              if (wide && showNavigation)
-                LayoutBuilder(builder: (context, constraints) {
-                  // The keyboard can leave less height than the destinations.
-                  final minimumHeight = _pages.length * 72.0 + 16;
-                  return SingleChildScrollView(
-                    child: SizedBox(
-                      height: constraints.maxHeight < minimumHeight
-                          ? minimumHeight
-                          : constraints.maxHeight,
-                      child: NavigationRail(
-                        selectedIndex: _selectedIndex,
-                        onDestinationSelected: _selectPage,
-                        destinations: [
-                          for (final page in _pages)
-                            NavigationRailDestination(
-                              icon: Tooltip(
-                                  message: page.title, child: page.icon),
-                              label: Text(page.title),
-                            ),
-                        ],
-                      ),
-                    ),
-                  );
-                }),
-              if (wide && showNavigation)
-                VerticalDivider(
-                    width: 1, thickness: 1, color: colors.outlineVariant),
-              Expanded(
-                  key: const ValueKey('mobile-page'),
-                  child: _pages[_selectedIndex]),
-            ],
-          ),
-        ),
+      child: MobileHomeShell(
+        title: appTitle(),
+        destinations: [
+          for (final page in _pages) (icon: page.icon, label: page.title),
+        ],
+        selectedIndex: _selectedIndex,
+        onSelected: _selectPage,
+        body: _pages[_selectedIndex],
+        actions: _pages[_selectedIndex].appBarActions,
+        centerTitle: bind.isCustomClient() || isChatPageCurrentTab,
       ),
     );
   }
