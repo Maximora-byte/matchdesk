@@ -8,8 +8,13 @@ import 'package:flutter_hbb/common/matchdesk_device.dart';
 import 'package:flutter_hbb/common/matchdesk_device_selection.dart';
 import 'package:flutter_hbb/common/matchdesk_stream_profile.dart';
 import 'package:flutter_hbb/common/matchdesk_tokens.dart';
+import 'package:flutter_hbb/common/widgets/matchdesk_mark.dart';
+import 'package:flutter_hbb/desktop/pages/connection_page.dart'
+    show DesktopConnectionPanel;
+import 'package:flutter_hbb/desktop/widgets/desktop_connection_layout.dart';
 import 'package:flutter_hbb/mobile/widgets/connection_workspace.dart';
 import 'package:flutter_hbb/mobile/widgets/device_workspace/mode_action_bar.dart';
+import 'package:flutter_hbb/mobile/widgets/mobile_home_shell.dart';
 import 'package:flutter_hbb/mobile/widgets/windows_pc_profile_card.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
@@ -21,10 +26,17 @@ const _devices = [
 ];
 
 const _zh = {
+  'Connection': '连接',
+  'Settings': '设置',
+  'Control remote desktop': '控制远程桌面',
   'Remote desktop': '远程桌面',
   'Full control and clipboard': '完整控制 · 剪贴板',
   'Stream': '串流',
   'Low latency and gamepad': '低延迟 · 手柄',
+  'Stream preset': '串流预设',
+  'Office preset': '办公预设',
+  'Game preset': '游戏预设',
+  'Custom': '自定义',
   'Files': '文件',
   'Send and receive': '收发文件',
   'Stream address': '串流地址',
@@ -102,7 +114,8 @@ void main() {
     for (final brightness in Brightness.values) {
       for (final language in ['en', 'zh']) {
         for (final scale in [1.0, 2.0]) {
-          final name = '${device.name}-${brightness.name}-$language-$scale';
+          final name =
+              '${device.name}-${brightness.name}-$language-$scale-shell';
           testWidgets(name, (tester) async {
             tester.view.devicePixelRatio = 1;
             tester.view.physicalSize = device.size;
@@ -116,7 +129,8 @@ void main() {
               'studio.local',
               alias: chinese ? '书房 PC' : 'Studio PC',
               platform: 'Windows',
-              streamProfile: const MatchDeskStreamProfile(requirePrivacy: true),
+              streamProfile: const MatchDeskStreamProfile(requirePrivacy: true)
+                  .withPreset(MatchDeskStreamProfile.game),
             );
             final office = MatchDeskDevice(
               '100002',
@@ -138,6 +152,39 @@ void main() {
                   online: profile == studio,
                 );
 
+            final desktop = device.platform == TargetPlatform.windows;
+            final idField = TextField(
+              decoration: InputDecoration(labelText: translate('Remote ID')),
+            );
+            final detail = WindowsPcProfileCard(
+              initialProfile: workspace.encode(),
+              registerForSelection: true,
+              peerSummary: summarize(studio),
+              saveProfile: (_) async {},
+              connectDesktop: (_) {},
+              connectFiles: (_) {},
+              translate: translate,
+            );
+            final peers = ValueListenableBuilder(
+              valueListenable: selection,
+              builder: (context, selected, _) => SingleChildScrollView(
+                child: Column(children: [
+                  for (final profile in workspace.devices.values)
+                    ListTile(
+                      key: ValueKey(profile.peerId),
+                      leading: Icon(mdPlatformIcon(profile.platform)),
+                      title: Text(profile.alias),
+                      subtitle: Text(
+                        translate(profile == studio ? 'Online' : 'Offline'),
+                      ),
+                      selected:
+                          (selected?.id ?? studio.peerId) == profile.peerId,
+                      onTap: () => selection.value = summarize(profile),
+                    ),
+                ]),
+              ),
+            );
+
             await tester.pumpWidget(MaterialApp(
               debugShowCheckedModeBanner: false,
               theme: _galleryTheme(MyTheme.lightTheme),
@@ -151,49 +198,64 @@ void main() {
                 ),
                 child: child!,
               ),
-              home: Scaffold(
-                body: ConnectionWorkspace(
-                  selection: selection,
-                  idField: TextField(
-                    decoration: InputDecoration(
-                      labelText: translate('Remote ID'),
-                    ),
-                  ),
-                  detail: WindowsPcProfileCard(
-                    initialProfile: workspace.encode(),
-                    registerForSelection: true,
-                    peerSummary: summarize(studio),
-                    saveProfile: (_) async {},
-                    connectDesktop: (_) {},
-                    connectFiles: (_) {},
-                    translate: translate,
-                  ),
-                  peers: ValueListenableBuilder(
-                    valueListenable: selection,
-                    builder: (context, selected, _) => SingleChildScrollView(
-                      child: Column(children: [
-                        for (final profile in workspace.devices.values)
-                          ListTile(
-                            key: ValueKey(profile.peerId),
-                            leading: Icon(mdPlatformIcon(profile.platform)),
-                            title: Text(profile.alias),
-                            subtitle: Text(
-                              translate(
-                                  profile == studio ? 'Online' : 'Offline'),
+              home: desktop
+                  ? Scaffold(
+                      body: Builder(
+                        builder: (context) => Row(children: [
+                          SizedBox(
+                            width: 280,
+                            child: ColoredBox(
+                              color: Theme.of(context).colorScheme.surface,
                             ),
-                            selected: (selected?.id ?? studio.peerId) ==
-                                profile.peerId,
-                            onTap: () => selection.value = summarize(profile),
                           ),
-                      ]),
+                          const VerticalDivider(width: 1),
+                          Expanded(
+                            child: DesktopConnectionLayout(
+                              connectionForm: DesktopConnectionPanel(
+                                title:
+                                    Text(translate('Control remote desktop')),
+                                child: idField,
+                              ),
+                              peers: peers,
+                              workspace: detail,
+                              footer: Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Text(translate('Online')),
+                              ),
+                            ),
+                          ),
+                        ]),
+                      ),
+                    )
+                  : MobileHomeShell(
+                      title: const MatchDeskMark(),
+                      destinations: [
+                        (
+                          icon: const Icon(Icons.devices_outlined),
+                          label: translate('Connection'),
+                        ),
+                        (
+                          icon: const Icon(Icons.settings_outlined),
+                          label: translate('Settings'),
+                        ),
+                      ],
+                      selectedIndex: 0,
+                      onSelected: (_) {},
+                      body: ConnectionWorkspace(
+                        selection: selection,
+                        idField: idField,
+                        detail: detail,
+                        peers: peers,
+                      ),
                     ),
-                  ),
-                ),
-              ),
             ));
             await tester.pumpAndSettle();
 
             expect(find.text(translate('Privacy required')), findsOneWidget);
+            expect(
+                find.text(
+                    '${translate('Game preset')} · 1080p · 120 fps · 40 Mbps'),
+                findsOneWidget);
             expect(find.text(studio.host), findsNothing);
             expect(
                 tester
@@ -205,6 +267,15 @@ void main() {
                 matchesGoldenFile('gallery/$name.png'));
 
             final officePeer = find.widgetWithText(ListTile, office.alias);
+            if (officePeer.evaluate().isEmpty) {
+              await tester.scrollUntilVisible(officePeer, 150,
+                  scrollable: find
+                      .descendant(
+                        of: find.byType(CustomScrollView),
+                        matching: find.byType(Scrollable),
+                      )
+                      .first);
+            }
             await tester.ensureVisible(officePeer);
             await tester.tap(officePeer);
             await tester.pumpAndSettle();
