@@ -1,10 +1,18 @@
 #Requires -Version 5.1
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName = 'Start')]
 param(
+    [Parameter(ParameterSetName = 'Start')]
     [ValidateRange(1, 14400)]
     [int]$DurationSeconds = 1800,
+    [Parameter(Mandatory, ParameterSetName = 'Check')]
     [switch]$Check,
-    [switch]$ShowErrors
+    [switch]$ShowErrors,
+    [Parameter(Mandatory, ParameterSetName = 'SetImage')]
+    [string]$ImagePath,
+    [Parameter(Mandatory, ParameterSetName = 'ResetImage')]
+    [switch]$ResetImage,
+    [Parameter(Mandatory, ParameterSetName = 'ImageStatus')]
+    [switch]$ImageStatus
 )
 
 $ErrorActionPreference = 'Stop'
@@ -323,7 +331,19 @@ try {
     if (-not ('MatchDeskPrivacyScreensaver' -as [type])) {
         Add-Type -TypeDefinition $source -ReferencedAssemblies System.Windows.Forms, System.Drawing
     }
-    if (-not $Check) { [MatchDeskPrivacyScreensaver]::Run($DurationSeconds) }
+    switch ($PSCmdlet.ParameterSetName) {
+        'SetImage' { [MatchDeskPrivacyScreensaver]::SaveImage([MatchDeskPrivacyScreensaver]::ImagePath, $ImagePath) }
+        'ResetImage' { [MatchDeskPrivacyScreensaver]::ResetImage([MatchDeskPrivacyScreensaver]::ImagePath) }
+        'ImageStatus' {
+            $chosenImage = [MatchDeskPrivacyScreensaver]::LoadImage([MatchDeskPrivacyScreensaver]::ImagePath)
+            if ($null -eq $chosenImage) { 'black' }
+            else {
+                $chosenImage.Dispose()
+                'custom'
+            }
+        }
+        'Start' { [MatchDeskPrivacyScreensaver]::Run($DurationSeconds) }
+    }
 } catch {
     if ($ShowErrors) {
         Add-Type -AssemblyName System.Windows.Forms

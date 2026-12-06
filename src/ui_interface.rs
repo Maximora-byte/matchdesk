@@ -611,9 +611,21 @@ pub fn is_installed_lower_version() -> bool {
     return false;
     #[cfg(windows)]
     {
-        let b = crate::platform::windows::get_reg("BuildDate");
-        return crate::BUILD_DATE.cmp(&b).is_gt();
+        return should_offer_installed_upgrade(
+            crate::platform::windows::is_cur_exe_the_installed(),
+            crate::BUILD_DATE,
+            &crate::platform::windows::get_reg("BuildDate"),
+        );
     }
+}
+
+#[cfg(any(windows, test))]
+fn should_offer_installed_upgrade(
+    running_installed_exe: bool,
+    current_build: &str,
+    installed_build: &str,
+) -> bool {
+    !running_installed_exe && current_build > installed_build
 }
 
 #[inline]
@@ -1767,7 +1779,17 @@ pub fn is_remote_modify_enabled_by_control_permissions() -> Option<bool> {
 
 #[cfg(test)]
 mod tests {
-    use super::validate_windows_service_video_save_directory;
+    use super::{should_offer_installed_upgrade, validate_windows_service_video_save_directory};
+
+    #[test]
+    fn only_a_newer_portable_build_offers_to_upgrade_the_installation() {
+        let current = "2026-12-06 06:38";
+        let older = "2026-11-09 10:24";
+        assert!(!should_offer_installed_upgrade(true, current, older));
+        assert!(should_offer_installed_upgrade(false, current, older));
+        assert!(!should_offer_installed_upgrade(false, older, current));
+        assert!(!should_offer_installed_upgrade(false, current, current));
+    }
 
     #[test]
     fn validate_service_video_save_directory() {

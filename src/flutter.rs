@@ -224,9 +224,19 @@ pub unsafe extern "C" fn free_c_args(ptr: *mut *mut c_char, len: c_int) {
 }
 
 #[cfg(windows)]
+pub(crate) fn get_window_title() -> String {
+    let app_name = crate::get_app_name();
+    if app_name == "RustDesk" {
+        "MatchDesk".to_owned()
+    } else {
+        app_name
+    }
+}
+
+#[cfg(windows)]
 #[no_mangle]
 pub unsafe extern "C" fn get_rustdesk_app_name(buffer: *mut u16, length: i32) -> i32 {
-    let name = crate::platform::wide_string(&crate::get_app_name());
+    let name = crate::platform::wide_string(&get_window_title());
     if length > name.len() as i32 {
         std::ptr::copy_nonoverlapping(name.as_ptr(), buffer, name.len());
         return 0;

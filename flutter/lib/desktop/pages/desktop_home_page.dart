@@ -564,7 +564,10 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   }
 
   Widget buildHelpCards(String updateUrl) {
-    if (!bind.isCustomClient() &&
+    final customClient = bind.isCustomClient();
+    if (!usesMatchDeskWindowsReleases(
+            windows: isWindows, customClient: customClient) &&
+        !customClient &&
         updateUrl.isNotEmpty &&
         !isCardClosed &&
         bind.mainUriPrefixSync().contains('rustdesk')) {

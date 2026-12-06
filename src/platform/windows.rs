@@ -849,10 +849,16 @@ pub fn run_as_user(arg: Vec<&str>) -> ResultType<Option<std::process::Child>> {
 }
 
 const PRIVACY_SCREENSAVER_SCRIPT: &str = "RustDesk Windows Host\\Show-PrivacyScreensaver.ps1";
+const BUNDLED_PRIVACY_SCREENSAVER_SCRIPT: &str = "matchdesk-host\\Show-PrivacyScreensaver.ps1";
 
 fn privacy_screensaver_script() -> ResultType<std::path::PathBuf> {
     use windows::Win32::UI::Shell::FOLDERID_ProgramFiles;
 
+    let exe = std::env::current_exe()?;
+    let bundled = exe.with_file_name(BUNDLED_PRIVACY_SCREENSAVER_SCRIPT);
+    if bundled.is_file() {
+        return Ok(bundled);
+    }
     let script =
         installer_shell::get_known_folder(&FOLDERID_ProgramFiles)?.join(PRIVACY_SCREENSAVER_SCRIPT);
     if !script.is_file() {
