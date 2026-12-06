@@ -1,60 +1,116 @@
 import 'package:flutter/material.dart';
 
+import '../../common/matchdesk_tokens.dart';
+
 class ConnectionWorkspace extends StatefulWidget {
   const ConnectionWorkspace({
     super.key,
-    required this.connection,
+    required this.idField,
+    required this.detail,
     required this.peers,
+    this.selection,
   });
 
-  final Widget connection;
+  final Widget idField;
+  final Widget? detail;
   final Widget peers;
+  final Listenable? selection;
 
   @override
   State<ConnectionWorkspace> createState() => _ConnectionWorkspaceState();
 }
 
 class _ConnectionWorkspaceState extends State<ConnectionWorkspace> {
-  final _connectionKey = GlobalKey();
+  final _idFieldKey = GlobalKey();
+  final _detailKey = GlobalKey();
   final _peersKey = GlobalKey();
+  bool _wide = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.selection?.addListener(_showSelectedDetail);
+  }
+
+  @override
+  void didUpdateWidget(covariant ConnectionWorkspace oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selection != widget.selection) {
+      oldWidget.selection?.removeListener(_showSelectedDetail);
+      widget.selection?.addListener(_showSelectedDetail);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.selection?.removeListener(_showSelectedDetail);
+    super.dispose();
+  }
+
+  void _showSelectedDetail() {
+    if (_wide) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final detailContext = _detailKey.currentContext;
+      if (!mounted || _wide || detailContext == null) return;
+      Scrollable.ensureVisible(
+        detailContext,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    final connection =
-        KeyedSubtree(key: _connectionKey, child: widget.connection);
+    final idField = KeyedSubtree(key: _idFieldKey, child: widget.idField);
+    final detail = widget.detail == null
+        ? null
+        : KeyedSubtree(key: _detailKey, child: widget.detail!);
     final peers = KeyedSubtree(key: _peersKey, child: widget.peers);
     return LayoutBuilder(builder: (context, constraints) {
-      final wide = constraints.maxWidth >= 760;
-      if (!wide) {
+      _wide = constraints.maxWidth >= 760;
+      if (!_wide) {
         return Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          padding:
+              const EdgeInsets.fromLTRB(MdSpace.lg, MdSpace.sm, MdSpace.lg, 0),
           child: CustomScrollView(slivers: [
-            SliverToBoxAdapter(child: connection),
+            SliverToBoxAdapter(child: idField),
+            if (detail != null) SliverToBoxAdapter(child: detail),
             SliverFillRemaining(hasScrollBody: true, child: peers),
           ]),
         );
       }
       return Padding(
-        padding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
+        padding: const EdgeInsets.symmetric(
+            horizontal: MdSpace.xl, vertical: MdSpace.lg),
         child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Expanded(
             flex: 5,
-            child: SingleChildScrollView(child: connection),
-          ),
-          const SizedBox(width: 24),
-          Expanded(
-            flex: 6,
-            child: Material(
-              color: Theme.of(context).colorScheme.surface,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: BorderSide(
-                    color: Theme.of(context).colorScheme.outlineVariant),
+            child: Column(children: [
+              idField,
+              const SizedBox(height: MdSpace.md),
+              Expanded(
+                child: Material(
+                  color: Theme.of(context).colorScheme.surface,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(MdRadius.lg),
+                    side: BorderSide(
+                        color: Theme.of(context).colorScheme.outlineVariant),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Padding(
+                      padding: const EdgeInsets.all(MdSpace.sm), child: peers),
+                ),
               ),
-              clipBehavior: Clip.antiAlias,
-              child: Padding(padding: const EdgeInsets.all(8), child: peers),
-            ),
+            ]),
           ),
+          if (detail != null) ...[
+            const SizedBox(width: MdSpace.xl),
+            Expanded(
+              flex: 6,
+              child: SingleChildScrollView(child: detail),
+            ),
+          ],
         ]),
       );
     });

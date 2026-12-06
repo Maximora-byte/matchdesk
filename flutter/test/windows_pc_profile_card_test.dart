@@ -4,14 +4,129 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_hbb/common/matchdesk_tokens.dart';
 import 'package:flutter_hbb/mobile/widgets/windows_pc_profile_card.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _channel = MethodChannel('rustdesk/moonlight');
 
+Future<void> _chooseDeviceAction(WidgetTester tester, String action) async {
+  await tester.tap(find.byTooltip('More actions'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(action));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final ios = TargetPlatformVariant.only(TargetPlatform.iOS);
+
+  const filesMode = Key('md-mode-files');
+
+  testWidgets('remembers the last mode per device', (tester) async {
+    var saved = '{"peerId":"office","host":"pc.local"}';
+    final opened = <String>[];
+    Future<void> mount() => tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+            body: WindowsPcProfileCard(
+              initialProfile: saved,
+              saveProfile: (profile) async => saved = profile,
+              connectDesktop: (_) {},
+              connectFiles: (id) {
+                expect(jsonDecode(saved)['lastMode'], 'files');
+                opened.add(id);
+              },
+              translate: (name) => name,
+            ),
+          ),
+        ));
+
+    await mount();
+    await tester.tap(find.byKey(filesMode));
+    await tester.pumpAndSettle();
+    expect(opened, ['office']);
+    expect(jsonDecode(saved)['lastMode'], 'files');
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await mount();
+    final tile = tester.widget<Material>(find.descendant(
+      of: find.byKey(filesMode),
+      matching: find.byType(Material),
+    ));
+    expect(tile.color, MdModeColors.light.files);
+  }, variant: ios);
+
+  testWidgets('a failed preference write still launches the chosen mode',
+      (tester) async {
+    final saving = Completer<void>();
+    final opened = <String>[];
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: WindowsPcProfileCard(
+          initialProfile: '{"peerId":"office","host":"pc.local"}',
+          saveProfile: (_) => saving.future,
+          connectDesktop: opened.add,
+          translate: (name) => name,
+        ),
+      ),
+    ));
+
+    await tester.tap(find.text('Remote desktop'));
+    expect(opened, isEmpty);
+    saving.completeError(StateError('storage unavailable'));
+    await tester.pumpAndSettle();
+    expect(opened, ['office']);
+  }, variant: ios);
+
+  testWidgets('header shows alias and privacy while details hide endpoints',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: WindowsPcProfileCard(
+          initialProfile: '{"peerId":"office","host":"pc.local",'
+              '"alias":"Studio PC","streamProfile":{"requirePrivacy":true}}',
+          saveProfile: (_) async {},
+          connectDesktop: (_) {},
+          translate: (name) => name,
+        ),
+      ),
+    ));
+
+    expect(find.text('Studio PC'), findsOneWidget);
+    expect(find.text('Remote Computer'), findsNothing);
+    expect(find.text('Privacy required'), findsOneWidget);
+    expect(find.text('office'), findsNothing);
+    expect(find.text('pc.local'), findsNothing);
+    await tester.tap(find.byKey(const Key('md-device-details')));
+    await tester.pumpAndSettle();
+    expect(find.text('office'), findsOneWidget);
+    expect(find.text('pc.local'), findsOneWidget);
+  }, variant: ios);
+
+  testWidgets('stream disabled without an address explains why',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: WindowsPcProfileCard(
+          initialProfile: '{"peerId":"office","host":""}',
+          saveProfile: (_) async {},
+          connectDesktop: (_) {},
+          translate: (name) => name,
+        ),
+      ),
+    ));
+
+    expect(
+        tester
+            .widget<InkWell>(find.descendant(
+              of: find.byKey(const Key('md-mode-stream')),
+              matching: find.byType(InkWell),
+            ))
+            .onTap,
+        isNull);
+    expect(find.text('Stream not set up'), findsWidgets);
+    expect(find.text('Set up streaming'), findsOneWidget);
+  }, variant: ios);
 
   testWidgets(
       'legacy device joins the workspace and profile actions follow selection',
@@ -34,14 +149,17 @@ void main() {
 
     await mount(legacy);
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Add'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextFormField).first, 'legacy');
+    await _chooseDeviceAction(tester, 'Add device');
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Remote ID or direct address'),
+        'legacy');
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(find.text('ID already exists'), findsOneWidget);
     expect(saved, isNull);
-    await tester.enterText(find.byType(TextFormField).first, 'office');
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Remote ID or direct address'),
+        'office');
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(jsonDecode(saved!), {
@@ -51,32 +169,35 @@ void main() {
       ],
       'selectedId': 'office',
     });
-    await tester.tap(find.text('Open desktop'));
-    final game = tester.widget<FilledButton>(find.ancestor(
-        of: find.text('Game streaming'),
-        matching: find.byWidgetPredicate((widget) => widget is FilledButton)));
-    expect(game.onPressed, isNull);
+    await tester.tap(find.text('Remote desktop'));
+    await tester.pumpAndSettle();
+    final game = tester.widget<InkWell>(find.descendant(
+      of: find.byKey(const Key('md-mode-stream')),
+      matching: find.byType(InkWell),
+    ));
+    expect(game.onTap, isNull);
     await tester.tap(find.byKey(const Key('matchdesk-selected-device')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('legacy · gaming-pc.local').last);
+    await tester.tap(find.text('legacy').hitTestable().last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Transfer file'));
+    await tester.tap(find.text('Files'));
+    await tester.pumpAndSettle();
     expect(opened, ['office', 'file:legacy']);
     expect(jsonDecode(saved!)['selectedId'], 'legacy');
 
     await tester.pumpWidget(const SizedBox.shrink());
     await mount(saved!);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Open desktop'));
+    await tester.tap(find.text('Remote desktop'));
+    await tester.pumpAndSettle();
     expect(opened.last, 'legacy');
     for (var index = 0; index < 2; index++) {
-      await tester.tap(find.byTooltip('Remove'));
-      await tester.pumpAndSettle();
+      await _chooseDeviceAction(tester, 'Remove device');
       await tester.tap(find.widgetWithText(TextButton, 'Remove'));
       await tester.pumpAndSettle();
     }
     expect(jsonDecode(saved!), {'devices': []});
-    expect(find.text('Open desktop'), findsNothing);
+    expect(find.text('Remote desktop'), findsNothing);
   }, variant: ios);
 
   testWidgets('LAN address opens desktop and files for the same device',
@@ -95,9 +216,10 @@ void main() {
         ),
       ),
     ));
-    await tester.tap(find.text('Add'));
+    await tester.tap(find.text('Add device'));
     await tester.pumpAndSettle();
-    final endpoint = find.byType(TextFormField).first;
+    final endpoint =
+        find.widgetWithText(TextFormField, 'Remote ID or direct address');
     await tester.enterText(endpoint, 'office.local:65536');
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
@@ -106,8 +228,10 @@ void main() {
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(jsonDecode(saved!), {'peerId': 'office.local:21118', 'host': ''});
-    await tester.tap(find.text('Open desktop'));
-    await tester.tap(find.text('Transfer file'));
+    await tester.tap(find.text('Remote desktop'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Files'));
+    await tester.pumpAndSettle();
     expect(opened, [
       'desktop:office.local:21118',
       'file:office.local:21118',
@@ -139,15 +263,19 @@ void main() {
         ),
       ));
 
-      await tester.tap(find.text('Add'));
+      await tester.tap(find.text('Add device'));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextFormField).first, address);
+      await tester.enterText(
+          find.widgetWithText(TextFormField, 'Remote ID or direct address'),
+          address);
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
       expect(saved, isNotNull);
       expect(jsonDecode(saved!)['peerId'], address);
-      await tester.tap(find.text('Open desktop'));
-      await tester.tap(find.text('Transfer file'));
+      await tester.tap(find.text('Remote desktop'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Files'));
+      await tester.pumpAndSettle();
       expect(opened, ['desktop:$address', 'files:$address']);
     }, variant: ios);
   }
@@ -166,10 +294,11 @@ void main() {
         ),
       ),
     ));
-    await tester.tap(find.text('Open desktop'));
+    await tester.tap(find.text('Remote desktop'));
+    await tester.pumpAndSettle();
     expect(opened, 'office');
-    expect(find.text('Game streaming'), findsNothing);
-    expect(find.text('Streaming settings'), findsNothing);
+    expect(find.text('Stream'), findsNothing);
+    expect(find.byTooltip('Streaming settings'), findsNothing);
   }, variant: ios);
 
   testWidgets('Android saves a per-device profile and explains manual handoff',
@@ -187,7 +316,7 @@ void main() {
         ),
       ),
     ));
-    await tester.tap(find.text('Streaming settings'));
+    await tester.tap(find.byTooltip('Streaming settings'));
     await tester.pumpAndSettle();
     expect(find.text('Apply these settings in Moonlight on Android.'),
         findsOneWidget);
@@ -230,14 +359,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(
         find.text('Paste the copied host address in Moonlight.'), findsNothing);
-    await tester.tap(find.text('Streaming settings'));
+    await tester.tap(find.byTooltip('Streaming settings'));
     await tester.pumpAndSettle();
     expect(find.text('Copy to clipboard'), findsNothing);
     expect(find.text('Display mode'), findsNothing);
     expect(find.text('Codec'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Game streaming'));
+    await tester.tap(find.text('Stream'));
     await tester.pumpAndSettle();
     expect(launch?.method, 'openStream');
     expect(launch?.arguments, {
@@ -247,14 +376,13 @@ void main() {
       'trackpad': false,
     });
 
-    await tester.tap(find.byTooltip('Edit'));
-    await tester.pumpAndSettle();
+    await _chooseDeviceAction(tester, 'Edit device');
     await tester.tap(find.text('Use Tailscale for game streaming'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).last, '100.70.8.9');
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Game streaming'));
+    await tester.tap(find.text('Stream'));
     await tester.pumpAndSettle();
     expect((launch?.arguments as Map)['address'], '100.70.8.9');
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
@@ -276,8 +404,10 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Transfer file'));
-    await tester.tap(find.text('Terminal (beta)'));
+    await tester.tap(find.text('Files'));
+    await tester.pumpAndSettle();
+    await _chooseDeviceAction(tester, 'Terminal (beta)');
+    await tester.pumpAndSettle();
     expect(launched, ['files:123456789/r', 'terminal:123456789/r']);
   }, variant: ios);
 
@@ -286,14 +416,14 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context).copyWith(
-          textScaler: const TextScaler.linear(1.5),
+          textScaler: const TextScaler.linear(2),
         ),
         child: child!,
       ),
       home: Scaffold(
         body: Center(
           child: SizedBox(
-            width: 420,
+            width: 375,
             child: WindowsPcProfileCard(
               initialProfile: '{"peerId":"pc","host":"gaming-pc.local"}',
               saveProfile: (_) async {},
@@ -306,15 +436,9 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    final desktop = find.ancestor(
-      of: find.text('Open desktop'),
-      matching: find.byWidgetPredicate((widget) => widget is OutlinedButton),
-    );
-    final games = find.ancestor(
-      of: find.text('Game streaming'),
-      matching: find.byWidgetPredicate((widget) => widget is FilledButton),
-    );
-    expect(tester.getSize(desktop).width, greaterThan(360));
+    final desktop = find.byKey(const Key('md-mode-desktop'));
+    final games = find.byKey(const Key('md-mode-stream'));
+    expect(tester.getSize(desktop).width, greaterThan(320));
     expect(tester.getSize(desktop).width, tester.getSize(games).width);
     expect(tester.getTopLeft(games).dy,
         greaterThan(tester.getBottomLeft(desktop).dy));
@@ -335,12 +459,14 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
+    await tester.tap(find.byKey(const Key('md-device-details')));
+    await tester.pumpAndSettle();
     final id = tester.getTopLeft(find.text('Remote ID'));
-    final sunshine = tester.getTopLeft(find.text('Sunshine address'));
+    final sunshine = tester.getTopLeft(find.text('Stream address'));
     expect(sunshine.dy, id.dy);
     expect(sunshine.dx, greaterThan(id.dx));
-    expect(find.text('Open desktop'), findsOneWidget);
-    expect(find.text('Game streaming'), findsOneWidget);
+    expect(find.text('Remote desktop'), findsOneWidget);
+    expect(find.text('Stream'), findsOneWidget);
     expect(tester.takeException(), isNull);
   }, variant: ios);
 
@@ -395,9 +521,11 @@ void main() {
         ));
 
     await mountProfile();
-    await tester.tap(find.text('Add'));
+    await tester.tap(find.text('Add device'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextFormField).first, '123 456 789');
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Remote ID or direct address'),
+        '123 456 789');
     await tester.enterText(
         find.byType(TextFormField).last, 'https://user:pass@gaming-pc.local/');
     await tester.tap(find.text('Save'));
@@ -413,11 +541,12 @@ void main() {
 
     await tester.pumpWidget(const SizedBox.shrink());
     await mountProfile();
-    await tester.tap(find.text('Open desktop'));
+    await tester.tap(find.text('Remote desktop'));
+    await tester.pumpAndSettle();
     expect(connectedId, '123456789');
     expect(streamCall, isNull);
 
-    await tester.tap(find.text('Game streaming'));
+    await tester.tap(find.text('Stream'));
     await tester.pumpAndSettle();
     expect(streamCall?.method, 'open');
     expect(streamCall?.arguments, {'host': 'gaming-pc.local'});
@@ -447,9 +576,10 @@ void main() {
       ),
     ));
 
-    await tester.tap(find.byTooltip('Edit'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextFormField).first, 'updated');
+    await _chooseDeviceAction(tester, 'Edit device');
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Remote ID or direct address'),
+        'updated');
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(jsonDecode(saved!), {
@@ -458,7 +588,7 @@ void main() {
       'streamProfile': {'requirePrivacy': true},
     });
 
-    await tester.tap(find.text('Game streaming'));
+    await tester.tap(find.text('Stream'));
     await tester.pumpAndSettle();
     expect(launch?.arguments, {
       'host': 'gaming-pc.local',
@@ -466,7 +596,7 @@ void main() {
     });
   }, variant: ios);
 
-  testWidgets('file page closes without streaming and offers explicit resume',
+  testWidgets('resume banner only shows for its device after file handoff',
       (tester) async {
     const certificate =
         '3475ba1daacff2f92c8f5a6f8cf5fe26cc676daf3bbc7252d5b9b99f46604bb6';
@@ -485,8 +615,10 @@ void main() {
       home: Scaffold(
         body: Builder(builder: (context) {
           return WindowsPcProfileCard(
-            initialProfile: '{"peerId":"office","host":"gaming-pc.local",'
-                '"streamProfile":{"fps":120,"requirePrivacy":true}}',
+            initialProfile: '{"selectedId":"office","devices":['
+                '{"peerId":"office","host":"gaming-pc.local",'
+                '"streamProfile":{"fps":120,"requirePrivacy":true}},'
+                '{"peerId":"laptop","host":"laptop.local"}]}',
             saveProfile: (_) async {},
             connectDesktop: (_) {},
             connectFiles: (_) => Navigator.of(context).push(MaterialPageRoute(
@@ -503,7 +635,7 @@ void main() {
       ),
     ));
 
-    await tester.tap(find.text('Game streaming'));
+    await tester.tap(find.text('Stream'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
@@ -511,7 +643,25 @@ void main() {
     await tester.pumpAndSettle();
     expect(launches, hasLength(1));
 
-    await tester.tap(find.text('Resume stream'));
+    final banner = find.byKey(const Key('md-resume-banner'));
+    final picker = find.byKey(const Key('matchdesk-selected-device'));
+    expect(banner, findsOneWidget);
+    await tester.tap(picker);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('laptop').hitTestable().last);
+    await tester.pumpAndSettle();
+    expect(tester.widget<DropdownButton<String>>(picker).value, 'laptop');
+    expect(banner, findsNothing);
+    await tester.tap(picker);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('office').hitTestable().last);
+    await tester.pumpAndSettle();
+    expect(tester.widget<DropdownButton<String>>(picker).value, 'office');
+    expect(banner, findsOneWidget);
+    await tester.tap(find.descendant(
+      of: banner,
+      matching: find.widgetWithText(FilledButton, 'Resume stream'),
+    ));
     await tester.pumpAndSettle();
     expect(launches.last, {
       'host': 'gaming-pc.local',
@@ -556,7 +706,7 @@ void main() {
         ));
 
     await mount();
-    await tester.tap(find.text('Game streaming'));
+    await tester.tap(find.text('Stream'));
     await tester.pump();
     expect(opened, isEmpty);
     expect(calls.single.arguments, {
@@ -569,7 +719,7 @@ void main() {
 
     Future<void> requestFiles(String fingerprint) async {
       result = Completer<String?>();
-      await tester.tap(find.text('Game streaming'));
+      await tester.tap(find.text('Stream'));
       await tester.pump();
       result.complete(fingerprint);
       await tester.pumpAndSettle();
@@ -619,7 +769,7 @@ void main() {
         ),
       ),
     ));
-    await tester.tap(find.text('Game streaming'));
+    await tester.tap(find.text('Stream'));
     await tester.pumpAndSettle();
     expect(find.text('Close the current stream and retry.'), findsOneWidget);
   }, variant: ios);
@@ -645,8 +795,7 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Edit'));
-    await tester.pumpAndSettle();
+    await _chooseDeviceAction(tester, 'Edit device');
     await tester.tap(find.text('Use Tailscale for game streaming'));
     await tester.pumpAndSettle();
 
@@ -672,8 +821,7 @@ void main() {
       'useTailnet': true,
     });
 
-    await tester.tap(find.byTooltip('Edit'));
-    await tester.pumpAndSettle();
+    await _chooseDeviceAction(tester, 'Edit device');
     await tester.tap(find.text('Use Tailscale for game streaming'));
     await tester.pumpAndSettle();
     expect(
@@ -722,9 +870,14 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
+    expect(find.text('Wake route: pc-rustdesk / true'), findsNothing);
+    await tester.tap(find.byKey(const Key('md-device-details')));
+    await tester.pumpAndSettle();
     expect(find.text('Wake route: pc-rustdesk / true'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('md-device-details')));
+    await tester.pumpAndSettle();
     expect(loginCount, 0);
-    await tester.tap(find.text('Game streaming'), warnIfMissed: false);
+    await tester.tap(find.text('Stream'), warnIfMissed: false);
     expect(streamCall, isNull);
 
     await tester.tap(find.text('Sign in to Tailscale'));
@@ -734,10 +887,11 @@ void main() {
     await tester.tap(find.text('Refresh'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Open desktop'));
+    await tester.tap(find.text('Remote desktop'));
+    await tester.pumpAndSettle();
     expect(connectedId, 'pc-rustdesk');
     expect(streamCall, isNull);
-    await tester.tap(find.text('Game streaming'));
+    await tester.tap(find.text('Stream'));
     await tester.pumpAndSettle();
     expect(
         streamCall?.arguments, {'host': '100.127.255.254', 'useTailnet': true});
@@ -771,15 +925,14 @@ void main() {
         find.text(
             'Tailscale is unavailable in this build. Edit the Windows PC to use its LAN address.'),
         findsOneWidget);
-    await tester.tap(find.text('Game streaming'), warnIfMissed: false);
+    await tester.tap(find.text('Stream'), warnIfMissed: false);
     expect(streamCall, isNull);
-    await tester.tap(find.byTooltip('Edit'));
-    await tester.pumpAndSettle();
+    await _chooseDeviceAction(tester, 'Edit device');
     await tester.tap(find.text('Use Tailscale for game streaming'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Game streaming'));
+    await tester.tap(find.text('Stream'));
     await tester.pumpAndSettle();
     expect(streamCall?.arguments, {'host': 'gaming-pc.local'});
   }, variant: ios);

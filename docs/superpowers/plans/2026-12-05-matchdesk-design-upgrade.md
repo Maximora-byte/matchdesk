@@ -302,7 +302,7 @@ MatchDeskDevice? matchDeskStreamTarget(String raw, String peerId); // 该 peer �
 ```
 `preferredMode` 规则：`lastMode == stream` 但串流不可用或 `streamHost` 为空 → `desktop`；`lastMode` 为 null → 串流可用且有地址时 `stream`，否则 `desktop`；其余返回 `lastMode`。
 
-- [ ] **Step 1: 写失败测试** `matchdesk_device_test.dart`：
+- [x] **Step 1: 写失败测试** `matchdesk_device_test.dart`：
   - `decode('{"peerId":"legacy","host":"gaming-pc.local","tailnetHost":"100.64.0.1","streamProfile":{"fps":60}}')`：1 台，`selectedId == 'legacy'`，`streamProfile.fps == 60`
   - `decode('not json').devices` 为空
   - 新字段往返：`MatchDeskDevice('a','h',alias:'书房',platform:'Windows',lastMode:MdMode.files)` → `toJson()` → `fromJson` 后三个字段相等；`MatchDeskDevice('a','h').toJson()` 不含 `alias/platform/lastMode`
@@ -310,10 +310,10 @@ MatchDeskDevice? matchDeskStreamTarget(String raw, String peerId); // 该 peer �
   - `ensure('b', alias: 'Laptop')` → 新增 `host == ''`，`selectedId == 'b'`
   - `preferredMode`：`MatchDeskDevice('a','').preferredMode(streamingAvailable: true) == MdMode.desktop`；`MatchDeskDevice('a','h').preferredMode(streamingAvailable: true) == MdMode.stream`；`MatchDeskDevice('a','h', lastMode: MdMode.stream).preferredMode(streamingAvailable: false) == MdMode.desktop`
   - `encode` 空工作台 == `'{"devices":[]}'`
-- [ ] **Step 2:** 运行 → FAIL。
-- [ ] **Step 3:** 实现；卡片内部 `_devices/_selectedId` 改为持有一个 `MatchDeskWorkspace _workspace`，`_saveDevices` 改为 `_save(MatchDeskWorkspace next)`，写入 `next.encode()`。
-- [ ] **Step 4:** `& $F test test\matchdesk_device_test.dart test\windows_pc_profile_card_test.dart` → 全 PASS（**现有卡片测试不改一行**，证明纯重构）。
-- [ ] **Step 5:** `git commit -s -m "refactor(workspace): extract MatchDesk device model"`
+- [x] **Step 2:** 运行 → FAIL。
+- [x] **Step 3:** 实现；卡片内部 `_devices/_selectedId` 改为持有一个 `MatchDeskWorkspace _workspace`，`_saveDevices` 改为 `_save(MatchDeskWorkspace next)`，写入 `next.encode()`。
+- [x] **Step 4:** `& $F test test\matchdesk_device_test.dart test\windows_pc_profile_card_test.dart` → 全 PASS（**现有卡片测试不改一行**，证明纯重构）。
+- [x] **Step 5:** `git commit -s -m "refactor(workspace): extract MatchDesk device model"`
 
 ### Task 4: 设备卡展示组件
 
@@ -348,16 +348,16 @@ class DeviceHeader extends StatelessWidget {
 - **StatusChip**：体育场形（圆角 999），最小高 24，水平内边距 8，背景为语气色 12% 不透明度，前景为语气色；`icon` 为空时前置 8px 圆点。语气色：success→`success`，warning→`warning`，info→`desktop`，neutral→`onSurfaceVariant`。
 - **DeviceHeader**：`Row[ 48×48 平台图标块（圆角 12，背景 desktopContainer，图标 24 onDesktopContainer），间距 12，Expanded(Column[ 标题 20/w700 最多 2 行省略，间距 2，副标题 bodySmall + FontFeature.tabularFigures()，有 chips 时间距 8 + Wrap(spacing 6, runSpacing 6) ]), ...trailing ]`。
 
-- [ ] **Step 1: 写失败测试**（`MaterialApp(theme: MyTheme.lightTheme, ...)`）：
+- [x] **Step 1: 写失败测试**（`MaterialApp(theme: MyTheme.lightTheme, ...)`）：
   - `preferred tile uses the mode fill color`：preferred=stream，`md-mode-stream` 后代 `Material.color == MdModeColors.light.stream`；`md-mode-desktop` 为 `desktopContainer`
   - `disabled tile shows its reason`：stream `onPressed: null, disabledReason: 'Stream not set up'` → `find.text('Stream not set up')` 一个；其 `InkWell.onTap` 为 null；点 desktop 回调计数 1
   - `stacks on a narrow phone at 2x text`：`view.physicalSize = Size(375, 812)`、`MediaQuery(textScaler: TextScaler.linear(2))` → `tester.takeException()` 为 null，`getTopLeft(md-mode-stream).dy > getTopLeft(md-mode-desktop).dy`
   - `lays out in a row on tablets`：1024×768 → 三块 `dy` 相等
   - `tiles are at least 44 tall`：每块 `getSize().height >= 44`
-- [ ] **Step 2:** 运行 → FAIL。
-- [ ] **Step 3:** 实现三个组件（只依赖 `matchdesk_tokens.dart` 与 Material）。
-- [ ] **Step 4:** 运行 → PASS。
-- [ ] **Step 5:** `git commit -s -m "feat(workspace): add device header, status chips and mode action bar"`
+- [x] **Step 2:** 运行 → FAIL。
+- [x] **Step 3:** 实现三个组件（只依赖 `matchdesk_tokens.dart` 与 Material）。
+- [x] **Step 4:** 运行 → PASS。
+- [x] **Step 5:** `git commit -s -m "feat(workspace): add device header, status chips and mode action bar"`
 
 ### Task 5: 重排设备卡
 
@@ -379,18 +379,18 @@ class DeviceHeader extends StatelessWidget {
 7. 编辑对话框顶部新增可选字段 `Device name`（`maxLength: 40`）写入 `alias`；`Sunshine address` 字段标签改为 `Stream address`。
 8. 本 Task 暂时保留设备下拉框（Task 6 删除）。
 
-- [ ] **Step 1: 更新现有测试**：`'Open desktop'`→`'Remote desktop'`，`'Game streaming'`→`'Stream'`，`'Transfer file'`→`'Files'`；`find.byTooltip('Add')` → 先点 `find.byTooltip('More actions')` 再点 `find.text('Add device')`；`find.byTooltip('Remove')` → 菜单 `Remove device`；串流按钮可用性改为 `tester.widget<InkWell>(find.descendant(of: find.byKey(const Key('md-mode-stream')), matching: find.byType(InkWell))).onTap`。
-- [ ] **Step 2: 新增失败测试**：
+- [x] **Step 1: 更新现有测试**：`'Open desktop'`→`'Remote desktop'`，`'Game streaming'`→`'Stream'`，`'Transfer file'`→`'Files'`；`find.byTooltip('Add')` → 先点 `find.byTooltip('More actions')` 再点 `find.text('Add device')`；`find.byTooltip('Remove')` → 菜单 `Remove device`；串流按钮可用性改为 `tester.widget<InkWell>(find.descendant(of: find.byKey(const Key('md-mode-stream')), matching: find.byType(InkWell))).onTap`。
+- [x] **Step 2: 新增失败测试**：
   - `remembers the last mode per device`：点 `md-mode-files` → `jsonDecode(saved!)['lastMode'] == 'files'`（单设备形态）；重新 mount 后 `md-mode-files` 的 `Material.color == MdModeColors.light.files`
   - `header shows the device alias`：初始 `{"peerId":"123456789","host":"pc.local","alias":"书房 PC"}` → `find.text('书房 PC')` 一个、`find.text('Remote Computer')` 无
   - `privacy chip follows the stream profile`：`streamProfile: {"requirePrivacy": true}` → `find.text('Privacy required')` 一个
   - `stream disabled without an address explains why`：`host: ''` → `find.text('Stream not set up')` 至少一个，且 `find.text('Set up streaming')` 一个
   - `resume banner only shows for its device`：沿用现有恢复测试的通道 mock，触发待恢复后切到另一台设备 → `find.byKey(const Key('md-resume-banner'))` 无；切回 → 一个
   - `details are collapsed by default`：`find.text('pc.local')` 在点开 `md-device-details` 前无、点开后一个
-- [ ] **Step 3:** 运行 → 新用例 FAIL。
-- [ ] **Step 4:** 实现。
-- [ ] **Step 5:** `& $F test test\windows_pc_profile_card_test.dart test\device_workspace_widgets_test.dart` → PASS；`py -3 -B scripts/check-matchdesk.py` PASS。
-- [ ] **Step 6:** `git commit -s -m "feat(workspace): device-first card with remembered mode and progressive actions"`
+- [x] **Step 3:** 运行 → 新用例 FAIL。
+- [x] **Step 4:** 实现。
+- [x] **Step 5:** `& $F test test\windows_pc_profile_card_test.dart test\device_workspace_widgets_test.dart` → PASS；`py -3 -B scripts/check-matchdesk.py` PASS。
+- [x] **Step 6:** `git commit -s -m "feat(workspace): device-first card with remembered mode and progressive actions"`
 
 ### Task 6: 列表即选择器 + 主从布局
 
@@ -425,15 +425,15 @@ class ConnectionWorkspace extends StatefulWidget {
 - `ConnectionWorkspace`：宽（≥ 760）→ `Row[ Expanded(flex 5, Column[idField, gap 12, Expanded(带边框面板(peers))]), gap 24, Expanded(flex 6, SingleChildScrollView(detail)) ]`；窄 → `CustomScrollView[ idField, detail（带 GlobalKey）, SliverFillRemaining(peers) ]`，`selected` 变化时 `Scrollable.ensureVisible(detailKey.currentContext!, duration: 250ms, curve: Curves.easeOutCubic)`。
 - `mobile/pages/connection_page.dart`：`idField: _buildRemoteIDTextField()`（更新提示置于其上），`detail: _buildWindowsPcProfile()`，卡片传 `registerForSelection: true`。
 
-- [ ] **Step 1: 写失败测试** `matchdesk_device_selection_test.dart`（iOS variant，复用现有卡片测试的 mount 方式）：
+- [x] **Step 1: 写失败测试** `matchdesk_device_selection_test.dart`（iOS variant，复用现有卡片测试的 mount 方式）：
   - `selecting an unknown peer adds it without a stream host`：初始 `{"peerId":"a","host":"pc.local"}`；`selected.value = (id: 'b', title: 'Laptop', platform: 'Mac OS', online: true)` + `pumpAndSettle` → saved 含 `{'peerId':'b','host':'','alias':'Laptop','platform':'Mac OS'}`、`selectedId == 'b'`，标题显示 `Laptop`、chip 显示 `Online`
   - `selecting a known peer keeps its stream settings`：再选 `a` → saved 中 `a.host == 'pc.local'`、`selectedId == 'a'`
   - `attach and detach track mounting`：mount 后 `workspaceMounted` 为 true，`pumpWidget(SizedBox())` 后为 false
-- [ ] **Step 2: 改** `connection_workspace_test.dart`：1024×768 下 `getTopLeft(peer).dx < getTopLeft(detail).dx` 且 `getTopLeft(idField).dy < getTopLeft(peer).dy`；390×844 下 `idField.dy < detail.dy < peer.dy`；三次尺寸切换后输入文本仍在、`takeException()` 为 null。
-- [ ] **Step 3:** 运行 → FAIL。
-- [ ] **Step 4:** 实现。
-- [ ] **Step 5:** `& $F test test\matchdesk_device_selection_test.dart test\connection_workspace_test.dart test\windows_pc_profile_card_test.dart test\peer_card_menu_semantics_test.dart` → PASS。
-- [ ] **Step 6:** `git commit -s -m "feat(workspace): select devices from the list in a master-detail layout"` → 推送并开 PR（Phase B），附 Task 10 的走查截图。
+- [x] **Step 2: 改** `connection_workspace_test.dart`：1024×768 下 `getTopLeft(peer).dx < getTopLeft(detail).dx` 且 `getTopLeft(idField).dy < getTopLeft(peer).dy`；390×844 下 `idField.dy < detail.dy < peer.dy`；三次尺寸切换后输入文本仍在、`takeException()` 为 null。
+- [x] **Step 3:** 运行 → FAIL。
+- [x] **Step 4:** 实现。
+- [x] **Step 5:** `& $F test test\matchdesk_device_selection_test.dart test\connection_workspace_test.dart test\windows_pc_profile_card_test.dart test\peer_card_menu_semantics_test.dart` → PASS。
+- [x] **Step 6:** `git commit -s -m "feat(workspace): select devices from the list in a master-detail layout"` → 推送并开 PR（Phase B），附 Task 10 的走查截图。
 
 ---
 

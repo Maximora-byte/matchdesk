@@ -11,6 +11,7 @@ import 'package:provider/provider.dart';
 
 import '../../common.dart';
 import '../../common/formatter/id_formatter.dart';
+import '../matchdesk_device_selection.dart';
 import '../../models/peer_model.dart';
 import '../../models/platform_model.dart';
 import '../../desktop/widgets/material_mod_popup_menu.dart' as mod_menu;
@@ -71,6 +72,9 @@ class _PeerCardState extends State<_PeerCard>
         onTap: () {
           if (peerTabModel.multiSelectionMode) {
             peerTabModel.select(peer);
+          } else if (MatchDeskDeviceSelection.workspaceMounted &&
+              !peerTabModel.isShiftDown) {
+            MatchDeskDeviceSelection.select(peer);
           } else {
             if (isMobile) {
               widget.connect(context, peer.id);
@@ -85,48 +89,67 @@ class _PeerCardState extends State<_PeerCard>
 
   Widget _buildPortrait() {
     final peer = super.widget.peer;
-    return Card(
-        margin: EdgeInsets.symmetric(horizontal: 2),
-        child: gestureDetector(
-          child: Container(
-              padding: EdgeInsets.only(left: 12, top: 8, bottom: 8),
-              child: _buildPeerTile(context, peer, null)),
-        ));
+    return ValueListenableBuilder<MatchDeskPeerSummary?>(
+      valueListenable: MatchDeskDeviceSelection.selected,
+      builder: (context, selected, child) {
+        OutlinedBorder? shape;
+        if (selected?.id == peer.id) {
+          final theme = Theme.of(context);
+          final cardShape = theme.cardTheme.shape;
+          shape = (cardShape is OutlinedBorder
+                  ? cardShape
+                  : RoundedRectangleBorder(
+                      borderRadius:
+                          BorderRadius.circular(theme.useMaterial3 ? 12 : 4)))
+              .copyWith(
+            side: BorderSide(
+                color: theme.colorScheme.primary, width: _borderWidth),
+          );
+        }
+        return Card(
+          margin: EdgeInsets.symmetric(horizontal: 2),
+          shape: shape,
+          child: child,
+        );
+      },
+      child: gestureDetector(
+        child: Container(
+          padding: EdgeInsets.only(left: 12, top: 8, bottom: 8),
+          child: _buildPeerTile(context, peer, null),
+        ),
+      ),
+    );
   }
 
   Widget _buildLandscape() {
     final peer = super.widget.peer;
-    var deco = Rx<BoxDecoration?>(
-      BoxDecoration(
-        border: Border.all(color: Colors.transparent, width: _borderWidth),
-        borderRadius: BorderRadius.circular(
-          peerCardUiType.value == PeerUiType.grid ? _cardRadius : _tileRadius,
+    final hovered = false.obs;
+    return MouseRegion(
+      onEnter: (_) => hovered.value = true,
+      onExit: (_) => hovered.value = false,
+      child: gestureDetector(
+        child: ValueListenableBuilder<MatchDeskPeerSummary?>(
+          valueListenable: MatchDeskDeviceSelection.selected,
+          builder: (context, selected, _) {
+            BoxDecoration decoration() => BoxDecoration(
+                  border: Border.all(
+                    color: hovered.value || selected?.id == peer.id
+                        ? Theme.of(context).colorScheme.primary
+                        : Colors.transparent,
+                    width: _borderWidth,
+                  ),
+                  borderRadius: BorderRadius.circular(
+                    peerCardUiType.value == PeerUiType.grid
+                        ? _cardRadius
+                        : _tileRadius,
+                  ),
+                );
+            return Obx(() => peerCardUiType.value == PeerUiType.grid
+                ? _buildPeerCard(context, peer, decoration)
+                : _buildPeerTile(context, peer, decoration));
+          },
         ),
       ),
-    );
-    return MouseRegion(
-      onEnter: (evt) {
-        deco.value = BoxDecoration(
-          border: Border.all(
-              color: Theme.of(context).colorScheme.primary,
-              width: _borderWidth),
-          borderRadius: BorderRadius.circular(
-            peerCardUiType.value == PeerUiType.grid ? _cardRadius : _tileRadius,
-          ),
-        );
-      },
-      onExit: (evt) {
-        deco.value = BoxDecoration(
-          border: Border.all(color: Colors.transparent, width: _borderWidth),
-          borderRadius: BorderRadius.circular(
-            peerCardUiType.value == PeerUiType.grid ? _cardRadius : _tileRadius,
-          ),
-        );
-      },
-      child: gestureDetector(
-          child: Obx(() => peerCardUiType.value == PeerUiType.grid
-              ? _buildPeerCard(context, peer, deco)
-              : _buildPeerTile(context, peer, deco))),
     );
   }
 
@@ -257,7 +280,7 @@ class _PeerCardState extends State<_PeerCard>
   }
 
   Widget _buildPeerTile(
-      BuildContext context, Peer peer, Rx<BoxDecoration?>? deco) {
+      BuildContext context, Peer peer, BoxDecoration Function()? decoration) {
     hideUsernameOnCard ??=
         bind.mainGetBuildinOption(key: kHideUsernameOnCard) == 'Y';
     final colors = _frontN(peer.tags, 25)
@@ -271,10 +294,10 @@ class _PeerCardState extends State<_PeerCard>
               : '',
       child: Stack(children: [
         Obx(
-          () => deco == null
+          () => decoration == null
               ? makeChild(stateGlobal.isPortrait.isTrue, peer)
               : Container(
-                  foregroundDecoration: deco.value,
+                  foregroundDecoration: decoration(),
                   child: makeChild(stateGlobal.isPortrait.isTrue, peer),
                 ),
         ),
@@ -291,7 +314,7 @@ class _PeerCardState extends State<_PeerCard>
   }
 
   Widget _buildPeerCard(
-      BuildContext context, Peer peer, Rx<BoxDecoration?> deco) {
+      BuildContext context, Peer peer, BoxDecoration Function() decoration) {
     hideUsernameOnCard ??=
         bind.mainGetBuildinOption(key: kHideUsernameOnCard) == 'Y';
     final name = hideUsernameOnCard == true
@@ -306,7 +329,7 @@ class _PeerCardState extends State<_PeerCard>
       // The simple demo does not have this issue.
       child: Obx(
         () => Container(
-          foregroundDecoration: deco.value,
+          foregroundDecoration: decoration(),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(_cardRadius - _borderWidth),
             child: Column(

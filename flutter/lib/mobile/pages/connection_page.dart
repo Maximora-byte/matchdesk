@@ -12,6 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_hbb/models/peer_model.dart';
 
 import '../../common.dart';
+import '../../common/matchdesk_device_selection.dart';
 import '../../common/shared_state.dart';
 import '../../common/widgets/peer_tab_page.dart';
 import '../../common/widgets/autocomplete.dart';
@@ -89,14 +90,17 @@ class _ConnectionPageState extends State<ConnectionPage> {
   Widget build(BuildContext context) {
     Provider.of<FfiModel>(context);
     return ConnectionWorkspace(
-      connection: Column(
+      selection: MatchDeskDeviceSelection.selected,
+      idField: Column(
         children: [
           if (!bind.isCustomClient() && !isIOS)
             Obx(() => _buildUpdateUI(stateGlobal.updateUrl.value)),
           _buildRemoteIDTextField(),
-          if (!isWeb && (isIOS || isAndroid)) _buildWindowsPcProfile(),
         ],
       ),
+      detail: !isWeb && (isIOS || isAndroid)
+          ? _buildWindowsPcProfile()
+          : null,
       peers: PeerTabPage(),
     );
   }
@@ -114,6 +118,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
             child: ConstrainedBox(
               constraints: kMobilePageConstraints,
               child: WindowsPcProfileCard(
+                registerForSelection: true,
                 initialProfile: saved.isNotEmpty
                     ? saved
                     : bind.getLocalFlutterOption(
