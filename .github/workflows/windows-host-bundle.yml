@@ -280,6 +280,20 @@ jobs:
             }
           }
 
+          if (Test-Path 'dist/windows-host' -PathType Container) {
+            $sunshineLogs = [ordered]@{
+              'app' = (Join-Path $env:ProgramFiles 'RustDesk Windows Host\Sunshine\config\sunshine.log')
+              'service' = (Join-Path $env:SystemRoot 'Temp\sunshine.log')
+              'system' = (Join-Path $env:SystemRoot 'SystemTemp\sunshine.log')
+            }
+            foreach ($entry in $sunshineLogs.GetEnumerator()) {
+              if (Test-Path -LiteralPath $entry.Value -PathType Leaf) {
+                Get-Content -LiteralPath $entry.Value -Tail 200 |
+                  Set-Content -LiteralPath "dist/windows-host/windows-host-sunshine-$($entry.Key).log"
+              }
+            }
+          }
+
       - name: Upload smoke test logs
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

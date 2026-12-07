@@ -69,9 +69,12 @@ function Export-ManagedSunshineCertificate {
             Write-Warning 'Sunshine uses a custom certificate. Use its local web UI for pairing.'
             return
         }
-        for ($attempt = 0; $attempt -lt 30; $attempt++) {
-            if (Test-Path -LiteralPath $source -PathType Leaf) { break }
-            Start-Sleep -Milliseconds 500
+        # The service supervisor reports Running before Sunshine starts and probes its encoders.
+        for ($attempt = 0; $attempt -lt 60 -and !(Test-Path -LiteralPath $source -PathType Leaf); $attempt++) {
+            Start-Sleep -Seconds 1
+        }
+        if (!(Test-Path -LiteralPath $source -PathType Leaf)) {
+            throw 'Sunshine did not create its default certificate within 60 seconds.'
         }
         Assert-ProtectedDirectory $credentials
         $certificateFile = Get-Item -LiteralPath $source -Force
