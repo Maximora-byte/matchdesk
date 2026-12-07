@@ -25,8 +25,9 @@ import '../../models/platform_model.dart';
 import '../../models/shortcut_model.dart';
 import '../../utils/image.dart';
 import '../ios_soft_keyboard_edit.dart';
-import '../widgets/dialog.dart';
 import '../widgets/custom_scale_widget.dart';
+import '../widgets/dialog.dart';
+import '../widgets/ipad_remote_keyboard.dart';
 
 final initText = '1' * 1024;
 
@@ -104,6 +105,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   late final StreamSubscription<bool> keyboardSubscription;
   final FocusNode _mobileFocusNode = FocusNode();
   final FocusNode _physicalFocusNode = FocusNode();
+  final _ipadKeyboardKey = GlobalKey<EditableTextState>();
   var _showEdit = false; // use soft keyboard
 
   Worker? _waylandKeyboardGateWorker;
@@ -290,7 +292,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       );
 
   void onSoftKeyboardChanged(bool visible) {
+    if (!mounted) return;
     if (!visible) {
+      if (isIPad && _showEdit) {
+        _showEdit = false;
+        _mobileFocusNode.unfocus();
+      }
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual, overlays: []);
       // [pi.version.isNotEmpty] -> check ready or not, avoid login without soft-keyboard
       if (gFFI.chatModel.chatWindowOverlayEntry == null &&
@@ -316,11 +323,16 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       _iosKeyboardWorkaroundTimer?.cancel();
       _iosKeyboardWorkaroundTimer = null;
       _timer?.cancel();
-      _timer = Timer(kMobileDelaySoftKeyboardFocus, () {
+      if (isIPad) {
         SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
             overlays: SystemUiOverlay.values);
-        _mobileFocusNode.requestFocus();
-      });
+      } else {
+        _timer = Timer(kMobileDelaySoftKeyboardFocus, () {
+          SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
+              overlays: SystemUiOverlay.values);
+          _mobileFocusNode.requestFocus();
+        });
+      }
     }
     // update for Scaffold
     setState(() {});
@@ -433,7 +445,21 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   }
 
   void _openKeyboardUnlocked() {
+    if (!mounted) return;
     inputModel.keyboardInputAllowed = true;
+    if (isIPad) {
+      _iosKeyboardWorkaroundTimer?.cancel();
+      if (_showEdit) {
+        _ipadKeyboardKey.currentState?.requestKeyboard();
+        return;
+      }
+      _value = initText;
+      _textController.value = TextEditingValue(
+          text: _value,
+          selection: TextSelection.collapsed(offset: _value.length));
+      setState(() => _showEdit = true);
+      return;
+    }
     gFFI.invokeMethod("enable_soft_keyboard", true);
     // destroy first, so that our _value trick can work
     _value = initText;
@@ -516,7 +542,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                       : Offstage(),
                 ],
               )),
-          body: Obx(
+          body: _withIpadKeyboard(Obx(
             () => getRawPointerAndKeyBody(Overlay(
               initialEntries: [
                 OverlayEntry(builder: (context) {
@@ -551,7 +577,32 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                 })
               ],
             )),
-          )),
+          ))),
+    );
+  }
+
+  Widget _withIpadKeyboard(Widget canvas) {
+    if (!isIPad) return canvas;
+    // The persistent remote canvas OverlayEntry does not rebuild when the
+    // page toggles the keyboard. Mount the temporary input beside it.
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        canvas,
+        SafeArea(
+          child: Align(alignment: Alignment.topCenter, child: _keyHelpTools()),
+        ),
+        if (_showEdit)
+          PositionedDirectional(
+            bottom: 0,
+            start: 0,
+            child: IPadRemoteKeyboard(
+              editorKey: _ipadKeyboardKey,
+              controller: _textController,
+              focusNode: _mobileFocusNode,
+            ),
+          ),
+      ],
     );
   }
 
@@ -615,11 +666,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                               ? []
                               : gFFI.ffiModel.isPeerAndroid
                                   ? [
-                                      IconButton(
-                                          color: colors.onSurface,
-                                          tooltip: translate('Keyboard'),
-                                          icon: Icon(Icons.keyboard),
-                                          onPressed: openKeyboard),
+                                      if (!isIPad)
+                                        IconButton(
+                                            color: colors.onSurface,
+                                            tooltip: translate('Keyboard'),
+                                            icon: Icon(Icons.keyboard),
+                                            onPressed: openKeyboard),
                                       IconButton(
                                         color: colors.onSurface,
                                         tooltip: translate('Actions'),
@@ -630,11 +682,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                                       )
                                     ]
                                   : [
-                                      IconButton(
-                                          color: colors.onSurface,
-                                          tooltip: translate('Keyboard'),
-                                          icon: Icon(Icons.keyboard),
-                                          onPressed: openKeyboard),
+                                      if (!isIPad)
+                                        IconButton(
+                                            color: colors.onSurface,
+                                            tooltip: translate('Keyboard'),
+                                            icon: Icon(Icons.keyboard),
+                                            onPressed: openKeyboard),
                                       IconButton(
                                         color: colors.onSurface,
                                         tooltip: translate('Touch mode'),
@@ -682,6 +735,13 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                               },
                             ),
                           ]))),
+          if (isIPad && !ffiModel.viewOnly && ffiModel.keyboard)
+            IconButton(
+              color: colors.onSurface,
+              tooltip: translate('Keyboard'),
+              icon: const Icon(Icons.keyboard),
+              onPressed: openKeyboard,
+            ),
           Obx(() => IconButton(
                 color: colors.onSurface,
                 tooltip: translate('Hide'),
@@ -702,6 +762,15 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       !gFFI.canvasModel.cursorEmbedded &&
       !gFFI.inputModel.relativeMouseMode.value;
 
+  Widget _keyHelpTools() => Obx(() {
+        final chatKeyboardRequested =
+            gFFI.chatModel.softKeyboardRequested.value;
+        return KeyHelpTools(
+            keyboardIsVisible: keyboardVisibilityController.isVisible &&
+                (_showEdit || chatKeyboardRequested),
+            showGestureHelp: _showGestureHelp);
+      });
+
   Widget getBodyForMobile() {
     return Container(
         color: MyTheme.canvasColor,
@@ -713,18 +782,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
               right: 10,
               child: QualityMonitor(gFFI.qualityMonitorModel),
             ),
-            Obx(() {
-              final chatKeyboardRequested =
-                  gFFI.chatModel.softKeyboardRequested.value;
-              return KeyHelpTools(
-                  keyboardIsVisible: keyboardVisibilityController.isVisible &&
-                      (_showEdit || chatKeyboardRequested),
-                  showGestureHelp: _showGestureHelp);
-            }),
+            if (!isIPad) _keyHelpTools(),
             SizedBox(
               width: 0,
               height: 0,
-              child: !_showEdit
+              child: isIPad || !_showEdit
                   ? Container()
                   : TextFormField(
                       textInputAction: TextInputAction.newline,
