@@ -6,6 +6,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if ($PSVersionTable.PSEdition -eq 'Desktop') {
+    $env:PSModulePath = Join-Path $PSHOME 'Modules'
+}
 $serviceName = 'MatchDeskTailnet'
 $root = Join-Path $env:ProgramFiles 'RustDesk Windows Host'
 $installed = Join-Path $root 'MatchDeskTailnet.exe'
