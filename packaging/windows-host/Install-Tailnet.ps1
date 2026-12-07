@@ -65,6 +65,19 @@ $rootItem = Get-Item -LiteralPath $root -Force
 if (-not $rootItem.PSIsContainer -or $rootItem.Attributes -band [IO.FileAttributes]::ReparsePoint) {
     throw 'The MatchDesk Host install location must be a regular directory.'
 }
+$sid = [Security.Principal.SecurityIdentifier]
+$trustedOwners = @(
+    'S-1-5-18', 'S-1-5-32-544', 'S-1-3-0',
+    'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464',
+    [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+)
+$rootAcl = Get-Acl -LiteralPath $root
+$writeRights = [Security.AccessControl.FileSystemRights]('Write,Delete,DeleteSubdirectoriesAndFiles,ChangePermissions,TakeOwnership')
+if ($rootAcl.GetOwner($sid).Value -notin $trustedOwners -or @($rootAcl.GetAccessRules($true, $true, $sid) |
+    Where-Object { $_.AccessControlType -eq 'Allow' -and $_.IdentityReference.Value -notin $trustedOwners -and
+        ([int]$_.FileSystemRights -band ([int]$writeRights -bor 0x50000000)) }).Count) {
+    throw 'The MatchDesk Host install location can be modified by an unexpected account.'
+}
 $registered = Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Services\$serviceName" -ErrorAction SilentlyContinue
 if ($registered -and ($registered.ImagePath -ine $serviceImage -or $registered.ObjectName -ine 'LocalSystem')) {
     throw 'The existing MatchDeskTailnet service belongs to a different installation.'
