@@ -337,7 +337,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     for (var i = 0; i < edit.backspaces; ++i) {
       inputModel.inputKey('VK_BACK');
     }
-    if (edit.text.length > 1) {
+    if (edit.text.length > 1 ||
+        (edit.text.isNotEmpty && edit.text.codeUnitAt(0) > 0x7f)) {
       bind.sessionInputString(sessionId: sessionId, value: edit.text);
     } else if (edit.text.isNotEmpty) {
       inputChar(edit.text);
