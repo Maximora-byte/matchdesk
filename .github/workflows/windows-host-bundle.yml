@@ -7,6 +7,7 @@ on:
       - prototype/matchdesk-brand
     paths:
       - 'packaging/windows-host/**'
+      - 'packaging/windows-tailnet/**'
       - '.github/workflows/windows-host-bundle.yml'
       - 'flutter/windows/runner/resources/app_icon.ico'
 
@@ -16,7 +17,7 @@ permissions:
 jobs:
   build-and-smoke-test:
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 30
     defaults:
       run:
         shell: pwsh
@@ -24,6 +25,15 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           persist-credentials: false
+
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: packaging/windows-tailnet/go.mod
+          cache-dependency-path: packaging/windows-tailnet/go.sum
+
+      - name: Test embedded Tailnet forwarding
+        working-directory: packaging/windows-tailnet
+        run: go test -mod=readonly ./...
 
       - name: Test the unattended host helpers with Windows PowerShell
         shell: powershell
@@ -61,8 +71,9 @@ jobs:
           $installer = Join-Path $artifactDir 'MatchDesk-Host-x64-Setup.exe'
           $appDir = Join-Path $env:ProgramFiles 'RustDesk Windows Host'
           $shortcut = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'MatchDesk Host.lnk'
-          $serviceNames = 'RustDesk', 'Tailscale', 'SunshineService'
-          $tailscale = Join-Path $env:ProgramFiles 'Tailscale\tailscale.exe'
+          $serviceNames = 'RustDesk', 'MatchDeskTailnet', 'SunshineService'
+          $tailnet = Join-Path $appDir 'MatchDeskTailnet.exe'
+          $tailnetState = Join-Path $env:ProgramData 'MatchDeskTailnet'
 
           function Assert-HostServices {
             foreach ($name in $serviceNames) {
@@ -76,8 +87,24 @@ jobs:
           }
 
           function Assert-UnattendedPolicy {
-            $mode = Get-ItemPropertyValue 'HKLM:\SOFTWARE\Policies\Tailscale' -Name UnattendedMode
-            if ($mode -ine 'always') { throw 'Fresh Tailscale install did not set its unattended policy.' }
+            if (Get-Service Tailscale -ErrorAction SilentlyContinue) {
+              throw 'Setup unexpectedly installed standalone Tailscale.'
+            }
+            $acl = Get-Acl -LiteralPath $tailnetState
+            $sid = [Security.Principal.SecurityIdentifier]
+            if (-not $acl.AreAccessRulesProtected -or @($acl.GetAccessRules($true, $true, $sid) |
+              Where-Object { $_.AccessControlType -eq 'Allow' -and $_.IdentityReference.Value -notin 'S-1-5-18', 'S-1-5-32-544' }).Count) {
+              throw 'The Tailnet identity directory is not private.'
+            }
+            for ($attempt = 0; $attempt -lt 15; $attempt++) {
+              $output = & $tailnet status 2>$null
+              if ($LASTEXITCODE -eq 0) {
+                $node = ConvertFrom-Json ($output -join "`n")
+                if ($node.state -eq 'NeedsLogin' -and -not $node.ipv4 -and -not $node.url) { break }
+              }
+              Start-Sleep -Seconds 1
+            }
+            if ($attempt -eq 15) { throw 'The embedded service did not report an unauthenticated node.' }
             $recovery = sc.exe qfailure SunshineService | Out-String
             if ($LASTEXITCODE -ne 0 -or $recovery -notmatch '(?im)\bRESTART\b[^\r\n]*\b5000\b' -or
                 $recovery -notmatch '(?im)\bRESTART\b[^\r\n]*\b15000\b' -or
@@ -91,15 +118,10 @@ jobs:
               Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$name" |
                 Select-Object ImagePath, Start, ObjectName
             }
-            $profiles = & $tailscale switch --list --json
-            if ($LASTEXITCODE -ne 0) { throw 'Could not read Tailscale profiles.' }
-            [pscustomobject]@{
-              Services = $services
-              Profiles = ConvertFrom-Json -InputObject ($profiles -join "`n") -NoEnumerate
-            } | ConvertTo-Json -Depth 5 -Compress
+            ConvertTo-Json -InputObject @($services) -Depth 5 -Compress
           }
 
-          if (Get-Service -Name $serviceNames -ErrorAction SilentlyContinue) {
+          if (Get-Service -Name ($serviceNames + 'Tailscale') -ErrorAction SilentlyContinue) {
             throw 'The smoke test requires a runner without the bundled services.'
           }
           foreach ($run in 1, 2) {
@@ -120,10 +142,10 @@ jobs:
             if ($run -eq 1) {
               $freshSnapshot = $snapshot
             } elseif ($freshSnapshot -cne $snapshot) {
-              throw 'Reinstall changed registered services or the Tailscale profile list.'
+              throw 'Reinstall changed registered services.'
             }
           }
-          Write-Host 'Reinstall retained service registration and the original Tailscale profile list. No account was authenticated.'
+          Write-Host 'Reinstall retained service registration, and the embedded node awaits login.'
 
           $displayProfile = Join-Path $appDir 'Set-StreamPrivacy.ps1'
           $sunshineConfig = Join-Path $appDir 'Sunshine\config\sunshine.conf'
@@ -143,6 +165,8 @@ jobs:
           }
           Write-Host 'Installed display profile switched modes and restored the original configuration without activating a display.'
 
+          Restart-Service -Name MatchDeskTailnet
+          Assert-UnattendedPolicy
           Restart-Service -Name SunshineService
           Assert-HostServices
           for ($attempt = 0; $attempt -lt 30; $attempt++) {
@@ -158,7 +182,8 @@ jobs:
           $status = $hostStatus | ConvertFrom-Json
           if ($status.schemaVersion -ne 1 -or !$status.rustDesk.installed -or !$status.rustDesk.serviceRunning -or
               !$status.sunshine.serviceRunning -or !$status.sunshine.localGameStreamResponds -or
-              $status.sunshine.tcpPort -ne 47989 -or $status.sunshine.strictPrivacyVerified -ne $false) {
+              $status.sunshine.tcpPort -ne 47989 -or $status.sunshine.strictPrivacyVerified -ne $false -or
+              $status.tailnet.state -ne 'NeedsLogin' -or $status.tailnet.ipv4) {
             throw 'The installed launcher did not report the expected local-only host diagnostics.'
           }
 
@@ -169,13 +194,17 @@ jobs:
             '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', ('/LOG="{0}"' -f $uninstallLog)
           ) -Wait -PassThru
           if ($uninstall.ExitCode -ne 0) { throw "Uninstall failed with exit code $($uninstall.ExitCode)." }
-          if ((Get-Service SunshineService -ErrorAction SilentlyContinue) -or (Test-Path -LiteralPath $shortcut)) {
-            throw 'Uninstall left a managed Sunshine service or Start menu shortcut.'
+          if ((Get-Service -Name SunshineService,MatchDeskTailnet -ErrorAction SilentlyContinue) -or
+              (Test-Path -LiteralPath $shortcut) -or (Test-Path -LiteralPath $tailnet)) {
+            throw 'Uninstall left a managed service, executable or Start menu shortcut.'
           }
-          foreach ($name in 'RustDesk', 'Tailscale') {
-            if ((Get-Service -Name $name).Status -ne 'Running') { throw "$name service is not running after uninstall." }
+          if ((Get-Service -Name RustDesk).Status -ne 'Running') {
+            throw 'RustDesk is not running after uninstall.'
           }
-          Write-Host 'Uninstall removed the managed Sunshine service and launcher and retained both vendor services.'
+          if (-not (Test-Path -LiteralPath $tailnetState -PathType Container)) {
+            throw 'Uninstall removed the private Tailnet state directory.'
+          }
+          Write-Host 'Uninstall removed the managed services and launcher and retained RustDesk and Tailnet state.'
 
       - name: Publish the verified setup and checksum
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

@@ -14,8 +14,8 @@ if ($PSVersionTable.PSEdition -eq 'Desktop') {
 function Get-ComponentManifest {
     $manifestPath = Join-Path $PSScriptRoot 'payloads.json'
     $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-    $files = @{RustDesk='rustdesk.msi'; Tailscale='tailscale.msi'; Sunshine='sunshine.zip'}
-    $hosts = @{RustDesk='github.com'; Tailscale='pkgs.tailscale.com'; Sunshine='github.com'}
+    $files = @{RustDesk='rustdesk.msi'; Sunshine='sunshine.zip'}
+    $hosts = @{RustDesk='github.com'; Sunshine='github.com'}
     $entries = @{}
     foreach ($entry in $manifest.components) {
         if (-not $files.ContainsKey($entry.id) -or $files[$entry.id] -cne $entry.filename -or
@@ -102,27 +102,11 @@ function Invoke-ComponentInstaller {
     }
 }
 
-function Configure-TailscaleStartup {
-    $service = Get-Service -Name 'Tailscale' -ErrorAction SilentlyContinue
-    if (-not $service) {
-        if ($script:RestartNeeded) { return }
-        throw 'The Tailscale service is missing.'
-    }
-    if ($service.StartType -ne 'Automatic') {
-        Set-Service -Name $service.Name -StartupType Automatic
-    }
-    if ($service.Status -ne 'Running') {
-        Start-Service -Name $service.Name
-        $service.WaitForStatus('Running', [TimeSpan]::FromSeconds(15))
-    }
-
-}
-
 try {
     $manifest = Get-ComponentManifest
     if ($ValidateOnly) {
         foreach ($entry in $manifest.Values) { Get-VerifiedPayload -Entry $entry | Out-Null }
-        Write-Output 'RustDesk, Tailscale and Sunshine payloads verified.'
+        Write-Output 'RustDesk and Sunshine payloads verified.'
         exit 0
     }
 
@@ -148,7 +132,9 @@ try {
     $script:RestartNeeded = $false
 
     $rustdesk = Get-InstalledExecutable -ServiceName RustDesk -ProductDirectory RustDesk -Executable RustDesk.exe
-    $tailscale = Get-InstalledExecutable -ServiceName Tailscale -ProductDirectory Tailscale -Executable tailscale.exe
+    if (-not (Test-Path -LiteralPath (Join-Path $PayloadDirectory 'MatchDeskTailnet.exe') -PathType Leaf)) {
+        throw 'The embedded Tailnet component is missing from setup.'
+    }
     $sunshineRoot = Join-Path $expectedRoot 'Sunshine'
     $sunshineSetup = Join-Path $PSScriptRoot 'Install-Sunshine.ps1'
     $global:LASTEXITCODE = 0
@@ -159,7 +145,6 @@ try {
     $sunshinePayload = Join-Path $PayloadDirectory $manifest.Sunshine.filename
     if ($sunshinePlan -eq 'NeedsArchive') { $sunshinePayload = Get-VerifiedPayload -Entry $manifest.Sunshine -AllowDownload }
     if (-not $rustdesk) { $rustdeskPayload = Get-VerifiedPayload -Entry $manifest.RustDesk -AllowDownload }
-    if (-not $tailscale) { $tailscalePayload = Get-VerifiedPayload -Entry $manifest.Tailscale -AllowDownload }
 
     if ($rustdesk) {
         Write-Output 'Preserved the existing RustDesk installation and server configuration.'
@@ -167,19 +152,6 @@ try {
         Invoke-ComponentInstaller -Name RustDesk -Package $rustdeskPayload `
             -Properties @('CREATESTARTMENUSHORTCUTS=N', 'CREATEDESKTOPSHORTCUTS=N', 'INSTALLPRINTER=N')
         Write-Output 'Installed RustDesk. An existing server configuration can be imported in RustDesk.'
-    }
-
-    if (-not $tailscale) {
-        Invoke-ComponentInstaller -Name Tailscale -Package $tailscalePayload `
-            -Properties @('TS_NOLAUNCH=1', 'TS_UNATTENDEDMODE=always', 'TS_ENABLEDNS=never', 'TS_ENABLESUBNETS=never')
-        $tailscale = Get-InstalledExecutable -ServiceName Tailscale -ProductDirectory Tailscale -Executable tailscale.exe
-    } else {
-        Write-Output 'Reused the existing Tailscale installation and device identity.'
-    }
-    if ($tailscale) {
-        Configure-TailscaleStartup
-    } elseif (-not $script:RestartNeeded) {
-        throw 'The Tailscale executable was not installed.'
     }
 
     $global:LASTEXITCODE = 0
@@ -196,6 +168,8 @@ try {
         }
     }
 
+    $tailnet = Join-Path $PayloadDirectory 'MatchDeskTailnet.exe'
+    & (Join-Path $PSScriptRoot 'Install-Tailnet.ps1') -Executable $tailnet
     if ($script:RestartNeeded) { exit 3010 }
     exit 0
 } catch {

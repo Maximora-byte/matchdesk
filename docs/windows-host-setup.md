@@ -5,16 +5,16 @@
 ## 一次授权，后台运行
 
 1. 运行 `MatchDesk-Host-x64-Setup.exe`，允许安装程序注册后台服务。
-2. 在开始菜单打开 **MatchDesk Host**。如果 Tailscale 显示需要登录，打开它的托盘客户端并完成官方浏览器登录。应用会显示可供串流客户端使用的 Windows Tailnet IPv4。
-3. 点 Sunshine 的本机管理页按钮。首次使用新管理实例时，创建自己的管理员账号。在 MatchDesk 的主机信息中保存 Windows Tailnet IPv4，用 Sunshine 管理页完成首次 PIN 配对。
+2. 在开始菜单打开 **MatchDesk Host**，选择 **登录 Tailnet…** 并在浏览器授权这台主机。完成后刷新窗口，复制内置节点的 Tailnet IPv4。
+3. 在加入同一 Tailnet 的 iPhone 或 iPad 上打开 MatchDesk，为这个主机选择 Tailnet 路径并保存该地址。首次串流时，在 Windows 的 Sunshine 本机管理页输入客户端显示的配对 PIN。
 
-MatchDesk Host 会显示 RustDesk 服务和 Tailscale 无人值守状态。已有 Tailscale 安装可以在日常 Windows 用户下确认启用无人值守。RustDesk 的永久密码和服务在原应用中设置，已有身份和服务器配置由原应用保留。
+MatchDesk Host 随安装包提供独立的内置 Tailnet 节点，Windows 无需另装 Tailscale。节点在开机时启动，重新安装会复用保存在 `%ProgramData%\MatchDeskTailnet` 的设备身份。授权过期后可从同一个入口重新登录。已有独立 Tailscale 客户端可以并存，其地址与内置节点地址各自独立。
 
-后台服务随后会自动启动，并复用 Tailscale 设备身份和 Sunshine 的配对记录。由安装包管理的 Sunshine 服务会在异常退出后尝试自动恢复。设备授权过期或手动退出账号后，需要再次授权。 [Tailscale 无人值守说明](https://tailscale.com/docs/how-to/run-unattended)
+内置节点按 Tailnet 访问规则接收默认 GameStream 端口上的 TCP 和 UDP，并转发至本机 Sunshine。Sunshine 的管理页始终通过本机入口打开。该节点使用 Sunshine 默认端口组，运行 RustDesk ID 远控仍使用原有路径。 [Tailscale tsnet 文档](https://tailscale.com/docs/features/tsnet)
 
-新装的 Sunshine 服务使用官方服务程序。串流防火墙规则仅面向检测到的 Tailscale 接口，管理页保留在本机。检测不到组网接口时，安装流程保留本机管理访问，可在接口出现后再次运行安装包。已有 Sunshine 服务继续使用自己的配置和防火墙规则。
+验收时，在 Windows 的独立 Tailscale 服务停止后，从不同网络的 iPhone 或 iPad 连接内置节点地址，检查 PIN 配对、画面、声音和操作输入。重启 Windows 后用同一地址再次连接。
 
-卸载会移除主机入口及该安装包管理的 Sunshine 服务和规则。RustDesk、Tailscale 及已保存的配置会保留。
+卸载会移除主机入口、内置节点服务和该安装包管理的 Sunshine 服务及规则。内置节点身份、RustDesk、已安装的独立 Tailscale 及应用配置会保留。
 
 ## 统一客户端的本机诊断
 
@@ -39,7 +39,7 @@ $hostTools = Join-Path $env:ProgramFiles 'RustDesk Windows Host'
 
 ## 构建和验证
 
-在 Windows 上准备 Inno Setup 6.4.3 后运行 `packaging/windows-host/Build-WindowsHost.ps1 -IsccPath <ISCC.exe>`。输出在 `dist/windows-host`。GitHub Actions 在一次性 Windows runner 上验证安装、自动启动、重复安装和卸载。真实 Tailnet 入网、PIN 配对及硬件串流需要用实际设备验收。
+在 Windows 上准备 Go（版本见 `packaging/windows-tailnet/go.mod`）和 Inno Setup 6.4.3 后，运行 `packaging/windows-host/Build-WindowsHost.ps1 -IsccPath <ISCC.exe>`。输出在 `dist/windows-host`。GitHub Actions 在一次性 Windows runner 上验证安装、自动启动、重复安装和卸载。真实 Tailnet 入网、PIN 配对及硬件串流需要用实际设备验收。
 
 无人值守验收时，先在 Windows 重启未登录的情况下通过 RustDesk 连上。在进入正常桌面会话后，检查游戏串流的画面、音频和输入。锁屏或物理显示器断开时的捕获取决于 GPU、驱动和当前会话。 [完整验收流程](matchdesk-unattended.md)
 

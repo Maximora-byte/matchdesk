@@ -24,7 +24,33 @@ $staging = Join-Path ([IO.Path]::GetTempPath()) ('windows-host-build-' + [Guid]:
 $outputName = 'MatchDesk-Host-x64-Setup.exe'
 New-Item -ItemType Directory -Path $staging | Out-Null
 try {
-    & $IsccPath "/O$staging" (Join-Path $PSScriptRoot 'WindowsHost.iss')
+    $tailnetDir = Join-Path $PSScriptRoot '..\windows-tailnet'
+    $previousArchitecture = $env:GOARCH
+    Push-Location -LiteralPath $tailnetDir
+    try {
+        $env:GOARCH = 'amd64'
+        & go build -trimpath -mod=readonly -o (Join-Path $staging 'MatchDeskTailnet.exe') .
+        if ($LASTEXITCODE -ne 0) { throw "Tailnet component build failed ($LASTEXITCODE)." }
+        $modules = & go list -mod=readonly -deps -f '{{with .Module}}{{.Path}}|{{.Dir}}{{end}}' .
+        if ($LASTEXITCODE -ne 0) { throw 'Could not enumerate Tailnet dependencies.' }
+        $goRoot = & go env GOROOT
+        if ($LASTEXITCODE -ne 0) { throw 'Could not locate the Go runtime license.' }
+        $notices = foreach ($entry in (@("Go|$goRoot") + $modules | Where-Object { $_ } | Sort-Object -Unique)) {
+            $module, $directory = $entry -split '\|', 2
+            if ($directory -eq (Get-Location).ProviderPath) { continue }
+            foreach ($file in (Get-ChildItem -LiteralPath $directory -File |
+                    Where-Object Name -Match '^(LICENSE|LICENCE|COPYING|NOTICE|PATENTS)([.-].+)?$' | Sort-Object Name)) {
+                "$module / $($file.Name)"
+                Get-Content -LiteralPath $file.FullName -Raw -Encoding UTF8
+                ''
+            }
+        }
+        Set-Content -LiteralPath (Join-Path $staging 'MatchDeskTailnet-NOTICES.txt') -Value $notices -Encoding UTF8
+    } finally {
+        $env:GOARCH = $previousArchitecture
+        Pop-Location
+    }
+    & $IsccPath "/DTailnetPayloadDir=$staging" "/O$staging" (Join-Path $PSScriptRoot 'WindowsHost.iss')
     if ($LASTEXITCODE -ne 0) {
         throw "Inno Setup compilation failed with exit code $LASTEXITCODE."
     }
@@ -37,5 +63,9 @@ try {
     Set-Content -LiteralPath (Join-Path $outputPath "$outputName.sha256") -Encoding Ascii -Value "$outputHash  $outputName"
     Write-Host "Installer: $(Join-Path $outputPath $outputName)"
 } finally {
-    Remove-Item -LiteralPath $staging -Recurse -Force
+    $resolved = (Resolve-Path -LiteralPath $staging).ProviderPath
+    $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\'
+    if ($resolved.StartsWith($tempRoot + 'windows-host-build-', [StringComparison]::OrdinalIgnoreCase)) {
+        Remove-Item -LiteralPath $resolved -Recurse -Force
+    }
 }

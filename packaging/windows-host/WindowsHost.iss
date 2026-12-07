@@ -26,6 +26,10 @@ ReadyLabel2a=Setup needs Internet access to download any missing components from
 ReadyLabel2b=Setup needs Internet access to download any missing components from their official sources.
 
 [Files]
+Source: "{#TailnetPayloadDir}\MatchDeskTailnet.exe"; DestDir: "{tmp}"; Flags: dontcopy noencryption
+Source: "{#TailnetPayloadDir}\MatchDeskTailnet-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "Install-Tailnet.ps1"; DestDir: "{tmp}"; Flags: dontcopy noencryption
+Source: "Install-Tailnet.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "Install-Host.ps1"; DestDir: "{tmp}"; Flags: dontcopy noencryption
 Source: "Install-Sunshine.ps1"; DestDir: "{tmp}"; Flags: dontcopy noencryption
 Source: "Open-Host.ps1"; DestDir: "{tmp}"; Flags: dontcopy noencryption
@@ -97,6 +101,13 @@ begin
   if CurUninstallStep <> usUninstall then
     Exit;
   AppDir := ExpandConstant('{app}');
+  Params := '-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' +
+    AppDir + '\Install-Tailnet.ps1" -Uninstall';
+  if not ExecAndLogOutput(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    Params, AppDir, SW_HIDE, ewWaitUntilTerminated, CleanupExitCode, nil) then
+    RaiseException('Could not start Tailnet cleanup. ' + SysErrorMessage(CleanupExitCode));
+  if CleanupExitCode <> 0 then
+    RaiseException('Tailnet cleanup failed. See the uninstall log.');
   Params := '-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' +
     AppDir + '\Install-Sunshine.ps1" -InstallRoot "' + AppDir + '\Sunshine" -Uninstall';
   if not ExecAndLogOutput(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
