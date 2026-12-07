@@ -744,11 +744,77 @@ index 0000000..2a66dd9
 +        state->releasePending = false;
 +    }
 +}
+diff --git a/Limelight/Input/KeyboardInputField.h b/Limelight/Input/KeyboardInputField.h
+index eff86eb..fe5feac 100644
+--- a/Limelight/Input/KeyboardInputField.h
++++ b/Limelight/Input/KeyboardInputField.h
+@@ -12,6 +12,7 @@ NS_ASSUME_NONNULL_BEGIN
+ 
+ @interface KeyboardInputField : UITextField
+ 
++@property (nonatomic, readonly) BOOL matchDeskIsComposing;
+ 
+ @end
+ 
+diff --git a/Limelight/Input/KeyboardInputField.m b/Limelight/Input/KeyboardInputField.m
+index 2fb0e73..1cf3756 100644
+--- a/Limelight/Input/KeyboardInputField.m
++++ b/Limelight/Input/KeyboardInputField.m
+@@ -7,8 +7,48 @@
+ //
+ 
+ #import "KeyboardInputField.h"
++#import <dispatch/dispatch.h>
+ 
+-@implementation KeyboardInputField
++@implementation KeyboardInputField {
++    BOOL updatingMarkedText;
++    BOOL pendingMarkedTextUpdate;
++}
++
++- (BOOL)matchDeskIsComposing {
++    return updatingMarkedText || pendingMarkedTextUpdate || self.markedTextRange != nil;
++}
++
++- (void)notifyAfterMarkedTextUpdate {
++    // UIKit may unmark the old candidate before replacing it with the committed text.
++    pendingMarkedTextUpdate = YES;
++    dispatch_async(dispatch_get_main_queue(), ^{
++        self->pendingMarkedTextUpdate = NO;
++        if (self.isFirstResponder && !self.matchDeskIsComposing) {
++            [self sendActionsForControlEvents:UIControlEventEditingChanged];
++        }
++    });
++}
++
++- (void)setMarkedText:(NSString *)text selectedRange:(NSRange)selection {
++    BOOL wasUpdatingMarkedText = updatingMarkedText;
++    updatingMarkedText = YES;
++    [super setMarkedText:text selectedRange:selection];
++    updatingMarkedText = wasUpdatingMarkedText;
++    if (!self.matchDeskIsComposing) {
++        [self notifyAfterMarkedTextUpdate];
++    }
++}
++
++- (void)unmarkText {
++    BOOL hadMarkedText = self.markedTextRange != nil;
++    BOOL wasUpdatingMarkedText = updatingMarkedText;
++    updatingMarkedText = YES;
++    [super unmarkText];
++    updatingMarkedText = wasUpdatingMarkedText;
++    if (hadMarkedText && !self.matchDeskIsComposing) {
++        [self notifyAfterMarkedTextUpdate];
++    }
++}
+ 
+ - (UIEditingInteractionConfiguration) editingInteractionConfiguration {
+     // Suppress the Undo menu that appears with a 3 finger tap
 diff --git a/Limelight/Input/StreamView.m b/Limelight/Input/StreamView.m
-index 7dedeb3..fc9393c 100644
+index 7dedeb3..cf10058 100644
 --- a/Limelight/Input/StreamView.m
 +++ b/Limelight/Input/StreamView.m
-@@ -14,6 +14,10 @@
+@@ -14,17 +14,42 @@
  #import "RelativeTouchHandler.h"
  #import "AbsoluteTouchHandler.h"
  #import "KeyboardInputField.h"
@@ -759,7 +825,25 @@ index 7dedeb3..fc9393c 100644
  
  static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
  
-@@ -25,6 +29,13 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
++static void sendLowLevelKeyEvent(struct KeyEvent event) {
++    // Hold Shift across the key press when it is needed for the typed character.
++    if (event.modifier != 0) {
++        LiSendKeyboardEvent(event.modifierKeycode, KEY_ACTION_DOWN, event.modifier);
++    }
++    LiSendKeyboardEvent2(event.keycode, KEY_ACTION_DOWN, event.modifier, SS_KBE_FLAG_NON_NORMALIZED);
++    usleep(50 * 1000);
++    LiSendKeyboardEvent2(event.keycode, KEY_ACTION_UP, event.modifier, SS_KBE_FLAG_NON_NORMALIZED);
++    if (event.modifier != 0) {
++        LiSendKeyboardEvent(event.modifierKeycode, KEY_ACTION_UP, event.modifier);
++    }
++}
++
+ @implementation StreamView {
+     OnScreenControls* onScreenControls;
+     
+     KeyboardInputField* keyInputField;
++    dispatch_queue_t softKeyboardQueue;
+     BOOL isInputingText;
      NSMutableSet* keysDown;
      
      float streamAspectRatio;
@@ -773,7 +857,15 @@ index 7dedeb3..fc9393c 100644
      
      // iOS 13.4 mouse support
      NSInteger lastMouseButtonMask;
-@@ -75,7 +86,16 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -55,6 +80,7 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+     TemporarySettings* settings = [[[DataManager alloc] init] getSettings];
+     
+     keysDown = [[NSMutableSet alloc] init];
++    softKeyboardQueue = dispatch_queue_create("com.matchdesk.soft-keyboard", DISPATCH_QUEUE_SERIAL);
+     keyInputField = [[KeyboardInputField alloc] initWithFrame:CGRectZero];
+     [keyInputField setKeyboardType:UIKeyboardTypeDefault];
+     [keyInputField setAutocorrectionType:UITextAutocorrectionTypeNo];
+@@ -75,7 +101,16 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
      }
      
      onScreenControls = [[OnScreenControls alloc] initWithView:self controllerSup:controllerSupport streamConfig:streamConfig];
@@ -791,7 +883,7 @@ index 7dedeb3..fc9393c 100644
      if (settings.absoluteTouchMode) {
          Log(LOG_I, @"On-screen controls disabled in absolute touch mode");
          [onScreenControls setLevel:OnScreenControlsLevelOff];
-@@ -112,6 +132,7 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -112,6 +147,7 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
      if (@available(iOS 16.1, *)) {
          UIHoverGestureRecognizer *stylusHoverRecognizer = [[UIHoverGestureRecognizer alloc] initWithTarget:self action:@selector(sendStylusHoverEvent:)];
          stylusHoverRecognizer.allowedTouchTypes = @[@(UITouchTypePencil)];
@@ -799,7 +891,7 @@ index 7dedeb3..fc9393c 100644
          [self addGestureRecognizer:stylusHoverRecognizer];
      }
  #endif
-@@ -176,6 +197,68 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -176,6 +212,68 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
      }
  }
  
@@ -868,7 +960,7 @@ index 7dedeb3..fc9393c 100644
  - (CGSize) getVideoAreaSize {
      if (self.bounds.size.width > self.bounds.size.height * streamAspectRatio) {
          return CGSizeMake(self.bounds.size.height * streamAspectRatio, self.bounds.size.height);
-@@ -221,34 +304,123 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -221,34 +319,123 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
  
  #if !TARGET_OS_TV
  
@@ -1013,7 +1105,7 @@ index 7dedeb3..fc9393c 100644
      switch (event.phase) {
          case UITouchPhaseBegan:
              type = LI_TOUCH_EVENT_DOWN;
-@@ -266,14 +438,28 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -266,14 +453,28 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
              return YES;
      }
  
@@ -1050,7 +1142,7 @@ index 7dedeb3..fc9393c 100644
  }
  
  - (void)sendStylusHoverEvent:(UIHoverGestureRecognizer*)gesture API_AVAILABLE(ios(13.0)) {
-@@ -286,6 +472,8 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -286,6 +487,8 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
              break;
  
          case UIGestureRecognizerStateEnded:
@@ -1059,7 +1151,7 @@ index 7dedeb3..fc9393c 100644
              type = LI_TOUCH_EVENT_HOVER_LEAVE;
              break;
  
-@@ -293,13 +481,18 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -293,13 +496,18 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
              return;
      }
  
@@ -1082,7 +1174,7 @@ index 7dedeb3..fc9393c 100644
      }
  #endif
      
-@@ -307,13 +500,13 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -307,13 +515,13 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
      uint8_t tiltAngle = LI_TILT_UNKNOWN;
  #if defined(__IPHONE_16_4) || defined(__TVOS_16_4)
      if (@available(iOS 16.4, *)) {
@@ -1100,7 +1192,7 @@ index 7dedeb3..fc9393c 100644
  }
  
  #endif
-@@ -475,39 +668,28 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -475,39 +683,28 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
                  normalizedButtonMask = event.buttonMask;
              }
              
@@ -1154,7 +1246,7 @@ index 7dedeb3..fc9393c 100644
  - (void)touchesMoved:(NSSet *)touches withEvent:(UIEvent *)event {
  #if !TARGET_OS_TV
      if (@available(iOS 13.4, *)) {
-@@ -547,44 +729,46 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -547,44 +744,46 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
      }
  }
  
@@ -1225,7 +1317,7 @@ index 7dedeb3..fc9393c 100644
  - (void)touchesEnded:(NSSet *)touches withEvent:(UIEvent *)event {
      if ([self handleMouseButtonEvent:BUTTON_ACTION_RELEASE
                            forTouches:touches
-@@ -615,6 +799,16 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -615,6 +814,16 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
  }
  
  - (void)touchesCancelled:(NSSet *)touches withEvent:(UIEvent *)event {
@@ -1242,6 +1334,71 @@ index 7dedeb3..fc9393c 100644
      [touchHandler touchesCancelled:touches withEvent:event];
      [self handleMouseButtonEvent:BUTTON_ACTION_RELEASE
                        forTouches:touches
+@@ -772,10 +981,13 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+ }
+ 
+ - (BOOL)textFieldShouldReturn:(UITextField *)textField {
+-    // This method is called when the "Return" key is pressed.
+-    LiSendKeyboardEvent(0x0d, KEY_ACTION_DOWN, 0);
+-    usleep(50 * 1000);
+-    LiSendKeyboardEvent(0x0d, KEY_ACTION_UP, 0);
++    if (!keyInputField.matchDeskIsComposing) {
++        dispatch_async(softKeyboardQueue, ^{
++            LiSendKeyboardEvent(0x0d, KEY_ACTION_DOWN, 0);
++            usleep(50 * 1000);
++            LiSendKeyboardEvent(0x0d, KEY_ACTION_UP, 0);
++        });
++    }
+     return NO;
+ }
+ 
+@@ -786,9 +998,15 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+     [keysDown removeAllObjects];
+ }
+ 
+-- (void)onKeyboardPressed:(UITextField *)textField {
++- (void)onKeyboardPressed:(KeyboardInputField *)textField {
++    if (textField.matchDeskIsComposing) {
++        return;
++    }
+     NSString* inputText = textField.text;
+-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
++    if ([inputText isEqualToString:@"0"]) {
++        return;
++    }
++    dispatch_async(softKeyboardQueue, ^{
+         // If the text became empty, we know the user pressed the backspace key.
+         if ([inputText isEqual:@""]) {
+             LiSendKeyboardEvent(0x08, KEY_ACTION_DOWN, 0);
+@@ -814,7 +1032,7 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+             for (int i = 1; i < [inputText length]; i++) {
+                 struct KeyEvent event = [KeyboardSupport translateKeyEvent:[inputText characterAtIndex:i] withModifierFlags:0];
+                 assert(event.keycode != 0);
+-                [self sendLowLevelEvent:event];
++                sendLowLevelKeyEvent(event);
+             }
+         }
+     });
+@@ -840,18 +1058,7 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+ 
+ - (void)sendLowLevelEvent:(struct KeyEvent)event {
+     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
+-        // When we want to send a modified key (like uppercase letters) we need to send the
+-        // modifier ("shift") seperately from the key itself.
+-        if (event.modifier != 0) {
+-            LiSendKeyboardEvent(event.modifierKeycode, KEY_ACTION_DOWN, event.modifier);
+-        }
+-        // Let the host know these are not (necessarily) normalized to US English scancodes
+-        LiSendKeyboardEvent2(event.keycode, KEY_ACTION_DOWN, event.modifier, SS_KBE_FLAG_NON_NORMALIZED);
+-        usleep(50 * 1000);
+-        LiSendKeyboardEvent2(event.keycode, KEY_ACTION_UP, event.modifier, SS_KBE_FLAG_NON_NORMALIZED);
+-        if (event.modifier != 0) {
+-            LiSendKeyboardEvent(event.modifierKeycode, KEY_ACTION_UP, event.modifier);
+-        }
++        sendLowLevelKeyEvent(event);
+     });
+ }
+ 
 diff --git a/Limelight/Network/AppAssetManager.m b/Limelight/Network/AppAssetManager.m
 index 4a6480d..bc20166 100644
 --- a/Limelight/Network/AppAssetManager.m
