@@ -11,6 +11,7 @@ const Map<String, String> kMatchDeskNativeLabelSources = {
   'touchControlsHidden': 'Touch controls are hidden',
   'privacyConfirmed': 'Host privacy confirmed',
   'streamControls': 'Stream controls',
+  'keyboard': 'Keyboard',
   'pairingFailed': 'Pairing failed',
   'pairingXmlMissing': 'Missing XML element',
   'pairingWhileStreaming':
@@ -92,6 +93,7 @@ Map<String, String> matchDeskNativeLabels(String Function(String) tr) {
     'touchControlsHidden': tr('Touch controls are hidden'),
     'privacyConfirmed': tr('Host privacy confirmed'),
     'streamControls': tr('Stream controls'),
+    'keyboard': tr('Keyboard'),
     'pairingFailed': tr('Pairing failed'),
     'pairingXmlMissing': tr('Missing XML element'),
     'pairingWhileStreaming': tr(
