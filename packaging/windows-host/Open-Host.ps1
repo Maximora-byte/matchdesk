@@ -163,6 +163,7 @@ function Get-MatchDeskHostDiagnostics {
             localGameStreamResponds = Test-SunshineGameStreamEndpoint
             tcpPort = 47989
             strictPrivacyVerified = $false
+            nativePairingSupported = Test-Path -LiteralPath (Join-Path $PSScriptRoot 'sunshine-local-cert.pem') -PathType Leaf
         }
         tailnet = [pscustomobject]@{
             state = $tailnet.State

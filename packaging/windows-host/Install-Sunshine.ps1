@@ -55,6 +55,57 @@ function Set-ManagedDirectoryAcl([string]$Path, [switch]$Private) {
     Set-Acl -LiteralPath $Path -AclObject $acl
 }
 
+function Export-ManagedSunshineCertificate {
+    param([string]$ConfigRoot, [string]$Destination)
+    $credentials = Join-Path $ConfigRoot 'credentials'
+    $source = Join-Path $credentials 'cacert.pem'
+    $staged = Join-Path (Split-Path -Parent $Destination) ('.sunshine-cert-' + [Guid]::NewGuid().ToString('N'))
+    try {
+        if (Test-Path -LiteralPath $Destination -PathType Leaf) {
+            [IO.File]::Delete($Destination)
+        }
+        # A customized certificate can live outside the managed private configuration.
+        if (Select-String -LiteralPath (Join-Path $ConfigRoot 'sunshine.conf') -Pattern '^[ \t]*cert[ \t]*=' -Quiet) {
+            Write-Warning 'Sunshine uses a custom certificate. Use its local web UI for pairing.'
+            return
+        }
+        for ($attempt = 0; $attempt -lt 30; $attempt++) {
+            if (Test-Path -LiteralPath $source -PathType Leaf) { break }
+            Start-Sleep -Milliseconds 500
+        }
+        Assert-ProtectedDirectory $credentials
+        $certificateFile = Get-Item -LiteralPath $source -Force
+        if (($certificateFile.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $certificateFile.Length -gt 16384) {
+            throw 'Sunshine did not create a regular public certificate.'
+        }
+        $pem = [IO.File]::ReadAllBytes($source)
+        if ([Text.Encoding]::ASCII.GetString($pem).Trim() -notmatch '^-----BEGIN CERTIFICATE-----\r?\n([A-Za-z0-9+/=\r\n]+)\r?\n-----END CERTIFICATE-----$') {
+            throw 'Expected one public X.509 certificate.'
+        }
+        $der = [Convert]::FromBase64String($Matches[1])
+        $certificate = [Security.Cryptography.X509Certificates.X509Certificate2]::new($der)
+        try {
+            if ($certificate.HasPrivateKey -or
+                [Convert]::ToBase64String($certificate.RawData) -cne [Convert]::ToBase64String($der)) {
+                throw 'Expected only the public Sunshine certificate.'
+            }
+        } finally {
+            $certificate.Dispose()
+        }
+        [IO.File]::WriteAllBytes($staged, $pem)
+        $acl = Get-Acl -LiteralPath $staged
+        $acl.SetSecurityDescriptorSddlForm('D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;GR;;;BU)', [Security.AccessControl.AccessControlSections]::Access)
+        Set-Acl -LiteralPath $staged -AclObject $acl
+        [IO.File]::Move($staged, $Destination)
+    } catch {
+        Write-Warning "The Sunshine public certificate could not be exported. $($_.Exception.Message)"
+    } finally {
+        if (Test-Path -LiteralPath $staged -PathType Leaf -ErrorAction SilentlyContinue) {
+            Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
 function Invoke-ServiceControl {
     & (Join-Path $env:SystemRoot 'System32\sc.exe') @args | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "Windows service control failed with exit code $LASTEXITCODE." }
@@ -154,6 +205,7 @@ if (-not $programFiles -or -not $InstallRoot.StartsWith("$programFiles\", [Strin
     throw 'The managed Sunshine service must be installed under Program Files.'
 }
 $installParent = Split-Path -Parent $InstallRoot
+$publicCert = Join-Path $installParent 'sunshine-local-cert.pem'
 $serviceExe = Join-Path $InstallRoot 'tools\sunshinesvc.exe'
 $sunshineExe = Join-Path $InstallRoot 'sunshine.exe'
 $marker = Join-Path $InstallRoot $markerName
@@ -189,6 +241,9 @@ if ($Uninstall) {
     }
     foreach ($name in $ruleNames.Values) {
         Remove-ManagedFirewallRule $name
+    }
+    if (Test-Path -LiteralPath $publicCert -PathType Leaf) {
+        [IO.File]::Delete($publicCert)
     }
     return 'Removed'
 }
@@ -313,6 +368,7 @@ try {
     }
 }
 
+Export-ManagedSunshineCertificate -ConfigRoot (Join-Path $InstallRoot 'config') -Destination $publicCert
 if (-not $hadPayload) { return 'Installed' }
 if ($changed) { return 'Updated' }
 return 'Ready'

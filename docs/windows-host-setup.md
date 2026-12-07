@@ -1,12 +1,13 @@
 # MatchDesk Windows 主机安装包
 
-安装包适用于 Windows x64。它从固定的官方发布地址下载缺少的组件并核对 SHA-256，首次安装缺少组件时需要联网。已有的 RustDesk 不会被替换，上海服务器和设备配置继续由原客户端使用。第一次在新电脑上装 RustDesk 时，请在客户端导入自己的服务器配置。
+使用 Windows x64 的 `MatchDesk-Windows-x64-Setup.exe` 安装 MatchDesk。安装包包含 Sunshine 串流引擎和内置 Tailnet 节点。已有的远控服务器和设备配置仍由 MatchDesk 使用。
 
 ## 一次授权，后台运行
 
-1. 运行 `MatchDesk-Host-x64-Setup.exe`，允许安装程序注册后台服务。
-2. 在开始菜单打开 **MatchDesk Host**，选择 **登录 Tailnet…** 并在浏览器授权这台主机。完成后刷新窗口，复制内置节点的 Tailnet IPv4。
-3. 在加入同一 Tailnet 的 iPhone 或 iPad 上打开 MatchDesk，为这个主机选择 Tailnet 路径并保存该地址。首次串流时，在 Windows 的 Sunshine 本机管理页输入客户端显示的配对 PIN。
+1. 打开 MatchDesk，选择 **本机串流 → 设置串流**，确认 Windows 管理员提示。
+2. 点 **登录 Tailscale**，在浏览器把这台电脑加入手机和平板所用的 Tailscale 网络，然后返回 MatchDesk。
+3. 在 iPhone 或 iPad 的 MatchDesk 中用 Windows 页面显示的 **ID** 添加设备，打开 **使用 Tailscale 进行游戏串流**，填入同页的串流地址。
+4. 手机开始串流并显示配对码后，在 Windows MatchDesk 点 **输入配对码**。首次配对会引导设置本机串流管理账号。选择手机的配对请求，填入手机显示的配对码。
 
 MatchDesk Host 随安装包提供独立的内置 Tailnet 节点，Windows 无需另装 Tailscale。节点在开机时启动，重新安装会复用保存在 `%ProgramData%\MatchDeskTailnet` 的设备身份。授权过期后可从同一个入口重新登录。已有独立 Tailscale 客户端可以并存，其地址与内置节点地址各自独立。
 

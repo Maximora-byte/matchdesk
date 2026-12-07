@@ -213,14 +213,17 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                     Align(child: buildPresetPasswordWarning()),
                   if (compact)
                     Builder(
-                        builder: (context) => Align(
-                              alignment: AlignmentDirectional.centerStart,
-                              child: TextButton.icon(
-                                onPressed: () =>
-                                    Scaffold.of(context).openDrawer(),
-                                icon: const Icon(Icons.menu_rounded),
-                                label: Text(paneTitle),
-                              ).paddingSymmetric(horizontal: 8),
+                        builder: (context) => Wrap(
+                              children: [
+                                TextButton.icon(
+                                  onPressed: () =>
+                                      Scaffold.of(context).openDrawer(),
+                                  icon: const Icon(Icons.menu_rounded),
+                                  label: Text(paneTitle),
+                                ).paddingSymmetric(horizontal: 8),
+                                if (DesktopSettingPage.canShowStreamHostSetup)
+                                  _streamHostEntry(),
+                              ],
                             )),
                   Expanded(
                     key: const ValueKey('connection-page'),
@@ -239,6 +242,13 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     return buildRemoteBlock(
         block: _block, mask: true, use: canBeBlocked, child: child);
   }
+
+  Widget _streamHostEntry() => TextButton.icon(
+        onPressed: () =>
+            DesktopSettingPage.switch2page(SettingsTabKey.streamHost),
+        icon: const Icon(Icons.cast_outlined),
+        label: Text(translate('Stream from this PC')),
+      );
 
   Widget buildLeftPane(BuildContext context,
       {required double width, bool showWarning = true}) {
@@ -273,6 +283,8 @@ class _DesktopHomePageState extends State<DesktopHomePage>
             ]),
           ),
         ),
+      if (showWarning && DesktopSettingPage.canShowStreamHostSetup)
+        _streamHostEntry(),
       FutureBuilder<Widget>(
         future: Future.value(
             Obx(() => buildHelpCards(stateGlobal.updateUrl.value))),

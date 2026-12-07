@@ -2,6 +2,7 @@
 param(
     [Parameter(Mandatory)][string]$PayloadDirectory,
     [Parameter(Mandatory)][string]$InstallRoot,
+    [switch]$StreamingOnly,
     [switch]$ValidateOnly
 )
 
@@ -105,8 +106,9 @@ function Invoke-ComponentInstaller {
 try {
     $manifest = Get-ComponentManifest
     if ($ValidateOnly) {
-        foreach ($entry in $manifest.Values) { Get-VerifiedPayload -Entry $entry | Out-Null }
-        Write-Output 'RustDesk and Sunshine payloads verified.'
+        Get-VerifiedPayload -Entry $manifest.Sunshine | Out-Null
+        if (-not $StreamingOnly) { Get-VerifiedPayload -Entry $manifest.RustDesk | Out-Null }
+        Write-Output 'Component payloads verified.'
         exit 0
     }
 
@@ -131,7 +133,6 @@ try {
     New-Item -ItemType Directory -Force -Path $script:LogDirectory | Out-Null
     $script:RestartNeeded = $false
 
-    $rustdesk = Get-InstalledExecutable -ServiceName RustDesk -ProductDirectory RustDesk -Executable RustDesk.exe
     if (-not (Test-Path -LiteralPath (Join-Path $PayloadDirectory 'MatchDeskTailnet.exe') -PathType Leaf)) {
         throw 'The embedded Tailnet component is missing from setup.'
     }
@@ -142,16 +143,17 @@ try {
     if ($LASTEXITCODE -ne 0 -or $sunshinePlan -notin 'Preserved', 'Ready', 'NeedsArchive') {
         throw 'The Sunshine upgrade plan could not be determined.'
     }
-    $sunshinePayload = Join-Path $PayloadDirectory $manifest.Sunshine.filename
-    if ($sunshinePlan -eq 'NeedsArchive') { $sunshinePayload = Get-VerifiedPayload -Entry $manifest.Sunshine -AllowDownload }
-    if (-not $rustdesk) { $rustdeskPayload = Get-VerifiedPayload -Entry $manifest.RustDesk -AllowDownload }
-
-    if ($rustdesk) {
-        Write-Output 'Preserved the existing RustDesk installation and server configuration.'
-    } else {
-        Invoke-ComponentInstaller -Name RustDesk -Package $rustdeskPayload `
-            -Properties @('CREATESTARTMENUSHORTCUTS=N', 'CREATEDESKTOPSHORTCUTS=N', 'INSTALLPRINTER=N')
-        Write-Output 'Installed RustDesk. An existing server configuration can be imported in RustDesk.'
+    $sunshinePayload = Get-VerifiedPayload -Entry $manifest.Sunshine
+    if (-not $StreamingOnly) {
+        $rustdesk = Get-InstalledExecutable -ServiceName RustDesk -ProductDirectory RustDesk -Executable RustDesk.exe
+        if ($rustdesk) {
+            Write-Output 'Preserved the existing RustDesk installation and server configuration.'
+        } else {
+            $rustdeskPayload = Get-VerifiedPayload -Entry $manifest.RustDesk -AllowDownload
+            Invoke-ComponentInstaller -Name RustDesk -Package $rustdeskPayload `
+                -Properties @('CREATESTARTMENUSHORTCUTS=N', 'CREATEDESKTOPSHORTCUTS=N', 'INSTALLPRINTER=N')
+            Write-Output 'Installed RustDesk. An existing server configuration can be imported in RustDesk.'
+        }
     }
 
     $global:LASTEXITCODE = 0

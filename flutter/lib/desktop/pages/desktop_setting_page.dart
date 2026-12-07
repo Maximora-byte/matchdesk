@@ -16,6 +16,7 @@ import 'package:flutter_hbb/desktop/pages/desktop_keyboard_shortcuts_page.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_tab_page.dart';
 import 'package:flutter_hbb/desktop/widgets/privacy_screensaver_controls.dart';
 import 'package:flutter_hbb/desktop/widgets/remote_toolbar.dart';
+import 'package:flutter_hbb/desktop/widgets/stream_host_setup.dart';
 import 'package:flutter_hbb/desktop/widgets/update_progress.dart';
 import 'package:flutter_hbb/mobile/widgets/dialog.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
@@ -57,6 +58,7 @@ class _TabInfo {
 enum SettingsTabKey {
   general,
   safety,
+  streamHost,
   privacyScreensaver,
   network,
   display,
@@ -67,6 +69,9 @@ enum SettingsTabKey {
 
 class DesktopSettingPage extends StatefulWidget {
   final SettingsTabKey initialTabkey;
+  static bool get canShowStreamHostSetup =>
+      isWindows && !bind.isOutgoingOnly() && !bind.isDisableSettings();
+
   static final List<SettingsTabKey> tabKeys = [
     if (bind.mainGetBuildinOption(key: kOptionHideGeneralSetting) != 'Y')
       SettingsTabKey.general,
@@ -75,6 +80,7 @@ class DesktopSettingPage extends StatefulWidget {
         !bind.isDisableSettings() &&
         bind.mainGetBuildinOption(key: kOptionHideSecuritySetting) != 'Y')
       SettingsTabKey.safety,
+    if (canShowStreamHostSetup) SettingsTabKey.streamHost,
     if (isWindows && !bind.isDisableSettings())
       SettingsTabKey.privacyScreensaver,
     if (!bind.isDisableSettings() &&
@@ -201,6 +207,10 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
           settingTabs.add(_TabInfo(tab, 'Security',
               Icons.enhanced_encryption_outlined, Icons.enhanced_encryption));
           break;
+        case SettingsTabKey.streamHost:
+          settingTabs.add(_TabInfo(tab, 'Stream from this PC',
+              Icons.cast_outlined, Icons.cast_connected));
+          break;
         case SettingsTabKey.privacyScreensaver:
           settingTabs.add(_TabInfo(tab, 'Privacy screensaver',
               Icons.visibility_off_outlined, Icons.visibility_off));
@@ -239,6 +249,11 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
           break;
         case SettingsTabKey.safety:
           children.add(const _Safety());
+          break;
+        case SettingsTabKey.streamHost:
+          children.add(StreamHostSetup(
+              backend: HostSetupBackend.windows(readId: bind.mainGetMyId),
+              translate: translate));
           break;
         case SettingsTabKey.privacyScreensaver:
           children.add(_privacyScreensaver());

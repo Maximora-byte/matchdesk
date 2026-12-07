@@ -47,22 +47,7 @@ jobs:
           ./packaging/windows-host/Test-DisplayRecoveryTrialFixtures.ps1
 
       - name: Build the setup bootstrapper
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $innoSetup = Join-Path $env:RUNNER_TEMP 'innosetup-6.4.3.exe'
-          $compilerDir = Join-Path $env:RUNNER_TEMP 'Inno Setup 6.4.3'
-          $compilerUrl = 'https://github.com/jrsoftware/issrc/releases/download/is-6_4_3/innosetup-6.4.3.exe'
-          $compilerSha256 = 'f3c42116542c4cc57263c5ba6c4feabfc49fe771f2f98a79d2f7628b8762723b'
-          curl.exe --fail --silent --show-error --location --retry 3 --output $innoSetup $compilerUrl
-          if ($LASTEXITCODE -ne 0) { throw "Inno Setup download failed: $LASTEXITCODE" }
-          if ((Get-FileHash -LiteralPath $innoSetup -Algorithm SHA256).Hash -ne $compilerSha256) {
-            throw 'Inno Setup compiler package SHA-256 mismatch.'
-          }
-          $compilerInstall = Start-Process -FilePath $innoSetup -ArgumentList @(
-            '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', '/PORTABLE=1', ('/DIR="{0}"' -f $compilerDir)
-          ) -Wait -PassThru
-          if ($compilerInstall.ExitCode -ne 0) { throw "Compiler setup failed: $($compilerInstall.ExitCode)" }
-          ./packaging/windows-host/Build-WindowsHost.ps1 -IsccPath (Join-Path $compilerDir 'ISCC.exe')
+        run: ./packaging/windows-host/Build-WindowsHost.ps1 -DownloadCompiler
 
       - name: Install from official sources and repair on the disposable Windows runner
         run: |
@@ -71,6 +56,7 @@ jobs:
           $installer = Join-Path $artifactDir 'MatchDesk-Host-x64-Setup.exe'
           $appDir = Join-Path $env:ProgramFiles 'RustDesk Windows Host'
           $shortcut = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'MatchDesk Host.lnk'
+          $legacyShortcut = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'RustDesk Windows Host.lnk'
           $serviceNames = 'RustDesk', 'MatchDeskTailnet', 'SunshineService'
           $tailnet = Join-Path $appDir 'MatchDeskTailnet.exe'
           $tailnetState = Join-Path $env:ProgramData 'MatchDeskTailnet'
@@ -124,6 +110,62 @@ jobs:
           if (Get-Service -Name ($serviceNames + 'Tailscale') -ErrorAction SilentlyContinue) {
             throw 'The smoke test requires a runner without the bundled services.'
           }
+          function Install-StreamingOnly([string]$LogName) {
+            $installLog = Join-Path $artifactDir $LogName
+            $setup = Start-Process -FilePath $installer -ArgumentList @(
+              '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/StreamingOnly=1', ('/LOG="{0}"' -f $installLog)
+            ) -Wait -WindowStyle Hidden -PassThru
+            if ($setup.ExitCode -ne 0) {
+              throw "Streaming-only setup exited with code $($setup.ExitCode). See $installLog."
+            }
+          }
+
+          if (Test-Path -LiteralPath $legacyShortcut) {
+            throw 'The smoke test requires a runner without the legacy shortcut.'
+          }
+          [IO.File]::WriteAllText($legacyShortcut, 'legacy shortcut fixture')
+          $offlineRule = 'MatchDesk.Sunshine.OfflineSmoke'
+          $installerPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+          New-NetFirewallRule -Name $offlineRule -DisplayName $offlineRule -Direction Outbound -Action Block `
+            -Program $installerPowerShell -Profile Any | Out-Null
+          try {
+            Install-StreamingOnly 'windows-host-streaming-only.log'
+          } finally {
+            Remove-NetFirewallRule -Name $offlineRule
+          }
+          if (!(Test-Path -LiteralPath (Join-Path $appDir 'Sunshine-LICENSE.txt') -PathType Leaf) -or
+              !(Test-Path -LiteralPath (Join-Path $appDir 'Sunshine-SOURCE.txt') -PathType Leaf)) {
+            throw 'Install omitted the notice and license for the bundled Sunshine release.'
+          }
+          if ((Get-Service RustDesk -ErrorAction SilentlyContinue) -or (Test-Path -LiteralPath $shortcut) -or
+              !(Test-Path -LiteralPath $legacyShortcut)) {
+            throw 'In-app setup must install streaming without installing RustDesk or modifying shortcuts.'
+          }
+          $publicCert = Join-Path $appDir 'sunshine-local-cert.pem'
+          $privateCert = Join-Path $appDir 'Sunshine\config\credentials\cacert.pem'
+          function Assert-ExportedSunshineCertificate {
+            if (!(Test-Path -LiteralPath $publicCert -PathType Leaf) -or
+                (Get-FileHash -LiteralPath $publicCert).Hash -ne (Get-FileHash -LiteralPath $privateCert).Hash) {
+              throw 'The installer did not export Sunshine''s exact public pairing certificate.'
+            }
+            $certAcl = Get-Acl -LiteralPath $publicCert
+            $sid = [Security.Principal.SecurityIdentifier]
+            $users = @($certAcl.GetAccessRules($true, $true, $sid) |
+              Where-Object { $_.IdentityReference.Value -eq 'S-1-5-32-545' -and $_.AccessControlType -eq 'Allow' })
+            $read = 0x80000000 -bor 1
+            $write = 0x50000000 -bor [int][Security.AccessControl.FileSystemRights]('Write,Delete,ChangePermissions,TakeOwnership')
+            if (!$certAcl.AreAccessRulesProtected -or $users.Count -ne 1 -or
+                !([int]$users[0].FileSystemRights -band $read) -or ([int]$users[0].FileSystemRights -band $write)) {
+              throw 'The exported Sunshine certificate must be readable and unwritable by standard users.'
+            }
+            Write-Host 'The public Sunshine certificate exactly matches the service certificate and has read-only standard-user access.'
+          }
+          Assert-ExportedSunshineCertificate
+
+          foreach ($name in 'SunshineService', 'MatchDeskTailnet') {
+            (Get-Service -Name $name).WaitForStatus('Running', [TimeSpan]::FromSeconds(30))
+          }
+          Assert-UnattendedPolicy
           foreach ($run in 1, 2) {
             $log = Join-Path $artifactDir "windows-host-install-$run.log"
             $setup = Start-Process -FilePath $installer -ArgumentList @(
@@ -146,6 +188,17 @@ jobs:
             }
           }
           Write-Host 'Reinstall retained service registration, and the embedded node awaits login.'
+          if (Test-Path -LiteralPath $legacyShortcut) {
+            throw 'Full setup did not remove the legacy shortcut.'
+          }
+          Remove-Item -LiteralPath $publicCert -Force
+          Install-StreamingOnly 'windows-host-streaming-only-update.log'
+          Assert-ExportedSunshineCertificate
+          Assert-HostServices
+          Assert-UnattendedPolicy
+          if ((Get-HostSnapshot) -cne $freshSnapshot -or !(Test-Path -LiteralPath $shortcut -PathType Leaf)) {
+            throw 'In-app streaming update changed the existing host registration or its shortcut.'
+          }
 
           $displayProfile = Join-Path $appDir 'Set-StreamPrivacy.ps1'
           $sunshineConfig = Join-Path $appDir 'Sunshine\config\sunshine.conf'
@@ -195,7 +248,8 @@ jobs:
           ) -Wait -PassThru
           if ($uninstall.ExitCode -ne 0) { throw "Uninstall failed with exit code $($uninstall.ExitCode)." }
           if ((Get-Service -Name SunshineService,MatchDeskTailnet -ErrorAction SilentlyContinue) -or
-              (Test-Path -LiteralPath $shortcut) -or (Test-Path -LiteralPath $tailnet)) {
+              (Test-Path -LiteralPath $shortcut) -or (Test-Path -LiteralPath $tailnet) -or
+              (Test-Path -LiteralPath $publicCert)) {
             throw 'Uninstall left a managed service, executable or Start menu shortcut.'
           }
           if ((Get-Service -Name RustDesk).Status -ne 'Running') {
