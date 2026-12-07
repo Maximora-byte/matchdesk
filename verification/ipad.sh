@@ -19,7 +19,7 @@ xcrun simctl bootstatus "$device" -b
 sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
 arch=$(uname -m)
 prefix="$temp/prefix.h"
-printf '%s\n' '#ifdef __OBJC__' '#import <Foundation/Foundation.h>' '#define Log(level, ...) NSLog(__VA_ARGS__)' '#endif' > "$prefix"
+printf '%s\n' '#ifdef __OBJC__' '#import <UIKit/UIKit.h>' '#define Log(level, ...) NSLog(__VA_ARGS__)' '#endif' > "$prefix"
 crypto="$temp/moonlight/Limelight/Crypto"
 entitlements="$temp/keychain-entitlements.plist"
 python3 - "$entitlements" <<'PY'
