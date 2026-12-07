@@ -41,7 +41,6 @@ class _IPadRemoteKeyboardState extends State<IPadRemoteKeyboard> {
             focusNode: widget.focusNode,
             scribbleEnabled: false,
             autocorrect: false,
-            enableInteractiveSelection: false,
             keyboardType: TextInputType.multiline,
             textInputAction: TextInputAction.newline,
             keyboardAppearance: Theme.of(context).brightness,
