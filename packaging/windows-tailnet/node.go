@@ -14,6 +14,7 @@ import (
 	"tailscale.com/client/local"
 	"tailscale.com/ipn"
 	"tailscale.com/tsnet"
+	"tailscale.com/util/dnsname"
 )
 
 const (
@@ -63,7 +64,7 @@ func (n *node) run(ctx context.Context, dir string) {
 	}
 	server := &tsnet.Server{
 		Dir:      dir,
-		Hostname: hostname,
+		Hostname: dnsname.SanitizeLabel(hostname),
 		UserLogf: func(string, ...any) {},
 	}
 	client, err := server.LocalClient()
@@ -155,33 +156,37 @@ func (n *node) login(ctx context.Context) nodeStatus {
 	}
 	ctx, cancel := context.WithTimeout(ctx, loginTimeout)
 	defer cancel()
-	requested := false
-	ticker := time.NewTicker(250 * time.Millisecond)
-	defer ticker.Stop()
+	status, err := client.StatusWithoutPeers(ctx)
+	if err != nil {
+		return nodeStatus{State: "Error", Error: "Could not read Tailnet login status."}
+	}
+	if status.BackendState != ipn.NeedsLogin.String() {
+		return n.snapshot()
+	}
+
+	// Subscribe first so a reused valid URL cannot arrive before we listen.
+	// StartLoginInteractive renews expired URLs instead of returning cached status.
+	watcher, err := client.WatchIPNBus(ctx, 0)
+	if err != nil {
+		return nodeStatus{State: "Error", Error: "Could not watch Tailnet login status."}
+	}
+	defer watcher.Close()
+	if err := client.StartLoginInteractive(ctx); err != nil {
+		return nodeStatus{State: "Error", Error: "Could not start interactive Tailnet login."}
+	}
 	for {
-		status, err := client.StatusWithoutPeers(ctx)
+		update, err := watcher.Next()
 		if err != nil {
-			return nodeStatus{State: "Error", Error: "Could not read Tailnet login status."}
+			return nodeStatus{State: status.BackendState, Error: "Tailnet did not return a login URL in time."}
 		}
-		if status.BackendState != ipn.NeedsLogin.String() {
-			return n.snapshot()
-		}
-		if status.AuthURL != "" {
-			if err := validateLoginURL(status.AuthURL); err != nil {
+		if update.BrowseToURL != nil {
+			if err := validateLoginURL(*update.BrowseToURL); err != nil {
 				return nodeStatus{State: "Error", Error: err.Error()}
 			}
-			return nodeStatus{State: status.BackendState, URL: status.AuthURL}
+			return nodeStatus{State: status.BackendState, URL: *update.BrowseToURL}
 		}
-		if !requested {
-			if err := client.StartLoginInteractive(ctx); err != nil {
-				return nodeStatus{State: "Error", Error: "Could not start interactive Tailnet login."}
-			}
-			requested = true
-		}
-		select {
-		case <-ctx.Done():
-			return nodeStatus{State: status.BackendState, Error: "Tailnet did not return a login URL in time."}
-		case <-ticker.C:
+		if update.State != nil && *update.State != ipn.NeedsLogin {
+			return nodeStatus{State: update.State.String()}
 		}
 	}
 }
