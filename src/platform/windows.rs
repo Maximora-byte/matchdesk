@@ -565,6 +565,7 @@ extern "C" {
         session_id: DWORD,
         as_user: BOOL,
         show: BOOL,
+        hidden_console: BOOL,
         token_pid: &mut DWORD,
     ) -> HANDLE;
     fn GetSessionUserTokenWin(
@@ -831,7 +832,7 @@ pub fn launch_privileged_process(session_id: DWORD, cmd: &str) -> ResultType<HAN
         .collect();
     let wstr = wstr.as_ptr();
     let mut token_pid = 0;
-    let h = unsafe { LaunchProcessWin(wstr, session_id, FALSE, FALSE, &mut token_pid) };
+    let h = unsafe { LaunchProcessWin(wstr, session_id, FALSE, FALSE, FALSE, &mut token_pid) };
     if h.is_null() {
         log::error!(
             "Failed to launch privileged process: {}",
@@ -905,12 +906,15 @@ pub(crate) fn start_privacy_screensaver() -> ResultType<()> {
         "-File",
     ];
     if is_root() {
-        // Select the interactive user's desktop for the overlay. The launcher
-        // takes a raw command line and detaches PowerShell from the console.
-        // The only file argument comes from the fixed install path.
+        // Windows PowerShell can exit successfully without running the script
+        // when launched with DETACHED_PROCESS. Give it a hidden console on
+        // the interactive user's desktop.
         let quoted = format!("\"{script}\"");
         args.push(&quoted);
-        run_exe_in_cur_session(exe, args, true)?;
+        let Some(session_id) = get_current_process_session_id() else {
+            bail!("Failed to get current process session id");
+        };
+        run_exe_in_session_with_console(exe, args, session_id, true, TRUE)?;
     } else {
         args.push(script);
         run_exe_direct(exe, args, false)?;
@@ -958,6 +962,16 @@ pub fn run_exe_in_session(
     session_id: DWORD,
     show: bool,
 ) -> ResultType<Option<std::process::Child>> {
+    run_exe_in_session_with_console(exe, arg, session_id, show, FALSE)
+}
+
+fn run_exe_in_session_with_console(
+    exe: &str,
+    arg: Vec<&str>,
+    session_id: DWORD,
+    show: bool,
+    hidden_console: BOOL,
+) -> ResultType<Option<std::process::Child>> {
     use std::os::windows::ffi::OsStrExt;
     let cmd = format!("\"{}\" {}", exe, arg.join(" "),);
     let wstr: Vec<u16> = std::ffi::OsStr::new(&cmd)
@@ -975,6 +989,7 @@ pub fn run_exe_in_session(
             session_id,
             TRUE,
             if show { TRUE } else { FALSE },
+            hidden_console,
             &mut token_pid,
         )
     };
