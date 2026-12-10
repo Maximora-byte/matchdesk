@@ -3685,7 +3685,7 @@ index a4c8f34..fc94c2e 100644
  
  #if 0
      // FIXME: This doesn't work reliably on iPad for some reason. Showing and hiding the keyboard
-@@ -209,6 +385,344 @@
+@@ -209,6 +385,392 @@
      [self.view addSubview:_stageLabel];
      [self.view addSubview:_spinner];
      [self.view addSubview:_tipLabel];
@@ -3944,6 +3944,53 @@ index a4c8f34..fc94c2e 100644
 +    [self returnToRustDesk];
 +}
 +
++- (UIMenu *)matchDeskKeyboardShortcutsMenu {
++    static const struct {
++        __unsafe_unretained NSString *title;
++        short key;
++        char modifiers;
++    } shortcuts[] = {
++        {@"Ctrl+A", 'A', MODIFIER_CTRL},
++        {@"Ctrl+X", 'X', MODIFIER_CTRL},
++        {@"Ctrl+C", 'C', MODIFIER_CTRL},
++        {@"Ctrl+V", 'V', MODIFIER_CTRL},
++        {@"Ctrl+Z", 'Z', MODIFIER_CTRL},
++        {@"Ctrl+Y", 'Y', MODIFIER_CTRL},
++        {@"Ctrl+F", 'F', MODIFIER_CTRL},
++        {@"Ctrl+S", 'S', MODIFIER_CTRL},
++        {@"Alt+Tab", 0x09, MODIFIER_ALT},
++        {@"Win+E", 'E', MODIFIER_META},
++        {@"Win+D", 'D', MODIFIER_META},
++        {@"Win+R", 'R', MODIFIER_META},
++        {@"Ctrl+Shift+Esc", 0x1B, MODIFIER_CTRL | MODIFIER_SHIFT},
++    };
++    __weak typeof(self) weakSelf = self;
++    NSMutableArray<UIAction *> *actions = [NSMutableArray array];
++    for (NSUInteger index = 0; index < sizeof(shortcuts) / sizeof(shortcuts[0]); index++) {
++        [actions addObject:[UIAction actionWithTitle:shortcuts[index].title image:nil identifier:nil handler:^(__kindof UIAction *action) {
++            typeof(self) controller = weakSelf;
++            if (controller == nil || controller->_returningToMain || !controller->_matchDeskStreamMenu.enabled) {
++                return;
++            }
++            short key = 0x8000 | shortcuts[index].key;
++            char modifiers = shortcuts[index].modifiers;
++            // Sunshine does not synthesize the Windows key from the Meta flag.
++            const short leftWindowsKey = (short)0x805B;
++            if (modifiers & MODIFIER_META) {
++                LiSendKeyboardEvent(leftWindowsKey, KEY_ACTION_DOWN, 0);
++            }
++            LiSendKeyboardEvent(key, KEY_ACTION_DOWN, modifiers);
++            LiSendKeyboardEvent(key, KEY_ACTION_UP, modifiers);
++            if (modifiers & MODIFIER_META) {
++                LiSendKeyboardEvent(leftWindowsKey, KEY_ACTION_UP, 0);
++            }
++            [controller showMatchDeskToolbar];
++        }]];
++    }
++    return [UIMenu menuWithTitle:MatchDeskLabel(@"keyboardShortcuts", @"Keyboard shortcuts")
++                          image:[UIImage systemImageNamed:@"keyboard"] identifier:nil options:0 children:actions];
++}
++
 +- (void)updateMatchDeskStreamMenu {
 +    __weak typeof(self) weakSelf = self;
 +    BOOL statsEnabled = _statsUpdateTimer != nil;
@@ -3955,6 +4002,7 @@ index a4c8f34..fc94c2e 100644
 +    }];
 +    stats.state = statsEnabled ? UIMenuElementStateOn : UIMenuElementStateOff;
 +    NSMutableArray<UIMenuElement *> *actions = [NSMutableArray arrayWithObject:stats];
++    [actions addObject:[self matchDeskKeyboardShortcutsMenu]];
 +    if (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad &&
 +        (LiGetHostFeatureFlags() & LI_FF_PEN_TOUCH_EVENTS)) {
 +        BOOL asMouse = !_streamView.matchDeskNativePencil;
@@ -4030,7 +4078,7 @@ index a4c8f34..fc94c2e 100644
  }
  
  - (UIView *)viewForZoomingInScrollView:(UIScrollView *)scrollView {
-@@ -216,8 +730,13 @@
+@@ -216,8 +778,13 @@
  }
  
  - (void)willMoveToParentViewController:(UIViewController *)parent {
@@ -4044,7 +4092,7 @@ index a4c8f34..fc94c2e 100644
          [_controllerSupport cleanup];
          [UIApplication sharedApplication].idleTimerDisabled = NO;
          [_streamMan stopStream];
-@@ -253,12 +772,31 @@
+@@ -253,12 +820,31 @@
  }
  #endif
  
@@ -4081,7 +4129,7 @@ index a4c8f34..fc94c2e 100644
  }
  
  - (void)updateOverlayText:(NSString*)text {
-@@ -287,6 +825,24 @@
+@@ -287,6 +873,24 @@
          [self.view addSubview:_overlayView];
      }
      
@@ -4106,7 +4154,7 @@ index a4c8f34..fc94c2e 100644
      if (text != nil) {
          // We set our bounds to the maximum width in order to work around a bug where
          // sizeToFit interacts badly with the UITextView's line breaks, causing the
-@@ -306,13 +862,47 @@
+@@ -306,13 +910,47 @@
  }
  
  - (void) returnToMainFrame {
@@ -4155,7 +4203,7 @@ index a4c8f34..fc94c2e 100644
  }
  
  // This will fire if the user opens control center or gets a low battery message
-@@ -322,6 +912,11 @@
+@@ -322,6 +960,11 @@
      }
      
  #if !TARGET_OS_TV
@@ -4167,7 +4215,7 @@ index a4c8f34..fc94c2e 100644
      // Terminate the stream if the app is inactive for 60 seconds
      Log(LOG_I, @"Starting inactivity termination timer");
      _inactivityTimer = [NSTimer scheduledTimerWithTimeInterval:60
-@@ -341,6 +936,16 @@
+@@ -341,6 +984,16 @@
  }
  
  - (void)applicationDidBecomeActive:(NSNotification *)notification {
@@ -4184,7 +4232,7 @@ index a4c8f34..fc94c2e 100644
      // Stop the background timer, since we're foregrounded again
      if (_inactivityTimer != nil) {
          Log(LOG_I, @"Stopping inactivity timer after becoming active again");
-@@ -350,7 +955,7 @@
+@@ -350,7 +1003,7 @@
  }
  
  // This fires when the home button is pressed
@@ -4193,7 +4241,7 @@ index a4c8f34..fc94c2e 100644
      Log(LOG_I, @"Terminating stream immediately for backgrounding");
  
      if (_inactivityTimer != nil) {
-@@ -370,6 +975,9 @@
+@@ -370,6 +1023,9 @@
  - (void) connectionStarted {
      Log(LOG_I, @"Connection started");
      dispatch_async(dispatch_get_main_queue(), ^{
@@ -4203,7 +4251,7 @@ index a4c8f34..fc94c2e 100644
          // Leave the spinner spinning until it's obscured by
          // the first frame of video.
          self->_stageLabel.hidden = YES;
-@@ -379,24 +987,46 @@
+@@ -379,24 +1035,46 @@
          
          [self->_controllerSupport connectionEstablished];
          
@@ -4257,7 +4305,7 @@ index a4c8f34..fc94c2e 100644
          [UIApplication sharedApplication].idleTimerDisabled = NO;
          
          NSString* title;
-@@ -464,6 +1094,9 @@
+@@ -464,6 +1142,9 @@
          [conTermAlert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
              [self returnToMainFrame];
          }]];
@@ -4267,7 +4315,7 @@ index a4c8f34..fc94c2e 100644
          [self presentViewController:conTermAlert animated:YES completion:nil];
      });
  
-@@ -476,6 +1109,12 @@
+@@ -476,6 +1157,12 @@
          NSString* lowerCase = [NSString stringWithFormat:@"%s in progress...", stageName];
          NSString* titleCase = [[[lowerCase substringToIndex:1] uppercaseString] stringByAppendingString:[lowerCase substringFromIndex:1]];
          [self->_stageLabel setText:titleCase];
@@ -4280,7 +4328,7 @@ index a4c8f34..fc94c2e 100644
          [self->_stageLabel sizeToFit];
          self->_stageLabel.center = CGPointMake(self.view.frame.size.width / 2, self->_stageLabel.center.y);
      });
-@@ -487,10 +1126,14 @@
+@@ -487,10 +1174,14 @@
  - (void) stageFailed:(const char*)stageName withError:(int)errorCode portTestFlags:(int)portTestFlags {
      Log(LOG_I, @"Stage %s failed: %d", stageName, errorCode);
      
@@ -4296,7 +4344,7 @@ index a4c8f34..fc94c2e 100644
          [UIApplication sharedApplication].idleTimerDisabled = NO;
          
          NSString* message = [NSString stringWithFormat:@"%s failed with error %d", stageName, errorCode];
-@@ -521,6 +1164,9 @@
+@@ -521,6 +1212,9 @@
      
      dispatch_async(dispatch_get_main_queue(), ^{
          // Allow the display to go to sleep now
@@ -4306,7 +4354,7 @@ index a4c8f34..fc94c2e 100644
          [UIApplication sharedApplication].idleTimerDisabled = NO;
          
          UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Connection Error"
-@@ -616,7 +1262,9 @@
+@@ -616,7 +1310,9 @@
  - (void) setHdrMode:(bool)enabled {
      Log(LOG_I, @"HDR is now: %s", enabled ? "active" : "inactive");
      dispatch_async(dispatch_get_main_queue(), ^{

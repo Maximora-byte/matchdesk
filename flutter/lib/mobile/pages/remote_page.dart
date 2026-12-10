@@ -1230,11 +1230,27 @@ class _KeyHelpToolsState extends State<KeyHelpTools> {
       wrap('', () {
         inputModel.inputKey('VK_RIGHT');
       }, icon: Icons.keyboard_arrow_right),
+      wrap(isMac ? 'Cmd+A' : 'Ctrl+A', () {
+        sendPrompt(isMac, 'VK_A');
+      }),
+      wrap(isMac ? 'Cmd+X' : 'Ctrl+X', () {
+        sendPrompt(isMac, 'VK_X');
+      }),
       wrap(isMac ? 'Cmd+C' : 'Ctrl+C', () {
         sendPrompt(isMac, 'VK_C');
       }),
       wrap(isMac ? 'Cmd+V' : 'Ctrl+V', () {
         sendPrompt(isMac, 'VK_V');
+      }),
+      wrap(isMac ? 'Cmd+Z' : 'Ctrl+Z', () {
+        sendPrompt(isMac, 'VK_Z');
+      }),
+      if (!isMac)
+        wrap('Ctrl+Y', () {
+          sendPrompt(isMac, 'VK_Y');
+        }),
+      wrap(isMac ? 'Cmd+F' : 'Ctrl+F', () {
+        sendPrompt(isMac, 'VK_F');
       }),
       wrap(isMac ? 'Cmd+S' : 'Ctrl+S', () {
         sendPrompt(isMac, 'VK_S');

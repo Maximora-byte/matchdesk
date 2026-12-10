@@ -2,6 +2,7 @@
 const Map<String, String> kMatchDeskNativeLabelSources = {
   'back': 'Back',
   'performanceOverlay': 'Performance overlay',
+  'keyboardShortcuts': 'Keyboard shortcuts',
   'mouseMode': 'Mouse mode',
   'touchLayout': 'Touch layout',
   'cancel': 'Cancel',
@@ -84,6 +85,7 @@ Map<String, String> matchDeskNativeLabels(String Function(String) tr) {
   return {
     'back': tr('Back'),
     'performanceOverlay': tr('Performance overlay'),
+    'keyboardShortcuts': tr('Keyboard shortcuts'),
     'mouseMode': tr('Mouse mode'),
     'touchLayout': tr('Touch layout'),
     'cancel': tr('Cancel'),
