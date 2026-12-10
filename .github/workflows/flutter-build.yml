@@ -449,6 +449,46 @@ jobs:
           python3 scripts/test-prepare-windows-moonlight.py
           python3 scripts/prepare-windows-moonlight.py "$MATCHDESK_WINDOWS_ARCH" rustdesk
 
+      - name: Set up Go for Windows host setup
+        if: inputs.matchdesk-preview && matrix.job.arch == 'x86_64'
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: packaging/windows-tailnet/go.mod
+          cache-dependency-path: packaging/windows-tailnet/go.sum
+
+      - name: Bundle streaming setup in MatchDesk for Windows x64
+        if: inputs.matchdesk-preview && matrix.job.arch == 'x86_64'
+        shell: pwsh
+        run: |
+          ./packaging/windows-host/Build-WindowsHost.ps1 -DownloadCompiler `
+            -OutputDirectory ./rustdesk/matchdesk-host -AppDirectory ./rustdesk `
+            -AppOutputDirectory ./dist/windows-app
+
+      - name: Check the MatchDesk Windows x64 installer layout
+        if: inputs.matchdesk-preview && matrix.job.arch == 'x86_64'
+        shell: pwsh
+        run: |
+          $setup = (Resolve-Path 'dist/windows-app/MatchDesk-Windows-x64-Setup.exe').ProviderPath
+          $installDir = Join-Path $env:RUNNER_TEMP 'MatchDesk app install smoke'
+          $process = Start-Process -FilePath $setup -ArgumentList @(
+            '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', ('/DIR="{0}"' -f $installDir)
+          ) -Wait -WindowStyle Hidden -PassThru
+          if ($process.ExitCode -ne 0) { throw "MatchDesk setup failed ($($process.ExitCode))." }
+          foreach ($file in 'rustdesk.exe', 'data/app.so', 'matchdesk-host/MatchDesk-Host-x64-Setup.exe') {
+            if (-not (Test-Path -LiteralPath (Join-Path $installDir $file) -PathType Leaf)) {
+              throw "MatchDesk setup did not install $file."
+            }
+          }
+
+      - name: Upload the MatchDesk Windows x64 installer
+        if: inputs.matchdesk-preview && matrix.job.arch == 'x86_64'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: matchdesk-windows-x64-setup
+          path: dist/windows-app/
+          if-no-files-found: error
+          compression-level: 0
+
       - name: Upload MatchDesk Windows preview
         if: inputs.matchdesk-preview
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

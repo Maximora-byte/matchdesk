@@ -1,4 +1,4 @@
-﻿param([switch]$Diagnostics)
+﻿param([switch]$Diagnostics, [switch]$TailnetLogin)
 
 function Get-ServiceExecutable([string]$ImagePath) {
     $expanded = [Environment]::ExpandEnvironmentVariables($ImagePath)
@@ -37,37 +37,36 @@ function Get-InstalledExecutable([string]$Product, [string]$FileName, [string]$S
     }
 }
 
-function ConvertFrom-TailscaleStatus([string]$Json) {
+function ConvertFrom-MatchDeskTailnetStatus([string]$Json) {
     $result = [pscustomobject]@{ State = 'Unavailable'; IPv4 = '' }
     try {
         $status = ConvertFrom-Json -InputObject $Json -ErrorAction Stop
     } catch {
         return $result
     }
-
-    switch ($status.BackendState) {
-        { $_ -in 'NeedsLogin', 'NeedsMachineAuth', 'Starting', 'Stopped', 'Running' } { $result.State = $_ }
+    if ($status.state -in 'NeedsLogin', 'NeedsMachineAuth', 'Starting', 'Stopped', 'Running') {
+        $result.State = $status.state
     }
-    if ($result.State -eq 'Running') {
-        foreach ($address in $status.TailscaleIPs) {
-            $ipv4 = $null
-            if ([Net.IPAddress]::TryParse([string]$address, [ref]$ipv4) -and
-                $ipv4.AddressFamily -eq [Net.Sockets.AddressFamily]::InterNetwork) {
-                $result.IPv4 = $ipv4.ToString()
-                break
-            }
+    $address = $null
+    if ($result.State -eq 'Running' -and
+        [Net.IPAddress]::TryParse([string]$status.ipv4, [ref]$address) -and
+        $address.AddressFamily -eq [Net.Sockets.AddressFamily]::InterNetwork) {
+        $bytes = $address.GetAddressBytes()
+        if ($bytes[0] -eq 100 -and ($bytes[1] -band 0xC0) -eq 64) {
+            $result.IPv4 = $address.ToString()
         }
     }
     return $result
 }
 
-function Invoke-TailscaleCli([string]$Executable, [string]$Arguments) {
-    if (-not $Executable) { return $null }
+function Invoke-MatchDeskTailnet([ValidateSet('status', 'login')][string]$Command, [int]$TimeoutMilliseconds = 2000) {
+    $executable = Join-Path $PSScriptRoot 'MatchDeskTailnet.exe'
+    if (-not (Test-Path -LiteralPath $executable -PathType Leaf)) { return $null }
 
     $process = [Diagnostics.Process]::new()
     $process.StartInfo.FileName = $Executable
     $process.StartInfo.WorkingDirectory = Split-Path -LiteralPath $Executable
-    $process.StartInfo.Arguments = $Arguments
+    $process.StartInfo.Arguments = $Command
     $process.StartInfo.UseShellExecute = $false
     $process.StartInfo.CreateNoWindow = $true
     $process.StartInfo.RedirectStandardOutput = $true
@@ -76,7 +75,7 @@ function Invoke-TailscaleCli([string]$Executable, [string]$Arguments) {
         [void]$process.Start()
         $output = $process.StandardOutput.ReadToEndAsync()
         [void]$process.StandardError.ReadToEndAsync()
-        if (-not $process.WaitForExit(2000)) {
+        if (-not $process.WaitForExit($TimeoutMilliseconds)) {
             $process.Kill()
             return $null
         }
@@ -91,40 +90,32 @@ function Invoke-TailscaleCli([string]$Executable, [string]$Arguments) {
     }
 }
 
-function Get-TailscaleStatus([string]$Executable) {
-    ConvertFrom-TailscaleStatus (Invoke-TailscaleCli $Executable 'status --json --peers=false')
+function Get-MatchDeskTailnetStatus {
+    ConvertFrom-MatchDeskTailnetStatus (Invoke-MatchDeskTailnet 'status')
 }
 
-function ConvertFrom-TailscaleUnattendedPreference([string]$Json) {
+function Get-MatchDeskTailnetLoginUrl([string]$Url) {
+    $address = $null
+    if ([uri]::TryCreate($Url, [UriKind]::Absolute, [ref]$address) -and
+        $address.Scheme -ceq 'https' -and $address.Host -ceq 'login.tailscale.com' -and
+        $address.IsDefaultPort -and -not $address.UserInfo) {
+        return $address.AbsoluteUri
+    }
+}
+
+function Open-MatchDeskTailnetLogin {
+    Add-Type -AssemblyName System.Windows.Forms
     try {
-        $preferences = ConvertFrom-Json -InputObject $Json -ErrorAction Stop
-        if ($preferences.ForceDaemon -is [bool]) { return $preferences.ForceDaemon }
+        $reply = Invoke-MatchDeskTailnet 'login' -TimeoutMilliseconds 15000
+        $login = ConvertFrom-Json -InputObject $reply -ErrorAction Stop
+        if ($login.state -eq 'Running') { return }
+        $url = Get-MatchDeskTailnetLoginUrl $login.url
+        if (-not $url) { throw 'Tailnet authorization is unavailable.' }
+        Start-Process -FilePath $url -ErrorAction Stop
     } catch {
-        return $null
+        [void][Windows.Forms.MessageBox]::Show(
+            '无法打开 Tailnet 授权页。请确认内置 Tailnet 服务正在运行，然后重试。', 'MatchDesk Host')
     }
-}
-
-function Get-TailscaleUnattendedPreference([string]$Executable) {
-    # Keep the raw preferences inside this process. Show only the unattended flag.
-    ConvertFrom-TailscaleUnattendedPreference (Invoke-TailscaleCli $Executable 'debug prefs')
-}
-
-function Test-ElevatedHostLauncher {
-    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-    try {
-        $principal = [Security.Principal.WindowsPrincipal]::new($identity)
-        return $identity.IsSystem -or $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-    } finally {
-        $identity.Dispose()
-    }
-}
-
-function Enable-TailscaleUnattended([string]$Executable) {
-    if (Test-ElevatedHostLauncher) { return 'Elevated' }
-    if ((Get-TailscaleStatus $Executable).State -ne 'Running') { return 'NotConnected' }
-    if ($null -eq (Invoke-TailscaleCli $Executable 'set --unattended=true')) { return 'Failed' }
-    if ((Get-TailscaleUnattendedPreference $Executable) -eq $true) { return 'Enabled' }
-    return 'Unconfirmed'
 }
 
 function Test-SunshineGameStreamEndpoint {
@@ -159,8 +150,7 @@ function Get-MatchDeskHostDiagnostics {
     $rustDeskPath = Get-InstalledExecutable 'RustDesk' 'RustDesk.exe' 'RustDesk'
     $rustDeskService = Get-Service -Name 'RustDesk' -ErrorAction SilentlyContinue
     $sunshineServices = @(Get-Service -Name 'SunshineService', 'SunshineSvc' -ErrorAction SilentlyContinue)
-    $tailscalePath = Get-InstalledExecutable 'Tailscale' 'tailscale.exe' 'Tailscale'
-    $tailnet = Get-TailscaleStatus $tailscalePath
+    $tailnet = Get-MatchDeskTailnetStatus
 
     [pscustomobject]@{
         schemaVersion = 1
@@ -173,6 +163,7 @@ function Get-MatchDeskHostDiagnostics {
             localGameStreamResponds = Test-SunshineGameStreamEndpoint
             tcpPort = 47989
             strictPrivacyVerified = $false
+            nativePairingSupported = Test-Path -LiteralPath (Join-Path $PSScriptRoot 'sunshine-local-cert.pem') -PathType Leaf
         }
         tailnet = [pscustomobject]@{
             state = $tailnet.State
@@ -303,11 +294,10 @@ function Show-WindowsHost {
     $rustDeskButton = Add-ActionButton '打开远程控制设置' 85
     [void](Add-StatusLabel '无人值守远控需要启用 RustDesk 服务，并在安全设置中设置永久密码。' 117)
 
-    $tailscaleLabel = Add-StatusLabel 'Tailscale' 157 350
-    $tailscaleButton = Add-ActionButton '打开 Tailscale 托盘' 151
-    [void](Add-StatusLabel '首次使用时，在 Windows 通知区域右键单击 Tailscale 图标，选择 Log in。' 184)
-    $unattendedLabel = Add-StatusLabel '注销后联网' 218 350
-    $unattendedButton = Add-ActionButton '开启 Tailscale 无人值守' 212
+    $tailnetLabel = Add-StatusLabel '内置 Tailnet' 157 350
+    $tailnetLoginButton = Add-ActionButton '登录 Tailnet…' 151
+    [void](Add-StatusLabel '首次使用时，请在浏览器授权这台主机，完成后刷新状态。' 184)
+    $tailnetServiceLabel = Add-StatusLabel 'Tailnet 后台服务' 218 535
     [void](Add-StatusLabel '游戏串流主机地址' 257 130)
     $ip = [Windows.Forms.TextBox]::new()
     $ip.ReadOnly = $true
@@ -335,10 +325,10 @@ function Show-WindowsHost {
     $resetScreensaverImage = Add-ActionButton '恢复纯黑屏保' 470
     $resetScreensaverImage.Enabled = $privacyScreensaver.Enabled
 
-    $tailscaleLabels = @{
+    $tailnetLabels = @{
         Running = '已连接'
         Starting = '正在连接'
-        Stopped = '已断开，可从托盘重新连接'
+        Stopped = '已断开'
         NeedsLogin = '需要登录'
         NeedsMachineAuth = '等待管理员批准此设备'
         Unavailable = '无法读取连接状态'
@@ -357,10 +347,8 @@ function Show-WindowsHost {
 
     $refresh = {
         $rustDeskPath = Get-InstalledExecutable 'RustDesk' 'RustDesk.exe' 'RustDesk'
-        $tailscalePath = Get-InstalledExecutable 'Tailscale' 'tailscale.exe' 'Tailscale'
-        $trayPath = Get-InstalledExecutable 'Tailscale' 'tailscale-ipn.exe' 'Tailscale'
         $rustDeskService = Get-Service -Name 'RustDesk' -ErrorAction SilentlyContinue
-        $tailscaleService = Get-Service -Name 'Tailscale' -ErrorAction SilentlyContinue
+        $tailnetService = Get-Service -Name 'MatchDeskTailnet' -ErrorAction SilentlyContinue
         $sunshineServices = @(Get-Service -Name 'SunshineService', 'SunshineSvc' -ErrorAction SilentlyContinue)
         $sunshineService = $sunshineServices | Where-Object Status -eq 'Running' | Select-Object -First 1
         if (-not $sunshineService) { $sunshineService = $sunshineServices | Select-Object -First 1 }
@@ -370,28 +358,14 @@ function Show-WindowsHost {
         } elseif ($rustDeskPath) { '已安装，未注册后台服务' } else { '未检测到安装' })
         $rustDeskButton.Enabled = [bool]$rustDeskPath
 
-        $tailscaleState = Get-TailscaleStatus $tailscalePath
-        $tailscaleLabel.Text = 'Tailscale  ·  ' + $(if ($tailscaleState.State -eq 'Unavailable' -and
-            $tailscaleService -and $tailscaleService.Status -ne 'Running') {
-            Get-ServiceLabel $tailscaleService
-        } elseif ($tailscalePath -or $trayPath -or $tailscaleService) {
-            $tailscaleLabels[$tailscaleState.State]
-        } else { '未检测到安装' })
-        $ip.Text = $tailscaleState.IPv4
-        $tailscaleButton.Enabled = [bool]$trayPath
-        $unattended = if ($tailscaleState.State -eq 'Running') {
-            Get-TailscaleUnattendedPreference $tailscalePath
-        }
-        $unattendedLabel.Text = '注销后联网  ·  ' + $(if ($unattended -eq $true) {
-            '无人值守已开启'
-        } elseif ($unattended -eq $false) {
-            '无人值守未开启'
-        } elseif ($tailscaleState.State -eq 'Running') {
-            '无法读取，请在托盘检查'
-        } else {
-            '等待 Tailscale 连接'
-        })
-        $unattendedButton.Enabled = $tailscaleState.State -eq 'Running' -and $unattended -ne $true
+        $tailnetState = Get-MatchDeskTailnetStatus
+        $tailnetLabel.Text = '内置 Tailnet  ·  ' + $tailnetLabels[$tailnetState.State]
+        $tailnetServiceLabel.Text = 'Tailnet  ·  ' + $(if ($tailnetService) {
+            Get-ServiceLabel $tailnetService
+        } else { '未检测到后台服务' })
+        $ip.Text = $tailnetState.IPv4
+        $tailnetLoginButton.Enabled = $tailnetService.Status -eq 'Running' -and
+            $tailnetState.State -in 'NeedsLogin', 'Stopped'
 
         $sunshineLabel.Text = 'Sunshine  ·  ' + $(if ($sunshineService) {
             Get-ServiceLabel $sunshineService
@@ -413,34 +387,15 @@ function Show-WindowsHost {
             [void][Windows.Forms.MessageBox]::Show($form, '无法打开 RustDesk。', $form.Text)
         }
     })
-    $tailscaleButton.Add_Click({
+    $tailnetLoginButton.Add_Click({
         try {
-            $path = Get-InstalledExecutable 'Tailscale' 'tailscale-ipn.exe' 'Tailscale'
-            if ($path) { Start-Process -FilePath $path -WorkingDirectory (Split-Path -LiteralPath $path) -ErrorAction Stop }
+            $launcher = Join-Path $PSScriptRoot 'Open-Host.ps1'
+            $arguments = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned',
+                '-WindowStyle', 'Hidden', '-File', ('"{0}"' -f $launcher), '-TailnetLogin')
+            Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $arguments -Verb RunAs -ErrorAction Stop
         } catch {
-            [void][Windows.Forms.MessageBox]::Show($form, '无法打开 Tailscale 托盘。', $form.Text)
+            [void][Windows.Forms.MessageBox]::Show($form, '登录 Tailnet 需要本机管理员授权。', $form.Text)
         }
-    })
-    $unattendedButton.Add_Click({
-        $confirm = [Windows.Forms.MessageBox]::Show(
-            $form,
-            '开启后，这台电脑在注销或重启后仍会连接当前 Tailnet。当前 Windows 用户将成为此设备 Tailscale 配置的管理者。确认开启？',
-            $form.Text,
-            [Windows.Forms.MessageBoxButtons]::YesNo,
-            [Windows.Forms.MessageBoxIcon]::Question,
-            [Windows.Forms.MessageBoxDefaultButton]::Button2)
-        if ($confirm -ne [Windows.Forms.DialogResult]::Yes) { return }
-        $path = Get-InstalledExecutable 'Tailscale' 'tailscale.exe' 'Tailscale'
-        $result = Enable-TailscaleUnattended $path
-        $message = switch ($result) {
-            Enabled { '无人值守已开启。可从另一台 Tailnet 设备验证重启后连通性。' }
-            Elevated { '请退出这里，从开始菜单正常打开 MatchDesk Host，再用登录 Tailscale 的 Windows 用户开启。' }
-            NotConnected { '请先在 Tailscale 托盘中登录并连接。' }
-            Unconfirmed { '命令已提交，暂时无法确认状态。请在 Tailscale 托盘的设置中核对无人值守选项。' }
-            default { '当前用户无法开启。请在 Tailscale 托盘确认当前账号和管理策略。' }
-        }
-        [void][Windows.Forms.MessageBox]::Show($form, $message, $form.Text)
-        & $refresh
     })
     $sunshineButton.Add_Click({
         try {
@@ -504,6 +459,8 @@ function Show-WindowsHost {
 if ($MyInvocation.InvocationName -ne '.') {
     if ($Diagnostics) {
         Get-MatchDeskHostDiagnostics | ConvertTo-Json -Depth 4 -Compress
+    } elseif ($TailnetLogin) {
+        Open-MatchDeskTailnetLogin
     } else {
         Show-WindowsHost
     }

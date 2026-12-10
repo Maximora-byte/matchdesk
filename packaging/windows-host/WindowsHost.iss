@@ -22,10 +22,17 @@ SetupIconFile=..\..\flutter\windows\runner\resources\app_icon.ico
 Compression=lzma2
 
 [Messages]
-ReadyLabel2a=Setup needs Internet access to download any missing components from their official sources.
-ReadyLabel2b=Setup needs Internet access to download any missing components from their official sources.
+ReadyLabel2a=Sunshine and MatchDesk Tailnet are included. Full host setup needs Internet access if RustDesk is missing.
+ReadyLabel2b=Sunshine and MatchDesk Tailnet are included. Full host setup needs Internet access if RustDesk is missing.
 
 [Files]
+Source: "{#TailnetPayloadDir}\MatchDeskTailnet.exe"; DestDir: "{tmp}"; Flags: dontcopy noencryption
+Source: "{#TailnetPayloadDir}\sunshine.zip"; DestDir: "{tmp}"; Flags: dontcopy noencryption nocompression
+Source: "{#TailnetPayloadDir}\Sunshine-LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#TailnetPayloadDir}\Sunshine-SOURCE.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#TailnetPayloadDir}\MatchDeskTailnet-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "Install-Tailnet.ps1"; DestDir: "{tmp}"; Flags: dontcopy noencryption
+Source: "Install-Tailnet.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "Install-Host.ps1"; DestDir: "{tmp}"; Flags: dontcopy noencryption
 Source: "Install-Sunshine.ps1"; DestDir: "{tmp}"; Flags: dontcopy noencryption
 Source: "Open-Host.ps1"; DestDir: "{tmp}"; Flags: dontcopy noencryption
@@ -42,15 +49,20 @@ Source: "payloads.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\flutter\windows\runner\resources\app_icon.ico"; DestDir: "{app}"; DestName: "MatchDesk.ico"; Flags: ignoreversion
 
 [InstallDelete]
-Type: files; Name: "{commonprograms}\RustDesk Windows Host.lnk"
+Type: files; Name: "{commonprograms}\RustDesk Windows Host.lnk"; Check: InstallFullHost
 
 [Icons]
-Name: "{commonprograms}\{#BundleName}"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File ""{app}\Open-Host.ps1"""; WorkingDir: "{app}"; IconFilename: "{app}\MatchDesk.ico"
+Name: "{commonprograms}\{#BundleName}"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File ""{app}\Open-Host.ps1"""; WorkingDir: "{app}"; IconFilename: "{app}\MatchDesk.ico"; Check: InstallFullHost
 
 [Code]
 var
   HostInstallExitCode: Integer;
   HostInstallComplete: Boolean;
+
+function InstallFullHost: Boolean;
+begin
+  Result := ExpandConstant('{param:StreamingOnly|0}') <> '1';
+end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
@@ -73,6 +85,8 @@ begin
     Params := '-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' +
       TempDir + '\Install-Host.ps1" -PayloadDirectory "' + TempDir +
       '" -InstallRoot "' + AppDir + '"';
+    if not InstallFullHost then
+      Params := Params + ' -StreamingOnly';
     if not ExecAndLogOutput(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
       Params, TempDir, SW_HIDE, ewWaitUntilTerminated, HostInstallExitCode, nil) then
       Result := 'Could not start the Windows host installer. ' + SysErrorMessage(HostInstallExitCode)
@@ -97,6 +111,13 @@ begin
   if CurUninstallStep <> usUninstall then
     Exit;
   AppDir := ExpandConstant('{app}');
+  Params := '-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' +
+    AppDir + '\Install-Tailnet.ps1" -Uninstall';
+  if not ExecAndLogOutput(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    Params, AppDir, SW_HIDE, ewWaitUntilTerminated, CleanupExitCode, nil) then
+    RaiseException('Could not start Tailnet cleanup. ' + SysErrorMessage(CleanupExitCode));
+  if CleanupExitCode <> 0 then
+    RaiseException('Tailnet cleanup failed. See the uninstall log.');
   Params := '-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' +
     AppDir + '\Install-Sunshine.ps1" -InstallRoot "' + AppDir + '\Sunshine" -Uninstall';
   if not ExecAndLogOutput(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),

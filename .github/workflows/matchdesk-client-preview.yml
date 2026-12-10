@@ -17,6 +17,9 @@ on:
       - 'scripts/test-prepare-windows-moonlight.py'
       - 'scripts/verify-matchdesk-android-apk.py'
       - 'packaging/unix-host/**'
+      - 'packaging/windows-app/**'
+      - 'packaging/windows-host/**'
+      - 'packaging/windows-tailnet/**'
       - '.github/workflows/flutter-build.yml'
       - '.github/workflows/matchdesk-client-preview.yml'
 

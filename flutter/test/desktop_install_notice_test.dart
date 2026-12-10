@@ -1,8 +1,37 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_home_page.dart';
+import 'package:flutter_hbb/desktop/windows_host_paths.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('the all-in-one executable does not use the legacy installer', () {
+    expect(
+        matchesMatchDeskWindowsInstall(r'C:\Program Files\MatchDesk\',
+            r'c:\program files\matchdesk\rustdesk.exe'),
+        isTrue);
+    expect(
+        matchesMatchDeskWindowsInstall(r'D:\Applications\MatchDesk',
+            r'D:\Applications\MatchDesk\rustdesk.exe'),
+        isTrue);
+  });
+
+  test('the installed legacy client and portable copies stay distinct', () {
+    const installDirectory = r'C:\Program Files\MatchDesk';
+    for (final executable in [
+      r'C:\Program Files\RustDesk\rustdesk.exe',
+      r'C:\Program Files\MatchDesk\portable\rustdesk.exe',
+      r'D:\Downloads\rustdesk.exe',
+    ]) {
+      expect(matchesMatchDeskWindowsInstall(installDirectory, executable),
+          isFalse);
+    }
+    expect(matchesMatchDeskWindowsInstall(null, r'D:\Downloads\rustdesk.exe'),
+        isFalse);
+    expect(
+        matchesMatchDeskWindowsInstall('MatchDesk', r'MatchDesk\rustdesk.exe'),
+        isFalse);
+  });
+
   const message = 'Install MatchDesk to start the service automatically when '
       'this computer restarts and make it available for remote connections.';
   final desktopTheme =

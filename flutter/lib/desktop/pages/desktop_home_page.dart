@@ -14,6 +14,7 @@ import 'package:flutter_hbb/desktop/pages/connection_page.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_setting_page.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_tab_page.dart';
 import 'package:flutter_hbb/desktop/widgets/update_progress.dart';
+import 'package:flutter_hbb/desktop/windows_host_paths.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/server_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
@@ -213,14 +214,17 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                     Align(child: buildPresetPasswordWarning()),
                   if (compact)
                     Builder(
-                        builder: (context) => Align(
-                              alignment: AlignmentDirectional.centerStart,
-                              child: TextButton.icon(
-                                onPressed: () =>
-                                    Scaffold.of(context).openDrawer(),
-                                icon: const Icon(Icons.menu_rounded),
-                                label: Text(paneTitle),
-                              ).paddingSymmetric(horizontal: 8),
+                        builder: (context) => Wrap(
+                              children: [
+                                TextButton.icon(
+                                  onPressed: () =>
+                                      Scaffold.of(context).openDrawer(),
+                                  icon: const Icon(Icons.menu_rounded),
+                                  label: Text(paneTitle),
+                                ).paddingSymmetric(horizontal: 8),
+                                if (DesktopSettingPage.canShowStreamHostSetup)
+                                  _streamHostEntry(),
+                              ],
                             )),
                   Expanded(
                     key: const ValueKey('connection-page'),
@@ -239,6 +243,13 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     return buildRemoteBlock(
         block: _block, mask: true, use: canBeBlocked, child: child);
   }
+
+  Widget _streamHostEntry() => TextButton.icon(
+        onPressed: () =>
+            DesktopSettingPage.switch2page(SettingsTabKey.streamHost),
+        icon: const Icon(Icons.cast_outlined),
+        label: Text(translate('Stream from this PC')),
+      );
 
   Widget buildLeftPane(BuildContext context,
       {required double width, bool showWarning = true}) {
@@ -273,6 +284,8 @@ class _DesktopHomePageState extends State<DesktopHomePage>
             ]),
           ),
         ),
+      if (showWarning && DesktopSettingPage.canShowStreamHostSetup)
+        _streamHostEntry(),
       FutureBuilder<Widget>(
         future: Future.value(
             Obx(() => buildHelpCards(stateGlobal.updateUrl.value))),
@@ -597,7 +610,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       return buildInstallCard("", systemError, "", () {});
     }
 
-    if (isWindows && !bind.isDisableInstallation()) {
+    if (isWindows &&
+        !isRunningMatchDeskWindowsInstall &&
+        !bind.isDisableInstallation()) {
       if (!bind.mainIsInstalled()) {
         return buildInstallCard(
             "", bind.isOutgoingOnly() ? "" : "install_tip", "Install",
