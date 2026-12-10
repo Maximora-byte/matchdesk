@@ -4825,7 +4825,16 @@ impl Connection {
         if t.impl_key == "matchdesk_privacy_screensaver" {
             #[cfg(windows)]
             if t.on && self.is_authed_remote_conn() {
-                let error = if !self.privacy_mode || !self.peer_keyboard_enabled() {
+                let keyboard_enabled = self.peer_keyboard_enabled();
+                hbb_common::throttled_log!(
+                    Duration::from_secs(3),
+                    debug,
+                    "Privacy screensaver request received (conn={}, keyboard={}, privacy={})",
+                    self.inner.id(),
+                    keyboard_enabled,
+                    self.privacy_mode
+                );
+                let error = if !self.privacy_mode || !keyboard_enabled {
                     Some("The host has not granted keyboard and privacy permissions.".to_owned())
                 } else if !crate::platform::windows::supports_privacy_screensaver() {
                     Some("The MatchDesk Host privacy screensaver is not available.".to_owned())
@@ -4833,11 +4842,23 @@ impl Connection {
                     crate::platform::windows::start_privacy_screensaver()
                         .err()
                         .map(|error| {
-                            log::warn!("Failed to start the local privacy screensaver: {error}");
+                            hbb_common::throttled_log!(
+                                Duration::from_secs(3),
+                                warn,
+                                "Failed to start the local privacy screensaver: {}",
+                                error
+                            );
                             "Could not start the privacy screensaver on the host.".to_owned()
                         })
                 };
                 if let Some(text) = error {
+                    hbb_common::throttled_log!(
+                        Duration::from_secs(3),
+                        warn,
+                        "Privacy screensaver request rejected (conn={}): {}",
+                        self.inner.id(),
+                        text
+                    );
                     let mut msg = Message::new();
                     msg.set_message_box(MessageBox {
                         msgtype: "nook-nocancel-hasclose".to_owned(),
@@ -4846,6 +4867,13 @@ impl Connection {
                         ..Default::default()
                     });
                     self.send(msg).await;
+                } else {
+                    hbb_common::throttled_log!(
+                        Duration::from_secs(3),
+                        debug,
+                        "Privacy screensaver process launch accepted (conn={})",
+                        self.inner.id()
+                    );
                 }
             }
             return;
