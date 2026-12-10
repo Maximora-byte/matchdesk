@@ -579,10 +579,10 @@ index 846492a..a4475be 100644
      // on screen at the time
      if (_leftButton.superlayer != nil && [self isDpadDeadZone:touch]) {
 diff --git a/Limelight/Input/StreamView.h b/Limelight/Input/StreamView.h
-index 9f50010..913ec30 100644
+index 9f50010..4c9b233 100644
 --- a/Limelight/Input/StreamView.h
 +++ b/Limelight/Input/StreamView.h
-@@ -29,6 +29,9 @@
+@@ -29,8 +29,13 @@
                    config:(StreamConfiguration*)streamConfig;
  - (void) showOnScreenControls;
  - (OnScreenControlsLevel) getCurrentOscState;
@@ -591,13 +591,17 @@ index 9f50010..913ec30 100644
 +- (void)matchDeskReleaseInputs;
  
  #if !TARGET_OS_TV
++@property(nonatomic) BOOL matchDeskNativePencil;
++- (void)matchDeskShowKeyboard;
  - (void) updateCursorLocation:(CGPoint)location isMouse:(BOOL)isMouse;
+ #endif
+ 
 diff --git a/Limelight/Input/MatchDeskPenInput.h b/Limelight/Input/MatchDeskPenInput.h
 new file mode 100644
-index 0000000..5b03537
+index 0000000..2a66dd9
 --- /dev/null
 +++ b/Limelight/Input/MatchDeskPenInput.h
-@@ -0,0 +1,112 @@
+@@ -0,0 +1,143 @@
 +#pragma once
 +
 +#include <Limelight.h>
@@ -619,6 +623,37 @@ index 0000000..5b03537
 +    float x;
 +    float y;
 +} MatchDeskPenState;
++
++typedef enum {
++    MatchDeskPencilPointerIgnore,
++    MatchDeskPencilPointerMove,
++    MatchDeskPencilPointerPress,
++    MatchDeskPencilPointerRelease,
++    MatchDeskPencilPointerCancel,
++} MatchDeskPencilPointerAction;
++
++static inline bool MatchDeskPencilUsesPointer(bool embedded, bool nativePencil, bool pointerPressed,
++                                             uint32_t hostFeatures) {
++    // This flag covers both touchscreens and pens. Desktop clicks default to mouse input.
++    return embedded && (pointerPressed || !nativePencil || !(hostFeatures & LI_FF_PEN_TOUCH_EVENTS));
++}
++
++static inline MatchDeskPencilPointerAction MatchDeskPencilPointerActionForEvent(bool pressed, uint8_t event) {
++    switch (event) {
++        case LI_TOUCH_EVENT_HOVER:
++            return pressed ? MatchDeskPencilPointerIgnore : MatchDeskPencilPointerMove;
++        case LI_TOUCH_EVENT_DOWN:
++            return MatchDeskPencilPointerPress;
++        case LI_TOUCH_EVENT_MOVE:
++            return pressed ? MatchDeskPencilPointerMove : MatchDeskPencilPointerIgnore;
++        case LI_TOUCH_EVENT_UP:
++            return pressed ? MatchDeskPencilPointerRelease : MatchDeskPencilPointerIgnore;
++        case LI_TOUCH_EVENT_CANCEL:
++            return pressed ? MatchDeskPencilPointerCancel : MatchDeskPencilPointerIgnore;
++        default:
++            return MatchDeskPencilPointerIgnore;
++    }
++}
 +
 +static const double MatchDeskPenPi = 3.14159265358979323846;
 +
@@ -710,11 +745,97 @@ index 0000000..5b03537
 +        state->releasePending = false;
 +    }
 +}
+diff --git a/Limelight/Input/KeyboardInputField.h b/Limelight/Input/KeyboardInputField.h
+index eff86eb..00988c1 100644
+--- a/Limelight/Input/KeyboardInputField.h
++++ b/Limelight/Input/KeyboardInputField.h
+@@ -12,6 +12,10 @@ NS_ASSUME_NONNULL_BEGIN
+ 
+ @interface KeyboardInputField : UITextField
+ 
++@property (nonatomic, readonly) BOOL matchDeskIsComposing;
++#if !TARGET_OS_TV
++- (void)matchDeskDisableScribble;
++#endif
+ 
+ @end
+ 
+diff --git a/Limelight/Input/KeyboardInputField.m b/Limelight/Input/KeyboardInputField.m
+index 2fb0e73..7a4cf85 100644
+--- a/Limelight/Input/KeyboardInputField.m
++++ b/Limelight/Input/KeyboardInputField.m
+@@ -7,8 +7,65 @@
+ //
+ 
+ #import "KeyboardInputField.h"
++#import <dispatch/dispatch.h>
+ 
+-@implementation KeyboardInputField
++#if !TARGET_OS_TV
++@interface KeyboardInputField () <UIScribbleInteractionDelegate>
++@end
++#endif
++
++@implementation KeyboardInputField {
++    BOOL updatingMarkedText;
++    BOOL pendingMarkedTextUpdate;
++}
++
++#if !TARGET_OS_TV
++- (void)matchDeskDisableScribble {
++    if (@available(iOS 14.0, *)) {
++        [self addInteraction:[[UIScribbleInteraction alloc] initWithDelegate:self]];
++    }
++}
++
++- (BOOL)scribbleInteraction:(UIScribbleInteraction *)interaction shouldBeginAtLocation:(CGPoint)location API_AVAILABLE(ios(14.0)) {
++    return NO;
++}
++#endif
++
++- (BOOL)matchDeskIsComposing {
++    return updatingMarkedText || pendingMarkedTextUpdate || self.markedTextRange != nil;
++}
++
++- (void)notifyAfterMarkedTextUpdate {
++    // UIKit may unmark the old candidate before replacing it with the committed text.
++    pendingMarkedTextUpdate = YES;
++    dispatch_async(dispatch_get_main_queue(), ^{
++        self->pendingMarkedTextUpdate = NO;
++        if (self.isFirstResponder && !self.matchDeskIsComposing) {
++            [self sendActionsForControlEvents:UIControlEventEditingChanged];
++        }
++    });
++}
++
++- (void)setMarkedText:(NSString *)text selectedRange:(NSRange)selection {
++    BOOL wasUpdatingMarkedText = updatingMarkedText;
++    updatingMarkedText = YES;
++    [super setMarkedText:text selectedRange:selection];
++    updatingMarkedText = wasUpdatingMarkedText;
++    if (!self.matchDeskIsComposing) {
++        [self notifyAfterMarkedTextUpdate];
++    }
++}
++
++- (void)unmarkText {
++    BOOL hadMarkedText = self.markedTextRange != nil;
++    BOOL wasUpdatingMarkedText = updatingMarkedText;
++    updatingMarkedText = YES;
++    [super unmarkText];
++    updatingMarkedText = wasUpdatingMarkedText;
++    if (hadMarkedText && !self.matchDeskIsComposing) {
++        [self notifyAfterMarkedTextUpdate];
++    }
++}
+ 
+ - (UIEditingInteractionConfiguration) editingInteractionConfiguration {
+     // Suppress the Undo menu that appears with a 3 finger tap
 diff --git a/Limelight/Input/StreamView.m b/Limelight/Input/StreamView.m
-index 7dedeb3..ad32d2f 100644
+index 7dedeb3..818207e 100644
 --- a/Limelight/Input/StreamView.m
 +++ b/Limelight/Input/StreamView.m
-@@ -14,6 +14,10 @@
+@@ -14,17 +14,41 @@
  #import "RelativeTouchHandler.h"
  #import "AbsoluteTouchHandler.h"
  #import "KeyboardInputField.h"
@@ -725,7 +846,25 @@ index 7dedeb3..ad32d2f 100644
  
  static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
  
-@@ -25,6 +29,12 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
++static void sendLowLevelKeyEvent(struct KeyEvent event) {
++    // Hold Shift across the key press when it is needed for the typed character.
++    if (event.modifier != 0) {
++        LiSendKeyboardEvent(event.modifierKeycode, KEY_ACTION_DOWN, event.modifier);
++    }
++    LiSendKeyboardEvent2(event.keycode, KEY_ACTION_DOWN, event.modifier, SS_KBE_FLAG_NON_NORMALIZED);
++    usleep(50 * 1000);
++    LiSendKeyboardEvent2(event.keycode, KEY_ACTION_UP, event.modifier, SS_KBE_FLAG_NON_NORMALIZED);
++    if (event.modifier != 0) {
++        LiSendKeyboardEvent(event.modifierKeycode, KEY_ACTION_UP, event.modifier);
++    }
++}
++
+ @implementation StreamView {
+     OnScreenControls* onScreenControls;
+     
+     KeyboardInputField* keyInputField;
+-    BOOL isInputingText;
++    dispatch_queue_t softKeyboardQueue;
      NSMutableSet* keysDown;
      
      float streamAspectRatio;
@@ -734,16 +873,38 @@ index 7dedeb3..ad32d2f 100644
 +    NSMutableSet<NSNumber *> *matchDeskPhysicalKeysDown;
 +#if !TARGET_OS_TV
 +    MatchDeskPenState pencilState;
++    BOOL pencilPointerDown;
 +#endif
      
      // iOS 13.4 mouse support
      NSInteger lastMouseButtonMask;
-@@ -75,7 +85,13 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -55,11 +79,14 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+     TemporarySettings* settings = [[[DataManager alloc] init] getSettings];
+     
+     keysDown = [[NSMutableSet alloc] init];
++    softKeyboardQueue = dispatch_queue_create("com.matchdesk.soft-keyboard", DISPATCH_QUEUE_SERIAL);
+     keyInputField = [[KeyboardInputField alloc] initWithFrame:CGRectZero];
+     [keyInputField setKeyboardType:UIKeyboardTypeDefault];
+     [keyInputField setAutocorrectionType:UITextAutocorrectionTypeNo];
+     [keyInputField setAutocapitalizationType:UITextAutocapitalizationTypeNone];
+     [keyInputField setSpellCheckingType:UITextSpellCheckingTypeNo];
++    keyInputField.delegate = self;
++    [keyInputField addTarget:self action:@selector(onKeyboardPressed:) forControlEvents:UIControlEventEditingChanged];
+     [self addSubview:keyInputField];
+     
+ #if TARGET_OS_TV
+@@ -75,7 +102,19 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
      }
      
      onScreenControls = [[OnScreenControls alloc] initWithView:self controllerSup:controllerSupport streamConfig:streamConfig];
 -    OnScreenControlsLevel level = (OnScreenControlsLevel)[settings.onscreenControls integerValue];
 +    matchDeskEmbedded = streamConfig.matchDeskTouchProfileKey != nil;
++#if !TARGET_OS_TV
++    _matchDeskNativePencil = [NSUserDefaults.standardUserDefaults boolForKey:@"MatchDesk.NativePencil"];
++    if (matchDeskEmbedded && UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad) {
++        [keyInputField matchDeskDisableScribble];
++    }
++#endif
 +    matchDeskSwapCommandControl = streamConfig.matchDeskSwapCommandControl;
 +    if (matchDeskEmbedded) {
 +        matchDeskPhysicalKeysDown = [NSMutableSet set];
@@ -753,7 +914,15 @@ index 7dedeb3..ad32d2f 100644
      if (settings.absoluteTouchMode) {
          Log(LOG_I, @"On-screen controls disabled in absolute touch mode");
          [onScreenControls setLevel:OnScreenControlsLevelOff];
-@@ -176,6 +192,68 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -112,6 +151,7 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+     if (@available(iOS 16.1, *)) {
+         UIHoverGestureRecognizer *stylusHoverRecognizer = [[UIHoverGestureRecognizer alloc] initWithTarget:self action:@selector(sendStylusHoverEvent:)];
+         stylusHoverRecognizer.allowedTouchTypes = @[@(UITouchTypePencil)];
++        stylusHoverRecognizer.cancelsTouchesInView = !matchDeskEmbedded;
+         [self addGestureRecognizer:stylusHoverRecognizer];
+     }
+ #endif
+@@ -176,6 +216,67 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
      }
  }
  
@@ -776,7 +945,6 @@ index 7dedeb3..ad32d2f 100644
 +    [self matchDeskReleaseTouches];
 +    [touchHandler touchesCancelled:[NSSet set] withEvent:nil];
 +    [keyInputField resignFirstResponder];
-+    isInputingText = NO;
 +    for (NSNumber *keyCode in matchDeskPhysicalKeysDown) {
 +        LiSendKeyboardEvent(keyCode.shortValue, KEY_ACTION_UP, 0);
 +    }
@@ -822,7 +990,7 @@ index 7dedeb3..ad32d2f 100644
  - (CGSize) getVideoAreaSize {
      if (self.bounds.size.width > self.bounds.size.height * streamAspectRatio) {
          return CGSizeMake(self.bounds.size.height * streamAspectRatio, self.bounds.size.height);
-@@ -221,23 +299,55 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -221,34 +322,123 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
  
  #if !TARGET_OS_TV
  
@@ -833,15 +1001,9 @@ index 7dedeb3..ad32d2f 100644
 -    int32_t rotationAngle = (azimuthAngle - M_PI_2) * (180.f / M_PI);
 -    if (rotationAngle < 0) {
 -        rotationAngle += 360;
-+- (void)matchDeskReleasePencil {
-+    uint8_t event = MatchDeskPenRequestRelease(&pencilState);
-+    if (event == MatchDeskPenNoRelease) {
-+        return;
-+    }
-+    int result = LiSendPenEvent(event, LI_TOOL_TYPE_PEN, 0, pencilState.x, pencilState.y,
-+                                0.0f, 0.0f, 0.0f, LI_ROT_UNKNOWN, LI_TILT_UNKNOWN);
-+    if (result == 0 || result == LI_ERR_UNSUPPORTED) {
-+        MatchDeskPenQueued(&pencilState, event, pencilState.x, pencilState.y);
++- (void)matchDeskReleasePencilPointer {
++    if (pencilPointerDown && LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_LEFT) == 0) {
++        pencilPointerDown = NO;
      }
 -    return (uint16_t)rotationAngle;
  }
@@ -852,6 +1014,31 @@ index 7dedeb3..ad32d2f 100644
 -    // Subtract the tilt angle from 90 to convert from iOS to Moonlight tilt conventions.
 -    uint8_t altitudeDegs = abs((int16_t)(altitudeAngle * (180.f / M_PI)));
 -    return 90 - MIN(90, altitudeDegs);
++- (void)setMatchDeskNativePencil:(BOOL)enabled {
++    [self matchDeskReleasePencil];
++    _matchDeskNativePencil = enabled;
++    [NSUserDefaults.standardUserDefaults setBool:enabled forKey:@"MatchDesk.NativePencil"];
+ }
+ 
+-- (BOOL)sendStylusEvent:(UITouch*)event {
+-    uint8_t type;
+-    
+-    // Don't touch stylus events if the host doesn't support them. We want to pass
+-    // them as normal touches for legacy hosts that don't understand pen events.
+-    if (!(LiGetHostFeatureFlags() & LI_FF_PEN_TOUCH_EVENTS)) {
++- (void)matchDeskReleasePencil {
++    [self matchDeskReleasePencilPointer];
++    uint8_t event = MatchDeskPenRequestRelease(&pencilState);
++    if (event == MatchDeskPenNoRelease) {
++        return;
++    }
++    int result = LiSendPenEvent(event, LI_TOOL_TYPE_PEN, 0, pencilState.x, pencilState.y,
++                                0.0f, 0.0f, 0.0f, LI_ROT_UNKNOWN, LI_TILT_UNKNOWN);
++    if (result == 0 || result == LI_ERR_UNSUPPORTED) {
++        MatchDeskPenQueued(&pencilState, event, pencilState.x, pencilState.y);
++    }
++}
++
 +- (BOOL)queuePencilEvent:(uint8_t)event location:(CGPoint)location
 +      pressureOrDistance:(float)pressureOrDistance rotation:(uint16_t)rotation tilt:(uint8_t)tilt {
 +    if (!self.userInteractionEnabled ||
@@ -881,18 +1068,74 @@ index 7dedeb3..ad32d2f 100644
 +                                pressureOrDistance, 0.0f, 0.0f, rotation, tilt);
 +    if (result == LI_ERR_UNSUPPORTED) {
 +        pencilState = (MatchDeskPenState){0};
-+        return NO;
-+    }
+         return NO;
+     }
+-    
 +    if (result == 0) {
 +        MatchDeskPenQueued(&pencilState, event, x, y);
 +    } else if (MatchDeskPenEndsInput(event)) {
 +        [self matchDeskReleasePencil];
 +    }
 +    return YES;
- }
- 
- - (BOOL)sendStylusEvent:(UITouch*)event {
-@@ -266,17 +376,20 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
++}
++
++- (void)sendMatchDeskPencilPointerEvent:(uint8_t)event location:(CGPoint)location {
++    MatchDeskPencilPointerAction action = MatchDeskPencilPointerActionForEvent(pencilPointerDown, event);
++    if (action == MatchDeskPencilPointerIgnore) {
++        return;
++    }
++    if (action == MatchDeskPencilPointerCancel || !self.userInteractionEnabled ||
++        UIApplication.sharedApplication.applicationState != UIApplicationStateActive) {
++        [self matchDeskReleasePencilPointer];
++        return;
++    }
++
++    CGSize size = [self getVideoAreaSize];
++    CGPoint point = [self adjustCoordinatesForVideoArea:location];
++    BOOL positioned = isfinite(size.width) && isfinite(size.height) &&
++        size.width >= 1 && size.height >= 1 && isfinite(point.x) && isfinite(point.y) &&
++        LiSendMousePositionEvent(point.x, point.y, size.width, size.height) == 0;
++    if (action == MatchDeskPencilPointerPress) {
++        [self matchDeskReleasePencilPointer];
++        if (positioned && !pencilPointerDown) {
++            pencilPointerDown = LiSendMouseButtonEvent(BUTTON_ACTION_PRESS, BUTTON_LEFT) == 0;
++        }
++    } else if (action == MatchDeskPencilPointerRelease) {
++        [self matchDeskReleasePencilPointer];
++    }
++}
++
++- (BOOL)matchDeskUsesPencilPointer {
++    return MatchDeskPencilUsesPointer(matchDeskEmbedded, self.matchDeskNativePencil,
++                                      pencilPointerDown, LiGetHostFeatureFlags());
++}
++
++- (void)sendMatchDeskPencilPointerContact:(UITouch *)touch type:(uint8_t)type location:(CGPoint)location {
++    if (!pencilPointerDown && self.userInteractionEnabled &&
++        UIApplication.sharedApplication.applicationState == UIApplicationStateActive) {
++        NSSet *touches = [NSSet setWithObject:touch];
++        switch (type) {
++            case LI_TOUCH_EVENT_DOWN:
++                if ([onScreenControls handleTouchDownEvent:touches]) return;
++                break;
++            case LI_TOUCH_EVENT_MOVE:
++                if ([onScreenControls handleTouchMovedEvent:touches]) return;
++                break;
++            case LI_TOUCH_EVENT_UP:
++            case LI_TOUCH_EVENT_CANCEL:
++                if ([onScreenControls handleTouchUpEvent:touches]) return;
++                break;
++        }
++    }
++    [self sendMatchDeskPencilPointerEvent:type location:location];
++}
++
++- (BOOL)sendStylusEvent:(UITouch*)event {
++    uint8_t type;
+     switch (event.phase) {
+         case UITouchPhaseBegan:
+             type = LI_TOUCH_EVENT_DOWN;
+@@ -266,14 +456,28 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
              return YES;
      }
  
@@ -904,24 +1147,32 @@ index 7dedeb3..ad32d2f 100644
 -                          0.0f, 0.0f,
 -                          [self getRotationFromAzimuthAngle:[event azimuthAngleInView:self]],
 -                          [self getTiltFromAltitudeAngle:event.altitudeAngle]) != LI_ERR_UNSUPPORTED;
++    CGPoint location = [event locationInView:self];
++    if ([self matchDeskUsesPencilPointer]) {
++        [self sendMatchDeskPencilPointerContact:event type:type location:location];
++        return YES;
++    }
++    if (!(LiGetHostFeatureFlags() & LI_FF_PEN_TOUCH_EVENTS)) {
++        return NO;
++    }
++
 +    const double altitude = event.altitudeAngle;
 +    const float pressure = MatchDeskPenEndsInput(type)
 +        ? 0.0f
 +        : MatchDeskPenPressure(event.force, event.maximumPossibleForce, altitude);
-+    return [self queuePencilEvent:type location:[event locationInView:self]
-+                pressureOrDistance:pressure
-+                          rotation:MatchDeskPenRotation([event azimuthAngleInView:self])
-+                              tilt:MatchDeskPenTilt(altitude)];
++    BOOL queued = [self queuePencilEvent:type location:location
++                     pressureOrDistance:pressure
++                               rotation:MatchDeskPenRotation([event azimuthAngleInView:self])
++                                   tilt:MatchDeskPenTilt(altitude)];
++    if (matchDeskEmbedded && !queued) {
++        [self sendMatchDeskPencilPointerContact:event type:type location:location];
++        return YES;
++    }
++    return queued;
  }
  
  - (void)sendStylusHoverEvent:(UIHoverGestureRecognizer*)gesture API_AVAILABLE(ios(13.0)) {
-+    if (!(LiGetHostFeatureFlags() & LI_FF_PEN_TOUCH_EVENTS)) {
-+        return;
-+    }
-     uint8_t type;
-     
-     switch (gesture.state) {
-@@ -286,6 +399,8 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -286,6 +490,8 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
              break;
  
          case UIGestureRecognizerStateEnded:
@@ -930,13 +1181,21 @@ index 7dedeb3..ad32d2f 100644
              type = LI_TOUCH_EVENT_HOVER_LEAVE;
              break;
  
-@@ -293,13 +408,10 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -293,13 +499,18 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
              return;
      }
  
 -    CGPoint location = [self adjustCoordinatesForVideoArea:[gesture locationInView:self]];
 -    CGSize videoSize = [self getVideoAreaSize];
 -    
++    if ([self matchDeskUsesPencilPointer]) {
++        [self sendMatchDeskPencilPointerEvent:type location:[gesture locationInView:self]];
++        return;
++    }
++    if (!(LiGetHostFeatureFlags() & LI_FF_PEN_TOUCH_EVENTS)) {
++        return;
++    }
++
      float distance = 0.0f;
  #if defined(__IPHONE_16_1) || defined(__TVOS_16_1)
      if (@available(iOS 16.1, *)) {
@@ -945,7 +1204,7 @@ index 7dedeb3..ad32d2f 100644
      }
  #endif
      
-@@ -307,13 +419,13 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -307,13 +518,13 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
      uint8_t tiltAngle = LI_TILT_UNKNOWN;
  #if defined(__IPHONE_16_4) || defined(__TVOS_16_4)
      if (@available(iOS 16.4, *)) {
@@ -963,7 +1222,97 @@ index 7dedeb3..ad32d2f 100644
  }
  
  #endif
-@@ -475,39 +587,28 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -352,44 +563,50 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+         [touchHandler touchesBegan:touches withEvent:event];
+         
+         if ([[event allTouches] count] == 3) {
+-            if (isInputingText) {
+-                Log(LOG_D, @"Closing the keyboard");
++            if (keyInputField.isFirstResponder) {
+                 [keyInputField resignFirstResponder];
+-                isInputingText = false;
+             } else {
+-                Log(LOG_D, @"Opening the keyboard");
+-                // Prepare the textbox used to capture keyboard events.
+-                keyInputField.delegate = self;
+-                keyInputField.text = @"0";
+-#if !TARGET_OS_TV
+-                // Prepare the toolbar above the keyboard for more options
+-                UIToolbar *customToolbarView = [[UIToolbar alloc] initWithFrame:CGRectMake(0, 0, self.bounds.size.width, 44)];
+-                
+-                UIBarButtonItem *doneBarButton = [self createButtonWithImageNamed:@"DoneIcon.png" backgroundColor:[UIColor clearColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x00 isToggleable:NO];
+-                UIBarButtonItem *windowsBarButton = [self createButtonWithImageNamed:@"WindowsIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x5B isToggleable:YES];
+-                UIBarButtonItem *tabBarButton = [self createButtonWithImageNamed:@"TabIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x09 isToggleable:NO];
+-                UIBarButtonItem *shiftBarButton = [self createButtonWithImageNamed:@"ShiftIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0xA0 isToggleable:YES];
+-                UIBarButtonItem *escapeBarButton = [self createButtonWithImageNamed:@"EscapeIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x1B isToggleable:NO];
+-                UIBarButtonItem *controlBarButton = [self createButtonWithImageNamed:@"ControlIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0xA2 isToggleable:YES];
+-                UIBarButtonItem *altBarButton = [self createButtonWithImageNamed:@"AltIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0xA4 isToggleable:YES];
+-                UIBarButtonItem *deleteBarButton = [self createButtonWithImageNamed:@"DeleteIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x2E isToggleable:NO];
+-                UIBarButtonItem *flexibleSpace = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil];
+-                
+-                [customToolbarView setItems:[NSArray arrayWithObjects:doneBarButton, windowsBarButton, escapeBarButton, tabBarButton, shiftBarButton, controlBarButton, altBarButton, deleteBarButton, flexibleSpace, nil]];
+-                keyInputField.inputAccessoryView = customToolbarView;
+-#endif
+-                [keyInputField becomeFirstResponder];
+-                [keyInputField addTarget:self action:@selector(onKeyboardPressed:) forControlEvents:UIControlEventEditingChanged];
+-                
+-                // Undo causes issues for our state management, so turn it off
+-                [keyInputField.undoManager disableUndoRegistration];
+-                
+-                isInputingText = true;
++                [self showSoftwareKeyboard];
+             }
+         }
+     }
+ }
+ 
++#if !TARGET_OS_TV
++- (void)matchDeskShowKeyboard {
++    [self showSoftwareKeyboard];
++}
++#endif
++
++- (void)showSoftwareKeyboard {
++    if (keyInputField.isFirstResponder) {
++        [keyInputField reloadInputViews];
++        return;
++    }
++    keyInputField.text = @"0";
++#if !TARGET_OS_TV
++    // Prepare the toolbar above the keyboard for more options
++    UIToolbar *customToolbarView = [[UIToolbar alloc] initWithFrame:CGRectMake(0, 0, self.bounds.size.width, 44)];
++
++    UIBarButtonItem *doneBarButton = [self createButtonWithImageNamed:@"DoneIcon.png" backgroundColor:[UIColor clearColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x00 isToggleable:NO];
++    UIBarButtonItem *windowsBarButton = [self createButtonWithImageNamed:@"WindowsIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x5B isToggleable:YES];
++    UIBarButtonItem *tabBarButton = [self createButtonWithImageNamed:@"TabIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x09 isToggleable:NO];
++    UIBarButtonItem *shiftBarButton = [self createButtonWithImageNamed:@"ShiftIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0xA0 isToggleable:YES];
++    UIBarButtonItem *escapeBarButton = [self createButtonWithImageNamed:@"EscapeIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x1B isToggleable:NO];
++    UIBarButtonItem *controlBarButton = [self createButtonWithImageNamed:@"ControlIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0xA2 isToggleable:YES];
++    UIBarButtonItem *altBarButton = [self createButtonWithImageNamed:@"AltIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0xA4 isToggleable:YES];
++    UIBarButtonItem *deleteBarButton = [self createButtonWithImageNamed:@"DeleteIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x2E isToggleable:NO];
++    UIBarButtonItem *flexibleSpace = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil];
++
++    [customToolbarView setItems:[NSArray arrayWithObjects:doneBarButton, windowsBarButton, escapeBarButton, tabBarButton, shiftBarButton, controlBarButton, altBarButton, deleteBarButton, flexibleSpace, nil]];
++    keyInputField.inputAccessoryView = customToolbarView;
++#endif
++    if ([keyInputField becomeFirstResponder]) {
++        // Undo cannot restore text already sent to the host.
++        [keyInputField.undoManager disableUndoRegistration];
++    }
++}
++
+ - (UIBarButtonItem *)createButtonWithImageNamed:(NSString *)imageName backgroundColor:(UIColor *)backgroundColor target:(id)target action:(SEL)action keyCode:(NSInteger)keyCode isToggleable:(BOOL)isToggleable {
+     UIImage *image = [UIImage imageNamed:imageName];
+     UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
+@@ -426,7 +643,6 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+     // Close keyboard if done button clicked
+     if (!keyCode) {
+         [keyInputField resignFirstResponder];
+-        isInputingText = false;
+     }
+     else {
+         // Send key press event using keyCode parameter, toggle if necessary
+@@ -475,39 +691,28 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
                  normalizedButtonMask = event.buttonMask;
              }
              
@@ -1017,7 +1366,7 @@ index 7dedeb3..ad32d2f 100644
  - (void)touchesMoved:(NSSet *)touches withEvent:(UIEvent *)event {
  #if !TARGET_OS_TV
      if (@available(iOS 13.4, *)) {
-@@ -547,44 +648,46 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -547,44 +752,46 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
      }
  }
  
@@ -1088,6 +1437,88 @@ index 7dedeb3..ad32d2f 100644
  - (void)touchesEnded:(NSSet *)touches withEvent:(UIEvent *)event {
      if ([self handleMouseButtonEvent:BUTTON_ACTION_RELEASE
                            forTouches:touches
+@@ -615,6 +822,16 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+ }
+ 
+ - (void)touchesCancelled:(NSSet *)touches withEvent:(UIEvent *)event {
++#if !TARGET_OS_TV
++    if (@available(iOS 13.4, *)) {
++        UITouch *touch = touches.anyObject;
++        if (touches.count == 1 && touch.type == UITouchTypePencil &&
++            [self matchDeskUsesPencilPointer]) {
++            [self sendStylusEvent:touch];
++            return;
++        }
++    }
++#endif
+     [touchHandler touchesCancelled:touches withEvent:event];
+     [self handleMouseButtonEvent:BUTTON_ACTION_RELEASE
+                       forTouches:touches
+@@ -772,10 +989,13 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+ }
+ 
+ - (BOOL)textFieldShouldReturn:(UITextField *)textField {
+-    // This method is called when the "Return" key is pressed.
+-    LiSendKeyboardEvent(0x0d, KEY_ACTION_DOWN, 0);
+-    usleep(50 * 1000);
+-    LiSendKeyboardEvent(0x0d, KEY_ACTION_UP, 0);
++    if (!keyInputField.matchDeskIsComposing) {
++        dispatch_async(softKeyboardQueue, ^{
++            LiSendKeyboardEvent(0x0d, KEY_ACTION_DOWN, 0);
++            usleep(50 * 1000);
++            LiSendKeyboardEvent(0x0d, KEY_ACTION_UP, 0);
++        });
++    }
+     return NO;
+ }
+ 
+@@ -786,9 +1006,15 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+     [keysDown removeAllObjects];
+ }
+ 
+-- (void)onKeyboardPressed:(UITextField *)textField {
++- (void)onKeyboardPressed:(KeyboardInputField *)textField {
++    if (textField.matchDeskIsComposing) {
++        return;
++    }
+     NSString* inputText = textField.text;
+-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
++    if ([inputText isEqualToString:@"0"]) {
++        return;
++    }
++    dispatch_async(softKeyboardQueue, ^{
+         // If the text became empty, we know the user pressed the backspace key.
+         if ([inputText isEqual:@""]) {
+             LiSendKeyboardEvent(0x08, KEY_ACTION_DOWN, 0);
+@@ -814,7 +1040,7 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+             for (int i = 1; i < [inputText length]; i++) {
+                 struct KeyEvent event = [KeyboardSupport translateKeyEvent:[inputText characterAtIndex:i] withModifierFlags:0];
+                 assert(event.keycode != 0);
+-                [self sendLowLevelEvent:event];
++                sendLowLevelKeyEvent(event);
+             }
+         }
+     });
+@@ -840,18 +1066,7 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+ 
+ - (void)sendLowLevelEvent:(struct KeyEvent)event {
+     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
+-        // When we want to send a modified key (like uppercase letters) we need to send the
+-        // modifier ("shift") seperately from the key itself.
+-        if (event.modifier != 0) {
+-            LiSendKeyboardEvent(event.modifierKeycode, KEY_ACTION_DOWN, event.modifier);
+-        }
+-        // Let the host know these are not (necessarily) normalized to US English scancodes
+-        LiSendKeyboardEvent2(event.keycode, KEY_ACTION_DOWN, event.modifier, SS_KBE_FLAG_NON_NORMALIZED);
+-        usleep(50 * 1000);
+-        LiSendKeyboardEvent2(event.keycode, KEY_ACTION_UP, event.modifier, SS_KBE_FLAG_NON_NORMALIZED);
+-        if (event.modifier != 0) {
+-            LiSendKeyboardEvent(event.modifierKeycode, KEY_ACTION_UP, event.modifier);
+-        }
++        sendLowLevelKeyEvent(event);
+     });
+ }
+ 
 diff --git a/Limelight/Network/AppAssetManager.m b/Limelight/Network/AppAssetManager.m
 index 4a6480d..bc20166 100644
 --- a/Limelight/Network/AppAssetManager.m
@@ -3013,7 +3444,7 @@ index 1a79162..81586c2 100644
  @interface SettingsViewController : UIViewController
  @property (strong, nonatomic) IBOutlet UILabel *bitrateLabel;
 diff --git a/Limelight/ViewControllers/StreamFrameViewController.m b/Limelight/ViewControllers/StreamFrameViewController.m
-index a4c8f34..317a321 100644
+index a4c8f34..fc94c2e 100644
 --- a/Limelight/ViewControllers/StreamFrameViewController.m
 +++ b/Limelight/ViewControllers/StreamFrameViewController.m
 @@ -12,6 +12,8 @@
@@ -3165,7 +3596,7 @@ index a4c8f34..317a321 100644
  @implementation StreamFrameViewController {
      ControllerSupport *_controllerSupport;
      StreamManager *_streamMan;
-@@ -46,19 +181,44 @@
+@@ -46,19 +181,45 @@
      StreamView *_streamView;
      UIScrollView *_scrollView;
      BOOL _userIsInteracting;
@@ -3179,6 +3610,7 @@ index a4c8f34..317a321 100644
 +    UITapGestureRecognizer *_matchDeskToolbarWake;
 +    NSTimer *_matchDeskToolbarFadeTimer;
 +    UIButton *_matchDeskStreamMenu;
++    UIButton *_matchDeskKeyboard;
 +    UIImageView *_matchDeskPrivacyBadge;
 +    MatchDeskTouchLayoutEditor *_matchDeskTouchEditor;
  #endif
@@ -3210,7 +3642,7 @@ index a4c8f34..317a321 100644
  #endif
  }
  
-@@ -156,21 +316,36 @@
+@@ -156,21 +317,36 @@
                                     connectionCallbacks:self];
      NSOperationQueue* opQueue = [[NSOperationQueue alloc] init];
      [opQueue addOperation:_streamMan];
@@ -3253,7 +3685,7 @@ index a4c8f34..317a321 100644
  
  #if 0
      // FIXME: This doesn't work reliably on iPad for some reason. Showing and hiding the keyboard
-@@ -209,6 +384,316 @@
+@@ -209,6 +385,344 @@
      [self.view addSubview:_stageLabel];
      [self.view addSubview:_spinner];
      [self.view addSubview:_tipLabel];
@@ -3328,11 +3760,18 @@ index a4c8f34..317a321 100644
 +    _matchDeskStreamMenu.enabled = NO;
 +    [_matchDeskStreamMenu addTarget:self action:@selector(matchDeskToolbarMenuOpened:) forControlEvents:UIControlEventMenuActionTriggered];
 +
-+    for (UIButton *button in @[_matchDeskStreamMenu, _matchDeskStreamBack]) {
++    _matchDeskKeyboard = [UIButton buttonWithType:UIButtonTypeSystem];
++    [_matchDeskKeyboard setImage:[UIImage systemImageNamed:@"keyboard"] forState:UIControlStateNormal];
++    _matchDeskKeyboard.tintColor = UIColor.whiteColor;
++    _matchDeskKeyboard.accessibilityLabel = MatchDeskLabel(@"keyboard", @"Keyboard");
++    _matchDeskKeyboard.enabled = NO;
++    [_matchDeskKeyboard addTarget:self action:@selector(showMatchDeskKeyboard) forControlEvents:UIControlEventTouchUpInside];
++
++    for (UIButton *button in @[_matchDeskKeyboard, _matchDeskStreamMenu, _matchDeskStreamBack]) {
 +        [button.widthAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
 +    }
 +
-+    UIStackView *buttons = [[UIStackView alloc] initWithArrangedSubviews:@[_matchDeskStreamMenu, _matchDeskStreamBack]];
++    UIStackView *buttons = [[UIStackView alloc] initWithArrangedSubviews:@[_matchDeskKeyboard, _matchDeskStreamMenu, _matchDeskStreamBack]];
 +    if (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad) {
 +        UIImage *shield = [UIImage systemImageNamed:@"lock.shield.fill"];
 +        _matchDeskPrivacyBadge = [[UIImageView alloc] initWithImage:shield];
@@ -3357,6 +3796,7 @@ index a4c8f34..317a321 100644
 +    [_matchDeskStreamToolbar addSubview:buttons];
 +    _matchDeskToolbarWake = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(wakeMatchDeskToolbar:)];
 +    _matchDeskToolbarWake.enabled = NO;
++    _matchDeskToolbarWake.cancelsTouchesInView = NO;
 +    [_matchDeskStreamToolbar addGestureRecognizer:_matchDeskToolbarWake];
 +    _matchDeskStreamToolbar.translatesAutoresizingMaskIntoConstraints = NO;
 +    [self.view addSubview:_matchDeskStreamToolbar];
@@ -3415,6 +3855,11 @@ index a4c8f34..317a321 100644
 +    if (gesture.state == UIGestureRecognizerStateRecognized) {
 +        [self showMatchDeskToolbar];
 +    }
++}
++
++- (void)showMatchDeskKeyboard {
++    [self showMatchDeskToolbar];
++    [_streamView matchDeskShowKeyboard];
 +}
 +
 +- (void)matchDeskToolbarMenuOpened:(id)sender {
@@ -3510,6 +3955,21 @@ index a4c8f34..317a321 100644
 +    }];
 +    stats.state = statsEnabled ? UIMenuElementStateOn : UIMenuElementStateOff;
 +    NSMutableArray<UIMenuElement *> *actions = [NSMutableArray arrayWithObject:stats];
++    if (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad &&
++        (LiGetHostFeatureFlags() & LI_FF_PEN_TOUCH_EVENTS)) {
++        BOOL asMouse = !_streamView.matchDeskNativePencil;
++        NSString *title = [@"Apple Pencil · " stringByAppendingString:MatchDeskLabel(@"mouseMode", @"Mouse mode")];
++        UIAction *pencil = [UIAction actionWithTitle:title image:nil identifier:nil handler:^(__kindof UIAction *action) {
++            StreamFrameViewController *controller = weakSelf;
++            if (controller != nil) {
++                controller->_streamView.matchDeskNativePencil = asMouse;
++                [controller showMatchDeskToolbar];
++                [controller updateMatchDeskStreamMenu];
++            }
++        }];
++        pencil.state = asMouse ? UIMenuElementStateOn : UIMenuElementStateOff;
++        [actions addObject:pencil];
++    }
 +    NSString *openFilesTitle = self.streamConfig.matchDeskOpenFilesTitle;
 +    if (openFilesTitle.length > 0) {
 +        [actions addObject:[UIAction actionWithTitle:openFilesTitle
@@ -3570,7 +4030,7 @@ index a4c8f34..317a321 100644
  }
  
  - (UIView *)viewForZoomingInScrollView:(UIScrollView *)scrollView {
-@@ -216,8 +701,13 @@
+@@ -216,8 +730,13 @@
  }
  
  - (void)willMoveToParentViewController:(UIViewController *)parent {
@@ -3584,7 +4044,7 @@ index a4c8f34..317a321 100644
          [_controllerSupport cleanup];
          [UIApplication sharedApplication].idleTimerDisabled = NO;
          [_streamMan stopStream];
-@@ -253,12 +743,31 @@
+@@ -253,12 +772,31 @@
  }
  #endif
  
@@ -3621,7 +4081,7 @@ index a4c8f34..317a321 100644
  }
  
  - (void)updateOverlayText:(NSString*)text {
-@@ -287,6 +796,24 @@
+@@ -287,6 +825,24 @@
          [self.view addSubview:_overlayView];
      }
      
@@ -3646,7 +4106,7 @@ index a4c8f34..317a321 100644
      if (text != nil) {
          // We set our bounds to the maximum width in order to work around a bug where
          // sizeToFit interacts badly with the UITextView's line breaks, causing the
-@@ -306,13 +833,47 @@
+@@ -306,13 +862,47 @@
  }
  
  - (void) returnToMainFrame {
@@ -3695,7 +4155,7 @@ index a4c8f34..317a321 100644
  }
  
  // This will fire if the user opens control center or gets a low battery message
-@@ -322,6 +883,11 @@
+@@ -322,6 +912,11 @@
      }
      
  #if !TARGET_OS_TV
@@ -3707,7 +4167,7 @@ index a4c8f34..317a321 100644
      // Terminate the stream if the app is inactive for 60 seconds
      Log(LOG_I, @"Starting inactivity termination timer");
      _inactivityTimer = [NSTimer scheduledTimerWithTimeInterval:60
-@@ -341,6 +907,16 @@
+@@ -341,6 +936,16 @@
  }
  
  - (void)applicationDidBecomeActive:(NSNotification *)notification {
@@ -3724,7 +4184,7 @@ index a4c8f34..317a321 100644
      // Stop the background timer, since we're foregrounded again
      if (_inactivityTimer != nil) {
          Log(LOG_I, @"Stopping inactivity timer after becoming active again");
-@@ -350,7 +926,7 @@
+@@ -350,7 +955,7 @@
  }
  
  // This fires when the home button is pressed
@@ -3733,7 +4193,7 @@ index a4c8f34..317a321 100644
      Log(LOG_I, @"Terminating stream immediately for backgrounding");
  
      if (_inactivityTimer != nil) {
-@@ -370,6 +946,9 @@
+@@ -370,6 +975,9 @@
  - (void) connectionStarted {
      Log(LOG_I, @"Connection started");
      dispatch_async(dispatch_get_main_queue(), ^{
@@ -3743,7 +4203,7 @@ index a4c8f34..317a321 100644
          // Leave the spinner spinning until it's obscured by
          // the first frame of video.
          self->_stageLabel.hidden = YES;
-@@ -379,24 +958,45 @@
+@@ -379,24 +987,46 @@
          
          [self->_controllerSupport connectionEstablished];
          
@@ -3762,6 +4222,7 @@ index a4c8f34..317a321 100644
 +            }
 +            self->_matchDeskPrivacyBadge.hidden = !self->_streamMan.matchDeskPrivacyConfirmed;
 +            self->_matchDeskStreamMenu.enabled = YES;
++            self->_matchDeskKeyboard.enabled = YES;
 +        }
 +#endif
 +        if (showStats) {
@@ -3796,7 +4257,7 @@ index a4c8f34..317a321 100644
          [UIApplication sharedApplication].idleTimerDisabled = NO;
          
          NSString* title;
-@@ -464,6 +1064,9 @@
+@@ -464,6 +1094,9 @@
          [conTermAlert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
              [self returnToMainFrame];
          }]];
@@ -3806,7 +4267,7 @@ index a4c8f34..317a321 100644
          [self presentViewController:conTermAlert animated:YES completion:nil];
      });
  
-@@ -476,6 +1079,12 @@
+@@ -476,6 +1109,12 @@
          NSString* lowerCase = [NSString stringWithFormat:@"%s in progress...", stageName];
          NSString* titleCase = [[[lowerCase substringToIndex:1] uppercaseString] stringByAppendingString:[lowerCase substringFromIndex:1]];
          [self->_stageLabel setText:titleCase];
@@ -3819,7 +4280,7 @@ index a4c8f34..317a321 100644
          [self->_stageLabel sizeToFit];
          self->_stageLabel.center = CGPointMake(self.view.frame.size.width / 2, self->_stageLabel.center.y);
      });
-@@ -487,10 +1096,14 @@
+@@ -487,10 +1126,14 @@
  - (void) stageFailed:(const char*)stageName withError:(int)errorCode portTestFlags:(int)portTestFlags {
      Log(LOG_I, @"Stage %s failed: %d", stageName, errorCode);
      
@@ -3835,7 +4296,7 @@ index a4c8f34..317a321 100644
          [UIApplication sharedApplication].idleTimerDisabled = NO;
          
          NSString* message = [NSString stringWithFormat:@"%s failed with error %d", stageName, errorCode];
-@@ -521,6 +1134,9 @@
+@@ -521,6 +1164,9 @@
      
      dispatch_async(dispatch_get_main_queue(), ^{
          // Allow the display to go to sleep now
@@ -3845,7 +4306,7 @@ index a4c8f34..317a321 100644
          [UIApplication sharedApplication].idleTimerDisabled = NO;
          
          UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Connection Error"
-@@ -616,7 +1232,9 @@
+@@ -616,7 +1262,9 @@
  - (void) setHdrMode:(bool)enabled {
      Log(LOG_I, @"HDR is now: %s", enabled ? "active" : "inactive");
      dispatch_async(dispatch_get_main_queue(), ^{

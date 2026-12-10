@@ -61,9 +61,26 @@ static void test_contact_and_hover_release(void) {
     assert(MatchDeskPenMaySend(state, LI_TOUCH_EVENT_HOVER));
 }
 
+static void test_pencil_click_uses_mouse_with_optional_native_pen(void) {
+    const uint32_t pen_advertised = LI_FF_PEN_TOUCH_EVENTS;
+    assert(MatchDeskPencilUsesPointer(true, false, false, pen_advertised));
+    assert(MatchDeskPencilUsesPointer(true, false, false, 0));
+    assert(MatchDeskPencilUsesPointer(true, true, false, 0));
+    assert(MatchDeskPencilUsesPointer(true, true, true, pen_advertised));
+    assert(!MatchDeskPencilUsesPointer(true, true, false, pen_advertised));
+    assert(!MatchDeskPencilUsesPointer(false, false, false, pen_advertised));
+
+    assert(MatchDeskPencilPointerActionForEvent(false, LI_TOUCH_EVENT_DOWN) == MatchDeskPencilPointerPress);
+    assert(MatchDeskPencilPointerActionForEvent(true, LI_TOUCH_EVENT_MOVE) == MatchDeskPencilPointerMove);
+    assert(MatchDeskPencilPointerActionForEvent(true, LI_TOUCH_EVENT_UP) == MatchDeskPencilPointerRelease);
+    assert(MatchDeskPencilPointerActionForEvent(true, LI_TOUCH_EVENT_CANCEL) == MatchDeskPencilPointerCancel);
+    assert(MatchDeskPencilPointerActionForEvent(false, LI_TOUCH_EVENT_UP) == MatchDeskPencilPointerIgnore);
+}
+
 int main(void) {
     test_report_geometry();
     test_pressure_and_angles();
     test_contact_and_hover_release();
+    test_pencil_click_uses_mouse_with_optional_native_pen();
     return 0;
 }
