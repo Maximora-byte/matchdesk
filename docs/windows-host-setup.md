@@ -2,6 +2,8 @@
 
 使用 Windows x64 的 `MatchDesk-Windows-x64-Setup.exe` 安装 MatchDesk。安装包包含 Sunshine 串流引擎和内置 Tailnet 节点。已有的远控服务器和设备配置仍由 MatchDesk 使用。
 
+完整主机安装在未检测到 RustDesk 时下载并验证官方 1.5.5 x64 MSI。检测到已有安装时保留原程序和服务配置，避免覆盖自建服务器设置。仅安装串流组件时不会下载 RustDesk MSI。
+
 ## 一次授权，后台运行
 
 1. 打开 MatchDesk，选择 **本机串流 → 设置串流**，确认 Windows 管理员提示。

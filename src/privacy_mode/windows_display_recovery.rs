@@ -156,6 +156,8 @@ struct Layout {
 struct PrivateTransition {
     prepared: Layout,
     private_output: Output,
+    #[serde(default)]
+    added_amyuni: Option<String>,
 }
 
 fn check_status(status: i32) -> ResultType<()> {
@@ -555,7 +557,7 @@ impl DisplayRecovery {
         Ok(recovery)
     }
 
-    pub(super) fn arm(&self, name: &[u16]) -> ResultType<()> {
+    pub(super) fn arm(&self, name: &[u16], added: bool) -> ResultType<()> {
         self.verify_console()?;
         let name = utf16_name(name)?;
         let (paths, _) = query(QDC_ONLY_ACTIVE_PATHS)?;
@@ -594,11 +596,24 @@ impl DisplayRecovery {
         {
             bail!("An active display changed while preparing privacy mode");
         }
+        if added && contains(&original, expected) {
+            bail!("Prepared privacy display was already present before activation");
+        }
+        if let Some(plan) = read_record::<PrivateTransition>(&self.transition)? {
+            if !added
+                || plan.private_output != path.output
+                || plan.added_amyuni.as_ref() != Some(&name)
+            {
+                bail!("Prepared privacy display changed before activation");
+            }
+            return Ok(());
+        }
         write_record(
             &self.transition,
             &PrivateTransition {
                 prepared: current,
                 private_output: path.output,
+                added_amyuni: added.then_some(name),
             },
         )
     }
@@ -664,12 +679,37 @@ impl DisplayRecovery {
                 bail!("The current displays differ from the recorded privacy layout");
             }
         }
-        if expected.is_some() {
+        // SetDisplayConfig can detach the added output. Check its identity while it
+        // is still active, before applying the saved physical layout.
+        let mut detach = None;
+        if let Some(plan) = &expected {
+            if let Some(name) = &plan.added_amyuni {
+                if current.paths.iter().any(|path| path.output == plan.private_output) {
+                    if original.paths.iter().any(|path| path.output == plan.private_output)
+                        || source_name(plan.private_output.source)? != *name
+                    {
+                        bail!("The recorded privacy monitor identity is inconsistent");
+                    }
+                    if crate::virtual_display_manager::amyuni_idd::sole_privacy_monitor(name)? {
+                        detach = Some((name, &plan.private_output.target));
+                    }
+                }
+            }
             // The old layout may still be active after a failed GDI commit, even
             // though the changed layout has already been written to the database.
             original.validate_targets()?;
             original.set(SDC_VALIDATE)?;
             original.set(SDC_APPLY | SDC_SAVE_TO_DATABASE)?;
+        }
+        if let Some((name, target)) = detach {
+            let (paths, _) = query(QDC_ALL_PATHS)?;
+            let present = paths.iter().any(|path| {
+                path.targetInfo.targetAvailable != 0
+                    && Endpoint::new(path.targetInfo.adapterId, path.targetInfo.id) == target.endpoint
+            });
+            if present && target_monitor(target.endpoint)? == *target {
+                crate::virtual_display_manager::amyuni_idd::remove_restored_monitor(name)?;
+            }
         }
         after_apply()?;
         if Layout::capture()? != original {
@@ -692,7 +732,24 @@ fn may_reapply_snapshot<T: PartialEq>(active: &[T], expected: Option<&T>) -> boo
 
 #[cfg(test)]
 mod tests {
-    use super::may_reapply_snapshot;
+    use super::{may_reapply_snapshot, PrivateTransition};
+
+    #[test]
+    fn legacy_layout_never_claims_an_added_monitor() {
+        let endpoint = serde_json::json!({"low": 1, "high": 0, "id": 2});
+        let mut record = serde_json::json!({
+            "prepared": {"paths": [], "modes": []},
+            "private_output": {
+                "source": endpoint,
+                "target": {"endpoint": endpoint, "device_path": "virtual"}
+            }
+        });
+        let legacy: PrivateTransition = serde_json::from_value(record.clone()).unwrap();
+        assert!(legacy.added_amyuni.is_none());
+        record["added_amyuni"] = "DISPLAY2".into();
+        let current: PrivateTransition = serde_json::from_value(record).unwrap();
+        assert_eq!(current.added_amyuni.as_deref(), Some("DISPLAY2"));
+    }
 
     #[test]
     fn accepts_only_the_expected_privacy_output() {
