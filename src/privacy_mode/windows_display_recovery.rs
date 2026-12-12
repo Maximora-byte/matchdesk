@@ -600,7 +600,10 @@ impl DisplayRecovery {
             bail!("Prepared privacy display was already present before activation");
         }
         if let Some(plan) = read_record::<PrivateTransition>(&self.transition)? {
-            if !added || plan.private_output != path.output || plan.added_amyuni.as_ref() != Some(&name) {
+            if !added
+                || plan.private_output != path.output
+                || plan.added_amyuni.as_ref() != Some(&name)
+            {
                 bail!("Prepared privacy display changed before activation");
             }
             return Ok(());
@@ -729,7 +732,24 @@ fn may_reapply_snapshot<T: PartialEq>(active: &[T], expected: Option<&T>) -> boo
 
 #[cfg(test)]
 mod tests {
-    use super::may_reapply_snapshot;
+    use super::{may_reapply_snapshot, PrivateTransition};
+
+    #[test]
+    fn legacy_layout_never_claims_an_added_monitor() {
+        let endpoint = serde_json::json!({"low": 1, "high": 0, "id": 2});
+        let mut record = serde_json::json!({
+            "prepared": {"paths": [], "modes": []},
+            "private_output": {
+                "source": endpoint,
+                "target": {"endpoint": endpoint, "device_path": "virtual"}
+            }
+        });
+        let legacy: PrivateTransition = serde_json::from_value(record.clone()).unwrap();
+        assert!(legacy.added_amyuni.is_none());
+        record["added_amyuni"] = "DISPLAY2".into();
+        let current: PrivateTransition = serde_json::from_value(record).unwrap();
+        assert_eq!(current.added_amyuni.as_deref(), Some("DISPLAY2"));
+    }
 
     #[test]
     fn accepts_only_the_expected_privacy_output() {
