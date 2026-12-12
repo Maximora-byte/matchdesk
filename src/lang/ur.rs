@@ -900,5 +900,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enter all 4 digits.", ""),
         ("Update streaming", ""),
         ("Update this PC to enter pairing codes inside MatchDesk.", ""),
+        ("Enable Unicode input", "Unicode ان پٹ کو فعال کریں"),
+        ("unicode-input-tip", "KeePassXC Auto-Type جیسے ٹولز کے بھیجے گئے Unicode متن کو کیپچر کریں۔ ان پٹ کا ماخذ 1 درکار ہے۔"),
     ].iter().cloned().collect();
 }

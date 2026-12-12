@@ -900,5 +900,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enter all 4 digits.", ""),
         ("Update streaming", ""),
         ("Update this PC to enter pairing codes inside MatchDesk.", ""),
+        ("Enable Unicode input", "Unicode 入力を有効にする"),
+        ("unicode-input-tip", "KeePassXC Auto-Type などのツールが送信する Unicode テキストを取り込みます。入力ソース 1 が必要です。"),
     ].iter().cloned().collect();
 }

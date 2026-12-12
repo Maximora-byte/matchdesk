@@ -1025,5 +1025,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enter all 4 digits.", "请输入完整的 4 位配对码。"),
         ("Update streaming", "更新串流组件"),
         ("Update this PC to enter pairing codes inside MatchDesk.", "更新串流组件后，就能直接在 MatchDesk 里输入配对码。"),
+        ("Enable Unicode input", "启用 Unicode 输入"),
+        ("unicode-input-tip", "捕获 KeePassXC 自动输入等工具发送的 Unicode 文本。需要使用输入源 1。"),
     ].iter().cloned().collect();
 }
