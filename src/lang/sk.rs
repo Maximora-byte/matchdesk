@@ -904,5 +904,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("unicode-input-tip", "Zachytávať text Unicode odosielaný nástrojmi, ako je KeePassXC Auto-Type. Vyžaduje sa zdroj vstupu 1."),
         ("Fill and crop", ""),
         ("Keyboard mode", "Režim klávesnice"),
+        ("Close other sessions with this device when its last remote desktop closes", ""),
     ].iter().cloned().collect();
 }

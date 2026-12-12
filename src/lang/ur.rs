@@ -904,5 +904,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("unicode-input-tip", "KeePassXC Auto-Type جیسے ٹولز کے بھیجے گئے Unicode متن کو کیپچر کریں۔ ان پٹ کا ماخذ 1 درکار ہے۔"),
         ("Fill and crop", ""),
         ("Keyboard mode", "کی بورڈ موڈ"),
+        ("Close other sessions with this device when its last remote desktop closes", ""),
     ].iter().cloned().collect();
 }

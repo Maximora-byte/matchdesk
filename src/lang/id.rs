@@ -904,5 +904,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("unicode-input-tip", "Tangkap teks Unicode yang dikirim oleh alat seperti KeePassXC Auto-Type. Memerlukan sumber input 1."),
         ("Fill and crop", ""),
         ("Keyboard mode", "Mode papan ketik"),
+        ("Close other sessions with this device when its last remote desktop closes", ""),
     ].iter().cloned().collect();
 }

@@ -910,5 +910,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("unicode-input-tip", ""),
         ("Fill and crop", ""),
         ("Keyboard mode", ""),
+        ("Close other sessions with this device when its last remote desktop closes", ""),
     ].iter().cloned().collect();
 }

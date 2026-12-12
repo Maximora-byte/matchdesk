@@ -1026,5 +1026,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("unicode-input-tip", "擷取 KeePassXC 自動輸入等工具傳送的 Unicode 文字。需要使用輸入來源 1。"),
         ("Fill and crop", "填滿並裁剪"),
         ("Keyboard mode", "鍵盤模式"),
+        ("Close other sessions with this device when its last remote desktop closes", "關閉此裝置的最後一個遠端桌面時，同時關閉與該裝置的其他工作階段"),
     ].iter().cloned().collect();
 }

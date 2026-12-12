@@ -634,6 +634,12 @@ class _GeneralState extends State<_General> {
           kOptionOpenNewConnInTabs,
           isServer: false,
         ),
+        _OptionCheckBox(
+          context,
+          'Close other sessions with this device when its last remote desktop closes',
+          kOptionClosePeerSessions,
+          isServer: false,
+        ),
         Tooltip(
           message: translate('port-forward-mux-tip'),
           child: _OptionCheckBox(
