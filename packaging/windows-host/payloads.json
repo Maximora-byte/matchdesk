@@ -3,8 +3,9 @@
     {
       "id": "RustDesk",
       "filename": "rustdesk.msi",
-      "url": "https://github.com/rustdesk/rustdesk/releases/download/1.5.3/rustdesk-1.5.3-x86_64.msi",
-      "sha256": "27f6bfb48a93d524860dd7f4a79e349be14b6dc71295746cf132a060ba4869c8"
+      "url": "https://github.com/rustdesk/rustdesk/releases/download/1.5.5/rustdesk-1.5.5-x86_64.msi",
+      "sha256": "ce62a2b8a9071c295eb7a8661854005caeca502a27d99fee377ebc5e775efa8b",
+      "publisher": "CN=Purslane, O=Purslane,"
     },
     {
       "id": "Sunshine",

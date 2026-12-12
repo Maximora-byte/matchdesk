@@ -1,5 +1,5 @@
 #define BundleName "MatchDesk Host"
-#define BundleVersion "0.5.1"
+#define BundleVersion "0.5.2"
 #define InstallDirectory "RustDesk Windows Host"
 
 [Setup]
