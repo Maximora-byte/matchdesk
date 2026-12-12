@@ -11,9 +11,13 @@ import 'package:flutter_hbb/common/widgets/setting_widgets.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_home_page.dart';
 import 'package:flutter_hbb/common/widgets/keyboard_shortcuts/page_body.dart';
+import 'package:flutter_hbb/desktop/matchdesk_privacy_screensaver.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_keyboard_shortcuts_page.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_tab_page.dart';
+import 'package:flutter_hbb/desktop/widgets/privacy_screensaver_controls.dart';
 import 'package:flutter_hbb/desktop/widgets/remote_toolbar.dart';
+import 'package:flutter_hbb/desktop/widgets/stream_host_setup.dart';
+import 'package:flutter_hbb/desktop/widgets/update_progress.dart';
 import 'package:flutter_hbb/mobile/widgets/dialog.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/printer_model.dart';
@@ -54,6 +58,8 @@ class _TabInfo {
 enum SettingsTabKey {
   general,
   safety,
+  streamHost,
+  privacyScreensaver,
   network,
   display,
   account,
@@ -63,6 +69,9 @@ enum SettingsTabKey {
 
 class DesktopSettingPage extends StatefulWidget {
   final SettingsTabKey initialTabkey;
+  static bool get canShowStreamHostSetup =>
+      isWindows && !bind.isOutgoingOnly() && !bind.isDisableSettings();
+
   static final List<SettingsTabKey> tabKeys = [
     if (bind.mainGetBuildinOption(key: kOptionHideGeneralSetting) != 'Y')
       SettingsTabKey.general,
@@ -71,6 +80,9 @@ class DesktopSettingPage extends StatefulWidget {
         !bind.isDisableSettings() &&
         bind.mainGetBuildinOption(key: kOptionHideSecuritySetting) != 'Y')
       SettingsTabKey.safety,
+    if (canShowStreamHostSetup) SettingsTabKey.streamHost,
+    if (isWindows && !bind.isDisableSettings())
+      SettingsTabKey.privacyScreensaver,
     if (!bind.isDisableSettings() &&
         bind.mainGetBuildinOption(key: kOptionHideNetworkSetting) != 'Y')
       SettingsTabKey.network,
@@ -195,6 +207,14 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
           settingTabs.add(_TabInfo(tab, 'Security',
               Icons.enhanced_encryption_outlined, Icons.enhanced_encryption));
           break;
+        case SettingsTabKey.streamHost:
+          settingTabs.add(_TabInfo(tab, 'Stream from this PC',
+              Icons.cast_outlined, Icons.cast_connected));
+          break;
+        case SettingsTabKey.privacyScreensaver:
+          settingTabs.add(_TabInfo(tab, 'Privacy screensaver',
+              Icons.visibility_off_outlined, Icons.visibility_off));
+          break;
         case SettingsTabKey.network:
           settingTabs
               .add(_TabInfo(tab, 'Network', Icons.link_outlined, Icons.link));
@@ -229,6 +249,14 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
           break;
         case SettingsTabKey.safety:
           children.add(const _Safety());
+          break;
+        case SettingsTabKey.streamHost:
+          children.add(StreamHostSetup(
+              backend: HostSetupBackend.windows(readId: bind.mainGetMyId),
+              translate: translate));
+          break;
+        case SettingsTabKey.privacyScreensaver:
+          children.add(_privacyScreensaver());
           break;
         case SettingsTabKey.network:
           children.add(const _Network());
@@ -271,6 +299,31 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
           )
       ]);
     });
+  }
+
+  Widget _privacyScreensaver() {
+    const screensaver = MatchDeskPrivacyScreensaver();
+    return SingleChildScrollView(
+      child: _Card(title: 'Privacy screensaver', children: [
+        Padding(
+          padding: const EdgeInsetsDirectional.only(start: _kContentHMargin),
+          child: PrivacyScreensaverControls(
+            translate: translate,
+            readImage: screensaver.readImage,
+            start: screensaver.start,
+            chooseImage: () async {
+              final chosen = await FilePicker.platform.pickFiles(
+                type: FileType.custom,
+                allowedExtensions: ['png', 'jpg', 'jpeg'],
+              );
+              return chosen?.files.single.path;
+            },
+            saveImage: screensaver.saveImage,
+            resetImage: screensaver.resetImage,
+          ),
+        ),
+      ]),
+    );
   }
 
   @override
@@ -537,9 +590,26 @@ class _GeneralState extends State<_General> {
   Widget other() {
     final incomingOnly = bind.isIncomingOnly();
     final outgoingOnly = bind.isOutgoingOnly();
-    final showAutoUpdate = (isWindows && bind.mainIsInstalled()) ||
-    (isMacOS && bind.mainIsInstalled() && bind.mainIsInstalledDaemon(prompt: false) && !bind.isCustomClient());
+    final customClient = bind.isCustomClient();
+    final matchDeskReleases = usesMatchDeskWindowsReleases(
+      windows: isWindows,
+      customClient: customClient,
+    );
+    final showAutoUpdate =
+        (isWindows && !matchDeskReleases && bind.mainIsInstalled()) ||
+        (isMacOS &&
+            bind.mainIsInstalled() &&
+            bind.mainIsInstalledDaemon(prompt: false) &&
+            !customClient);
     final children = <Widget>[
+      if (!isWeb && isWindows && !incomingOnly)
+        _OptionCheckBox(
+          context,
+          'Enable Unicode input',
+          kOptionAllowUnicodeInput,
+          isServer: false,
+          trailing: const InfoTooltipIcon(tipKey: 'unicode-input-tip'),
+        ),
       if (!isWeb && !incomingOnly)
         _OptionCheckBox(context, 'Confirm before closing multiple tabs',
             kOptionEnableConfirmClosingTabs,
@@ -562,6 +632,12 @@ class _GeneralState extends State<_General> {
           context,
           'Open connection in new tab',
           kOptionOpenNewConnInTabs,
+          isServer: false,
+        ),
+        _OptionCheckBox(
+          context,
+          'Close other sessions with this device when its last remote desktop closes',
+          kOptionClosePeerSessions,
           isServer: false,
         ),
         Tooltip(
@@ -606,7 +682,19 @@ class _GeneralState extends State<_General> {
             ),
           ),
       ],
-      if (!isWeb && !bind.isCustomClient())
+      if (matchDeskReleases)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () => launchUrl(
+              matchDeskWindowsReleases,
+              mode: LaunchMode.externalApplication,
+            ),
+            icon: const Icon(Icons.open_in_new, size: 16),
+            label: Text(translate('MatchDesk releases')),
+          ),
+        )
+      else if (!isWeb && !customClient)
         _OptionCheckBox(
           context,
           'Check for software update on startup',
@@ -2010,6 +2098,23 @@ class _NetworkState extends State<_Network> with AutomaticKeepAliveClientMixin {
   }
 }
 
+bool shouldShowKeyboardModeSetting() {
+  if (isWeb) return true;
+  final supportedInputSources = bind.mainSupportedInputSource();
+  if (supportedInputSources.isEmpty) return false;
+  try {
+    final sources = jsonDecode(supportedInputSources);
+    return sources is List &&
+        sources.any((source) =>
+            source is List &&
+            source.isNotEmpty &&
+            source.first != 'Input source 2');
+  } on FormatException catch (e) {
+    debugPrint('Failed to decode supported input sources: $e');
+    return false;
+  }
+}
+
 class _Display extends StatefulWidget {
   const _Display({Key? key}) : super(key: key);
 
@@ -2027,6 +2132,7 @@ class _DisplayState extends State<_Display> {
       imageQuality(context),
       codec(context),
       if (isDesktop) trackpadSpeed(context),
+      if (shouldShowKeyboardModeSetting()) keyboardMode(),
       if (!isWeb) privacyModeImpl(context),
       other(context),
     ]).marginOnly(bottom: _kListViewBottomMargin);
@@ -2155,6 +2261,26 @@ class _DisplayState extends State<_Display> {
         value: curSpeed,
         onDebouncer: onDebouncer,
       ),
+    ]);
+  }
+
+  Widget keyboardMode() {
+    return _Card(title: 'Keyboard mode', children: [
+      ComboBox(
+        keys: [kKeyMapMode, kKeyTranslateMode, kKeyLegacyMode],
+        values: [
+          translate('Map mode'),
+          translate('Translate mode'),
+          translate('Legacy mode'),
+        ],
+        initialKey: bind.mainGetUserDefaultOption(key: kOptionKeyboardMode),
+        enabled: !isOptionFixed(kOptionKeyboardMode),
+        onChanged: (mode) async {
+          await bind.mainSetUserDefaultOption(
+              key: kOptionKeyboardMode, value: mode);
+          if (mounted) setState(() {});
+        },
+      ).marginOnly(left: _kContentHMargin),
     ]);
   }
 

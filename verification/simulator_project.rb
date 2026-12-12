@@ -5,6 +5,8 @@ project = Xcodeproj::Project.new('Harness.xcodeproj')
 target = project.new_target(:application, 'Harness', :ios, '15.0')
 sources = [File.join(repo, 'verification', 'Harness.m'),
            File.join(crypto, 'CryptoManager.m'), File.join(crypto, 'mkcert.c')]
+input = File.expand_path('../Input', crypto)
+sources << File.join(input, 'KeyboardInputField.m') unless stage == 'old'
 sources.each { |path| target.add_file_references([project.main_group.new_file(path)]) }
 binary = project.frameworks_group.new_file(framework)
 target.frameworks_build_phase.add_file_reference(binary)
@@ -19,7 +21,7 @@ target.build_configurations.each do |config|
     'MARKETING_VERSION' => '1.0', 'CURRENT_PROJECT_VERSION' => stage == 'old' ? '1' : '2',
     'TARGETED_DEVICE_FAMILY' => '2', 'DEVELOPMENT_TEAM' => 'MATCHTEST1',
     'CODE_SIGN_ENTITLEMENTS' => entitlements, 'CODE_SIGN_IDENTITY' => '-',
-    'HEADER_SEARCH_PATHS' => [crypto],
+    'HEADER_SEARCH_PATHS' => [crypto, input],
     'FRAMEWORK_SEARCH_PATHS' => ['$(inherited)', File.dirname(framework)],
     'LD_RUNPATH_SEARCH_PATHS' => ['$(inherited)', '@executable_path/Frameworks'],
     'GCC_PREFIX_HEADER' => File.expand_path('../prefix.h', Dir.pwd),

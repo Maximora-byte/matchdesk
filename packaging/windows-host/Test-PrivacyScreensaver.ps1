@@ -1,5 +1,10 @@
 $ErrorActionPreference = 'Stop'
-& (Join-Path $PSScriptRoot 'Show-PrivacyScreensaver.ps1') -Check
+$scriptPath = Join-Path $PSScriptRoot 'Show-PrivacyScreensaver.ps1'
+& $scriptPath -Check
+$imageStatus = & $scriptPath -ImageStatus
+if ($imageStatus -cnotin @('black', 'custom')) {
+    throw 'Image status must return black or custom without opening the screensaver.'
+}
 
 $directory = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString())
 [void][IO.Directory]::CreateDirectory($directory)
@@ -34,6 +39,12 @@ try {
     try { [MatchDeskPrivacyScreensaver]::SaveImage($destination, $invalid) }
     catch { $rejected = $true }
     if (-not $rejected) { throw 'An invalid source must be rejected.' }
+    $rejected = $false
+    try { & $scriptPath -ImagePath $invalid }
+    catch { $rejected = $true }
+    if (-not $rejected -or (& $scriptPath -ImageStatus) -cne $imageStatus) {
+        throw 'The command must reject an invalid image and retain the current selection.'
+    }
     try {
         [MatchDeskPrivacyScreensaver]::SaveImage($destination, '\\network-share\images\privacy.png')
         throw 'A network path must be rejected before opening it.'

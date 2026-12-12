@@ -1,6 +1,9 @@
 #import <UIKit/UIKit.h>
 #import <Security/Security.h>
 #import "CryptoManager.h"
+#ifndef SEED
+#import "KeyboardInputField.h"
+#endif
 
 #define CHECK(condition) do { if (!(condition)) { [NSException raise:@"CheckFailed" format:@"%s at line %d", #condition, __LINE__]; } } while (0)
 
@@ -9,6 +12,23 @@
 @end
 
 @implementation Harness
+#ifndef SEED
+- (void)verifyRemoteKeyboardRejectsScribble {
+    KeyboardInputField *field = [[KeyboardInputField alloc] initWithFrame:CGRectZero];
+    [field matchDeskDisableScribble];
+    for (id<UIInteraction> interaction in field.interactions) {
+        if ([interaction isKindOfClass:UIScribbleInteraction.class]) {
+            UIScribbleInteraction *scribble = (UIScribbleInteraction *)interaction;
+            if (scribble.delegate == (id)field) {
+                CHECK(![scribble.delegate scribbleInteraction:scribble shouldBeginAtLocation:CGPointZero]);
+                return;
+            }
+        }
+    }
+    CHECK(NO);
+}
+#endif
+
 - (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)opts {
     NSFileManager *fm = NSFileManager.defaultManager;
     NSURL *docs = [fm URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
@@ -25,6 +45,7 @@
         CHECK([NSData dataWithContentsOfURL:p12].length > 0);
         CHECK([NSData dataWithContentsOfURL:crt].length > 0);
 #else
+        [self verifyRemoteKeyboardRejectsScribble];
         NSData *oldCert = [NSData dataWithContentsOfURL:crt];
         CHECK(oldCert.length > 0);
         NSData *userFile = [@"unrelated user file" dataUsingEncoding:NSUTF8StringEncoding];

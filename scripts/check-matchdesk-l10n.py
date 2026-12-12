@@ -17,6 +17,7 @@ KEY_CALL = re.compile(
 )
 LANG_ENTRY = re.compile(r'^\s*\(\s*"([^"\n]+)",\s*"((?:\\.|[^"\\])*)"', re.MULTILINE)
 SCANNED_KEY_GLOBS = (
+    "flutter/lib/desktop/widgets/privacy_screensaver_controls.dart",
     "flutter/lib/mobile/widgets/windows_pc_profile_card.dart",
     "flutter/lib/mobile/widgets/device_workspace/*.dart",
     "flutter/lib/mobile/widgets/matchdesk_*.dart",
@@ -45,6 +46,11 @@ REQUIRED_KEYS = (
     "Pick a device from the list",
     "Switch to streaming",
     "Start Privacy Screensaver",
+    "Privacy screensaver",
+    "MatchDesk releases",
+    "Could not read screensaver settings.",
+    "Could not start the privacy screensaver.",
+    "Could not change the screensaver image.",
     "Back",
     "Performance overlay",
     "Touch layout",

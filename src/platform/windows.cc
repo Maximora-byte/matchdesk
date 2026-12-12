@@ -247,7 +247,7 @@ extern "C"
         return IsWindows10OrGreater();
     }
 
-    HANDLE LaunchProcessWin(LPCWSTR cmd, DWORD dwSessionId, BOOL as_user, BOOL show, DWORD *pDwTokenPid)
+    HANDLE LaunchProcessWin(LPCWSTR cmd, DWORD dwSessionId, BOOL as_user, BOOL show, BOOL hidden_console, DWORD *pDwTokenPid)
     {
         HANDLE hProcess = NULL;
         HANDLE hToken = NULL;
@@ -266,7 +266,7 @@ extern "C"
             wcscpy_s(buf, MAX_PATH, cmd);
             PROCESS_INFORMATION pi;
             LPVOID lpEnvironment = NULL;
-            DWORD dwCreationFlags = DETACHED_PROCESS;
+            DWORD dwCreationFlags = hidden_console ? CREATE_NO_WINDOW : DETACHED_PROCESS;
             if (as_user)
             {
 

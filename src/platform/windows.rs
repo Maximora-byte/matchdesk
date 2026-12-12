@@ -100,6 +100,7 @@ mod acl;
 pub(crate) mod installer_files;
 mod installer_handoff;
 mod installer_shell;
+pub(crate) mod keyboard;
 mod verified_update;
 mod msi_registry;
 pub(crate) use acl::current_process_user_sid_string;
@@ -565,6 +566,7 @@ extern "C" {
         session_id: DWORD,
         as_user: BOOL,
         show: BOOL,
+        hidden_console: BOOL,
         token_pid: &mut DWORD,
     ) -> HANDLE;
     fn GetSessionUserTokenWin(
@@ -831,7 +833,7 @@ pub fn launch_privileged_process(session_id: DWORD, cmd: &str) -> ResultType<HAN
         .collect();
     let wstr = wstr.as_ptr();
     let mut token_pid = 0;
-    let h = unsafe { LaunchProcessWin(wstr, session_id, FALSE, FALSE, &mut token_pid) };
+    let h = unsafe { LaunchProcessWin(wstr, session_id, FALSE, FALSE, FALSE, &mut token_pid) };
     if h.is_null() {
         log::error!(
             "Failed to launch privileged process: {}",
@@ -849,10 +851,16 @@ pub fn run_as_user(arg: Vec<&str>) -> ResultType<Option<std::process::Child>> {
 }
 
 const PRIVACY_SCREENSAVER_SCRIPT: &str = "RustDesk Windows Host\\Show-PrivacyScreensaver.ps1";
+const BUNDLED_PRIVACY_SCREENSAVER_SCRIPT: &str = "matchdesk-host\\Show-PrivacyScreensaver.ps1";
 
 fn privacy_screensaver_script() -> ResultType<std::path::PathBuf> {
     use windows::Win32::UI::Shell::FOLDERID_ProgramFiles;
 
+    let exe = std::env::current_exe()?;
+    let bundled = exe.with_file_name(BUNDLED_PRIVACY_SCREENSAVER_SCRIPT);
+    if bundled.is_file() {
+        return Ok(bundled);
+    }
     let script =
         installer_shell::get_known_folder(&FOLDERID_ProgramFiles)?.join(PRIVACY_SCREENSAVER_SCRIPT);
     if !script.is_file() {
@@ -899,12 +907,15 @@ pub(crate) fn start_privacy_screensaver() -> ResultType<()> {
         "-File",
     ];
     if is_root() {
-        // Select the interactive user's desktop for the overlay. The launcher
-        // takes a raw command line and detaches PowerShell from the console.
-        // The only file argument comes from the fixed install path.
+        // Windows PowerShell can exit successfully without running the script
+        // when launched with DETACHED_PROCESS. Give it a hidden console on
+        // the interactive user's desktop.
         let quoted = format!("\"{script}\"");
         args.push(&quoted);
-        run_exe_in_cur_session(exe, args, true)?;
+        let Some(session_id) = get_current_process_session_id() else {
+            bail!("Failed to get current process session id");
+        };
+        run_exe_in_session_with_console(exe, args, session_id, true, TRUE)?;
     } else {
         args.push(script);
         run_exe_direct(exe, args, false)?;
@@ -952,6 +963,16 @@ pub fn run_exe_in_session(
     session_id: DWORD,
     show: bool,
 ) -> ResultType<Option<std::process::Child>> {
+    run_exe_in_session_with_console(exe, arg, session_id, show, FALSE)
+}
+
+fn run_exe_in_session_with_console(
+    exe: &str,
+    arg: Vec<&str>,
+    session_id: DWORD,
+    show: bool,
+    hidden_console: BOOL,
+) -> ResultType<Option<std::process::Child>> {
     use std::os::windows::ffi::OsStrExt;
     let cmd = format!("\"{}\" {}", exe, arg.join(" "),);
     let wstr: Vec<u16> = std::ffi::OsStr::new(&cmd)
@@ -969,6 +990,7 @@ pub fn run_exe_in_session(
             session_id,
             TRUE,
             if show { TRUE } else { FALSE },
+            hidden_console,
             &mut token_pid,
         )
     };

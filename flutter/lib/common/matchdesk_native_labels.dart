@@ -1,7 +1,13 @@
 /// Sources for the labels consumed by embedded Moonlight.
 const Map<String, String> kMatchDeskNativeLabelSources = {
   'back': 'Back',
+  'scaleStretch': 'Stretch',
+  'scaleFill': 'Fill and crop',
+  'scaleFit': 'Scale adaptive',
+  'videoScale': 'Display mode',
   'performanceOverlay': 'Performance overlay',
+  'keyboardShortcuts': 'Keyboard shortcuts',
+  'mouseMode': 'Mouse mode',
   'touchLayout': 'Touch layout',
   'cancel': 'Cancel',
   'reset': 'Reset',
@@ -10,6 +16,7 @@ const Map<String, String> kMatchDeskNativeLabelSources = {
   'touchControlsHidden': 'Touch controls are hidden',
   'privacyConfirmed': 'Host privacy confirmed',
   'streamControls': 'Stream controls',
+  'keyboard': 'Keyboard',
   'pairingFailed': 'Pairing failed',
   'pairingXmlMissing': 'Missing XML element',
   'pairingWhileStreaming':
@@ -81,7 +88,13 @@ Map<String, String> matchDeskNativeLabels(String Function(String) tr) {
       lookingFor.length - remainder.length == 2 && !remainder.contains('%');
   return {
     'back': tr('Back'),
+    'scaleStretch': tr('Stretch'),
+    'scaleFill': tr('Fill and crop'),
+    'scaleFit': tr('Scale adaptive'),
+    'videoScale': tr('Display mode'),
     'performanceOverlay': tr('Performance overlay'),
+    'keyboardShortcuts': tr('Keyboard shortcuts'),
+    'mouseMode': tr('Mouse mode'),
     'touchLayout': tr('Touch layout'),
     'cancel': tr('Cancel'),
     'reset': tr('Reset'),
@@ -90,6 +103,7 @@ Map<String, String> matchDeskNativeLabels(String Function(String) tr) {
     'touchControlsHidden': tr('Touch controls are hidden'),
     'privacyConfirmed': tr('Host privacy confirmed'),
     'streamControls': tr('Stream controls'),
+    'keyboard': tr('Keyboard'),
     'pairingFailed': tr('Pairing failed'),
     'pairingXmlMissing': tr('Missing XML element'),
     'pairingWhileStreaming': tr(

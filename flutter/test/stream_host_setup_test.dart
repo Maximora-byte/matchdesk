@@ -1,0 +1,78 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_hbb/desktop/widgets/stream_host_setup.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+HostSetupStatus status({
+  bool installed = true,
+  bool ready = true,
+  String state = 'Running',
+  String? address,
+  String? id,
+  bool installer = true,
+  bool needsUpdate = false,
+}) =>
+    HostSetupStatus(
+      installed: installed,
+      installerAvailable: installer,
+      sunshineReady: ready,
+      tailnetState: state,
+      address: address,
+      pcId: id,
+      needsUpdate: needsUpdate,
+    );
+
+void main() {
+  test('sets up this PC before asking the user to connect a phone', () {
+    expect(status(installed: false).step, HostSetupStep.install);
+    expect(status(installed: false, installer: false).step,
+        HostSetupStep.missingInstaller);
+    expect(status(state: 'NeedsLogin').step, HostSetupStep.signIn);
+    expect(status(state: 'NeedsMachineAuth').step, HostSetupStep.approval);
+    expect(status(state: 'Starting').step, HostSetupStep.waiting);
+    expect(status(state: 'Stopped').step, HostSetupStep.repair);
+    expect(status(needsUpdate: true).step, HostSetupStep.update);
+    expect(status(state: 'Unavailable').step, HostSetupStep.repair);
+    expect(status(ready: false).step, HostSetupStep.repair);
+  });
+
+  testWidgets('an online PC offers its address and the pairing action',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: StreamHostSetup(
+          backend: HostSetupBackend(
+            status: () async => status(address: '100.68.81.14', id: '123456'),
+            install: () async {},
+            signIn: () async {},
+            pair: () async {},
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('100.68.81.14'), findsOneWidget);
+    expect(find.text('123456'), findsOneWidget);
+    expect(find.text('Enter pairing PIN'), findsOneWidget);
+  });
+
+  testWidgets('setup returns directly to account sign-in', (tester) async {
+    var installed = false;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: StreamHostSetup(
+          backend: HostSetupBackend(
+            status: () async =>
+                status(installed: installed, state: 'NeedsLogin'),
+            install: () async => installed = true,
+            signIn: () async {},
+            pair: () async {},
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Set up streaming'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sign in to Tailscale'), findsOneWidget);
+  });
+}

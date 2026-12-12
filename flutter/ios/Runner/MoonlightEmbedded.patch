@@ -87,7 +87,7 @@ index c71d7ab..ea5db0c 100644
      }
      
 diff --git a/Limelight/Input/ControllerSupport.h b/Limelight/Input/ControllerSupport.h
-index a805c67..b8dd059 100644
+index a805c67..67bfcc2 100644
 --- a/Limelight/Input/ControllerSupport.h
 +++ b/Limelight/Input/ControllerSupport.h
 @@ -26,6 +26,7 @@
@@ -98,11 +98,27 @@ index a805c67..b8dd059 100644
  -(Controller*) getOscController;
  
  -(void) updateLeftStick:(Controller*)controller x:(short)x y:(short)y;
+@@ -50,4 +51,7 @@
+ 
+ -(NSUInteger) getConnectedGamepadCount;
+ 
++// Whether GCMouse has delivered mouse button events since a mouse was last disconnected
++-(BOOL) hasReceivedMouseButtonEvents;
++
+ @end
 diff --git a/Limelight/Input/ControllerSupport.m b/Limelight/Input/ControllerSupport.m
-index 19d1315..d839e46 100644
+index 19d1315..17fa63c 100644
 --- a/Limelight/Input/ControllerSupport.m
 +++ b/Limelight/Input/ControllerSupport.m
-@@ -46,6 +46,7 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
+@@ -31,6 +31,7 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
+     NSMutableDictionary *_controllers;
+     id<ControllerSupportDelegate> _delegate;
+     
++    BOOL _receivedMouseButtonEvents;
+     float accumulatedDeltaX;
+     float accumulatedDeltaY;
+     float accumulatedScrollX;
+@@ -46,6 +47,7 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
      char _controllerNumbers;
      bool _multiController;
      bool _swapABXYButtons;
@@ -110,7 +126,7 @@ index 19d1315..d839e46 100644
  }
  
  // UPDATE_BUTTON_FLAG(controller, flag, pressed)
-@@ -321,11 +322,29 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
+@@ -321,11 +323,29 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
      return (_multiController ? _controllerNumbers : 1) | (_oscEnabled ? 1 : 0);
  }
  
@@ -140,7 +156,36 @@ index 19d1315..d839e46 100644
      @synchronized(controller) {
          // Handle Start+Select+L1+R1 gamepad quit combo
          if (controller.lastButtonFlags == (PLAY_FLAG | BACK_FLAG | LB_FLAG | RB_FLAG)) {
-@@ -1056,7 +1075,8 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
+@@ -863,23 +883,28 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
+     };
+     
+     mouse.mouseInput.leftButton.pressedChangedHandler = ^(GCControllerButtonInput * _Nonnull button, float value, BOOL pressed) {
++        self->_receivedMouseButtonEvents = YES;
+         LiSendMouseButtonEvent(pressed ? BUTTON_ACTION_PRESS : BUTTON_ACTION_RELEASE, BUTTON_LEFT);
+     };
+     mouse.mouseInput.middleButton.pressedChangedHandler = ^(GCControllerButtonInput * _Nonnull button, float value, BOOL pressed) {
++        self->_receivedMouseButtonEvents = YES;
+         LiSendMouseButtonEvent(pressed ? BUTTON_ACTION_PRESS : BUTTON_ACTION_RELEASE, BUTTON_MIDDLE);
+     };
+     mouse.mouseInput.rightButton.pressedChangedHandler = ^(GCControllerButtonInput * _Nonnull button, float value, BOOL pressed) {
++        self->_receivedMouseButtonEvents = YES;
+         LiSendMouseButtonEvent(pressed ? BUTTON_ACTION_PRESS : BUTTON_ACTION_RELEASE, BUTTON_RIGHT);
+     };
+     
+     if (mouse.mouseInput.auxiliaryButtons != nil) {
+         if (mouse.mouseInput.auxiliaryButtons.count >= 1) {
+             mouse.mouseInput.auxiliaryButtons[0].pressedChangedHandler = ^(GCControllerButtonInput * _Nonnull button, float value, BOOL pressed) {
++                self->_receivedMouseButtonEvents = YES;
+                 LiSendMouseButtonEvent(pressed ? BUTTON_ACTION_PRESS : BUTTON_ACTION_RELEASE, BUTTON_X1);
+             };
+         }
+         if (mouse.mouseInput.auxiliaryButtons.count >= 2) {
+             mouse.mouseInput.auxiliaryButtons[1].pressedChangedHandler = ^(GCControllerButtonInput * _Nonnull button, float value, BOOL pressed) {
++                self->_receivedMouseButtonEvents = YES;
+                 LiSendMouseButtonEvent(pressed ? BUTTON_ACTION_PRESS : BUTTON_ACTION_RELEASE, BUTTON_X2);
+             };
+         }
+@@ -1056,7 +1081,8 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
      
      DataManager* dataMan = [[DataManager alloc] init];
      TemporarySettings* settings = [dataMan getSettings];
@@ -150,6 +195,26 @@ index 19d1315..d839e46 100644
      
      // Even if no gamepads are present, we will always count one if OSC is enabled,
      // or it's set to auto and no keyboard or mouse is present. Absolute touch mode
+@@ -1068,6 +1094,11 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
+     return mask;
+ }
+ 
++-(BOOL) hasReceivedMouseButtonEvents
++{
++    return _receivedMouseButtonEvents;
++}
++
+ -(NSUInteger) getConnectedGamepadCount
+ {
+     return _controllers.count;
+@@ -1199,6 +1230,7 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
+             
+             // Unregister for mouse events
+             [self unregisterMouseCallbacks: mouse];
++            self->_receivedMouseButtonEvents = NO;
+ 
+             // Re-evaluate the on-screen control mode
+             [self updateAutoOnScreenControlMode];
 diff --git a/Limelight/Input/KeyboardSupport.h b/Limelight/Input/KeyboardSupport.h
 index 6cecb4d..cdf4311 100644
 --- a/Limelight/Input/KeyboardSupport.h
@@ -307,7 +372,7 @@ index 29997de..b307a76 100644
  
  @end
 diff --git a/Limelight/Input/OnScreenControls.m b/Limelight/Input/OnScreenControls.m
-index 846492a..a4475be 100644
+index 846492a..d4005ea 100644
 --- a/Limelight/Input/OnScreenControls.m
 +++ b/Limelight/Input/OnScreenControls.m
 @@ -10,6 +10,7 @@
@@ -578,11 +643,123 @@ index 846492a..a4475be 100644
      // Dynamically evaluate deadzones based on the controls
      // on screen at the time
      if (_leftButton.superlayer != nil && [self isDpadDeadZone:touch]) {
+@@ -891,70 +1049,70 @@ static float L3_Y;
+ 
+ - (BOOL) isDpadDeadZone:(UITouch*) touch {
+     return [self isDeadZone:touch
+-                     startX:_view.frame.origin.x
++                     startX:_view.bounds.origin.x
+                      startY:_upButton.frame.origin.y
+                        endX:_rightButton.frame.origin.x + _rightButton.frame.size.width
+-                       endY:_view.frame.origin.y + _view.frame.size.height];
++                       endY:_view.bounds.origin.y + _view.bounds.size.height];
+ }
+ 
+ - (BOOL) isAbxyDeadZone:(UITouch*) touch {
+     return [self isDeadZone:touch
+                      startX:_xButton.frame.origin.x
+                      startY:_yButton.frame.origin.y
+-                       endX:_view.frame.origin.x + _view.frame.size.width
+-                       endY:_view.frame.origin.y + _view.frame.size.height];
++                       endX:_view.bounds.origin.x + _view.bounds.size.width
++                       endY:_view.bounds.origin.y + _view.bounds.size.height];
+ }
+ 
+ - (BOOL) isBumperDeadZone:(UITouch*) touch {
+     return [self isDeadZone:touch
+-                     startX:_view.frame.origin.x
++                     startX:_view.bounds.origin.x
+                      startY:_l2Button.frame.origin.y + _l2Button.frame.size.height
+                        endX:_l1Button.frame.origin.x + _l1Button.frame.size.width
+                        endY:_upButton.frame.origin.y]
+     || [self isDeadZone:touch
+                  startX:_r2Button.frame.origin.x
+                  startY:_r2Button.frame.origin.y + _r2Button.frame.size.height
+-                   endX:_view.frame.origin.x + _view.frame.size.width
++                   endX:_view.bounds.origin.x + _view.bounds.size.width
+                    endY:_yButton.frame.origin.y];
+ }
+ 
+ - (BOOL) isTriggerDeadZone:(UITouch*) touch {
+     return [self isDeadZone:touch
+-                     startX:_view.frame.origin.x
++                     startX:_view.bounds.origin.x
+                      startY:_l2Button.frame.origin.y
+                        endX:_l2Button.frame.origin.x + _l2Button.frame.size.width
+-                       endY:_view.frame.origin.y + _view.frame.size.height]
++                       endY:_view.bounds.origin.y + _view.bounds.size.height]
+     || [self isDeadZone:touch
+                  startX:_r2Button.frame.origin.x
+                  startY:_r2Button.frame.origin.y
+-                   endX:_view.frame.origin.x + _view.frame.size.width
+-                   endY:_view.frame.origin.y + _view.frame.size.height];
++                   endX:_view.bounds.origin.x + _view.bounds.size.width
++                   endY:_view.bounds.origin.y + _view.bounds.size.height];
+ }
+ 
+ - (BOOL) isL3R3DeadZone:(UITouch*) touch {
+     return [self isDeadZone:touch
+-                     startX:_view.frame.origin.x
++                     startX:_view.bounds.origin.x
+                      startY:_l3Button.frame.origin.y
+-                       endX:_view.frame.origin.x
+-                       endY:_view.frame.origin.y + _view.frame.size.height]
++                       endX:_l3Button.frame.origin.x + _l3Button.frame.size.width
++                       endY:_view.bounds.origin.y + _view.bounds.size.height]
+     || [self isDeadZone:touch
+                  startX:_r3Button.frame.origin.x
+                  startY:_r3Button.frame.origin.y
+-                   endX:_view.frame.origin.x + _view.frame.size.width
+-                   endY:_view.frame.origin.y + _view.frame.size.height];
++                   endX:_view.bounds.origin.x + _view.bounds.size.width
++                   endY:_view.bounds.origin.y + _view.bounds.size.height];
+ }
+ 
+ - (BOOL) isStartSelectDeadZone:(UITouch*) touch {
+     return [self isDeadZone:touch
+                      startX:_startButton.frame.origin.x
+                      startY:_startButton.frame.origin.y
+-                       endX:_view.frame.origin.x + _view.frame.size.width
+-                       endY:_view.frame.origin.y + _view.frame.size.height]
++                       endX:_view.bounds.origin.x + _view.bounds.size.width
++                       endY:_view.bounds.origin.y + _view.bounds.size.height]
+     || [self isDeadZone:touch
+-                 startX:_view.frame.origin.x
++                 startX:_view.bounds.origin.x
+                  startY:_selectButton.frame.origin.y
+                    endX:_selectButton.frame.origin.x + _selectButton.frame.size.width
+-                   endY:_view.frame.origin.y + _view.frame.size.height];
++                   endY:_view.bounds.origin.y + _view.bounds.size.height];
+ }
+ 
+ - (BOOL) isStickDeadZone:(UITouch*) touch {
+@@ -962,12 +1120,12 @@ static float L3_Y;
+                      startX:_leftStickBackground.frame.origin.x - 15
+                      startY:_leftStickBackground.frame.origin.y - 15
+                        endX:_leftStickBackground.frame.origin.x + _leftStickBackground.frame.size.width + 15
+-                       endY:_view.frame.origin.y + _view.frame.size.height]
++                       endY:_view.bounds.origin.y + _view.bounds.size.height]
+     || [self isDeadZone:touch
+                  startX:_rightStickBackground.frame.origin.x - 15
+                  startY:_rightStickBackground.frame.origin.y - 15
+                    endX:_rightStickBackground.frame.origin.x + _rightStickBackground.frame.size.width + 15
+-                   endY:_view.frame.origin.y + _view.frame.size.height];
++                   endY:_view.bounds.origin.y + _view.bounds.size.height];
+ }
+ 
+ - (BOOL) isDeadZone:(UITouch*) touch startX:(float)deadZoneStartX startY:(float)deadZoneStartY endX:(float)deadZoneEndX endY:(float)deadZoneEndY {
 diff --git a/Limelight/Input/StreamView.h b/Limelight/Input/StreamView.h
-index 9f50010..913ec30 100644
+index 9f50010..3614a7a 100644
 --- a/Limelight/Input/StreamView.h
 +++ b/Limelight/Input/StreamView.h
-@@ -29,6 +29,9 @@
+@@ -24,13 +24,20 @@
+ @interface StreamView : UIView <X1KitMouseDelegate, UITextFieldDelegate, UIPointerInteractionDelegate>
+ #endif
+ 
++@property(nonatomic) NSInteger matchDeskVideoScale;
++- (CGSize)getVideoAreaSize;
+ - (void) setupStreamView:(ControllerSupport*)controllerSupport
+      interactionDelegate:(id<UserInteractionDelegate>)interactionDelegate
                    config:(StreamConfiguration*)streamConfig;
  - (void) showOnScreenControls;
  - (OnScreenControlsLevel) getCurrentOscState;
@@ -591,13 +768,17 @@ index 9f50010..913ec30 100644
 +- (void)matchDeskReleaseInputs;
  
  #if !TARGET_OS_TV
++@property(nonatomic) BOOL matchDeskNativePencil;
++- (void)matchDeskShowKeyboard;
  - (void) updateCursorLocation:(CGPoint)location isMouse:(BOOL)isMouse;
+ #endif
+ 
 diff --git a/Limelight/Input/MatchDeskPenInput.h b/Limelight/Input/MatchDeskPenInput.h
 new file mode 100644
-index 0000000..5b03537
+index 0000000..2a66dd9
 --- /dev/null
 +++ b/Limelight/Input/MatchDeskPenInput.h
-@@ -0,0 +1,112 @@
+@@ -0,0 +1,143 @@
 +#pragma once
 +
 +#include <Limelight.h>
@@ -619,6 +800,37 @@ index 0000000..5b03537
 +    float x;
 +    float y;
 +} MatchDeskPenState;
++
++typedef enum {
++    MatchDeskPencilPointerIgnore,
++    MatchDeskPencilPointerMove,
++    MatchDeskPencilPointerPress,
++    MatchDeskPencilPointerRelease,
++    MatchDeskPencilPointerCancel,
++} MatchDeskPencilPointerAction;
++
++static inline bool MatchDeskPencilUsesPointer(bool embedded, bool nativePencil, bool pointerPressed,
++                                             uint32_t hostFeatures) {
++    // This flag covers both touchscreens and pens. Desktop clicks default to mouse input.
++    return embedded && (pointerPressed || !nativePencil || !(hostFeatures & LI_FF_PEN_TOUCH_EVENTS));
++}
++
++static inline MatchDeskPencilPointerAction MatchDeskPencilPointerActionForEvent(bool pressed, uint8_t event) {
++    switch (event) {
++        case LI_TOUCH_EVENT_HOVER:
++            return pressed ? MatchDeskPencilPointerIgnore : MatchDeskPencilPointerMove;
++        case LI_TOUCH_EVENT_DOWN:
++            return MatchDeskPencilPointerPress;
++        case LI_TOUCH_EVENT_MOVE:
++            return pressed ? MatchDeskPencilPointerMove : MatchDeskPencilPointerIgnore;
++        case LI_TOUCH_EVENT_UP:
++            return pressed ? MatchDeskPencilPointerRelease : MatchDeskPencilPointerIgnore;
++        case LI_TOUCH_EVENT_CANCEL:
++            return pressed ? MatchDeskPencilPointerCancel : MatchDeskPencilPointerIgnore;
++        default:
++            return MatchDeskPencilPointerIgnore;
++    }
++}
 +
 +static const double MatchDeskPenPi = 3.14159265358979323846;
 +
@@ -710,11 +922,97 @@ index 0000000..5b03537
 +        state->releasePending = false;
 +    }
 +}
+diff --git a/Limelight/Input/KeyboardInputField.h b/Limelight/Input/KeyboardInputField.h
+index eff86eb..00988c1 100644
+--- a/Limelight/Input/KeyboardInputField.h
++++ b/Limelight/Input/KeyboardInputField.h
+@@ -12,6 +12,10 @@ NS_ASSUME_NONNULL_BEGIN
+ 
+ @interface KeyboardInputField : UITextField
+ 
++@property (nonatomic, readonly) BOOL matchDeskIsComposing;
++#if !TARGET_OS_TV
++- (void)matchDeskDisableScribble;
++#endif
+ 
+ @end
+ 
+diff --git a/Limelight/Input/KeyboardInputField.m b/Limelight/Input/KeyboardInputField.m
+index 2fb0e73..7a4cf85 100644
+--- a/Limelight/Input/KeyboardInputField.m
++++ b/Limelight/Input/KeyboardInputField.m
+@@ -7,8 +7,65 @@
+ //
+ 
+ #import "KeyboardInputField.h"
++#import <dispatch/dispatch.h>
+ 
+-@implementation KeyboardInputField
++#if !TARGET_OS_TV
++@interface KeyboardInputField () <UIScribbleInteractionDelegate>
++@end
++#endif
++
++@implementation KeyboardInputField {
++    BOOL updatingMarkedText;
++    BOOL pendingMarkedTextUpdate;
++}
++
++#if !TARGET_OS_TV
++- (void)matchDeskDisableScribble {
++    if (@available(iOS 14.0, *)) {
++        [self addInteraction:[[UIScribbleInteraction alloc] initWithDelegate:self]];
++    }
++}
++
++- (BOOL)scribbleInteraction:(UIScribbleInteraction *)interaction shouldBeginAtLocation:(CGPoint)location API_AVAILABLE(ios(14.0)) {
++    return NO;
++}
++#endif
++
++- (BOOL)matchDeskIsComposing {
++    return updatingMarkedText || pendingMarkedTextUpdate || self.markedTextRange != nil;
++}
++
++- (void)notifyAfterMarkedTextUpdate {
++    // UIKit may unmark the old candidate before replacing it with the committed text.
++    pendingMarkedTextUpdate = YES;
++    dispatch_async(dispatch_get_main_queue(), ^{
++        self->pendingMarkedTextUpdate = NO;
++        if (self.isFirstResponder && !self.matchDeskIsComposing) {
++            [self sendActionsForControlEvents:UIControlEventEditingChanged];
++        }
++    });
++}
++
++- (void)setMarkedText:(NSString *)text selectedRange:(NSRange)selection {
++    BOOL wasUpdatingMarkedText = updatingMarkedText;
++    updatingMarkedText = YES;
++    [super setMarkedText:text selectedRange:selection];
++    updatingMarkedText = wasUpdatingMarkedText;
++    if (!self.matchDeskIsComposing) {
++        [self notifyAfterMarkedTextUpdate];
++    }
++}
++
++- (void)unmarkText {
++    BOOL hadMarkedText = self.markedTextRange != nil;
++    BOOL wasUpdatingMarkedText = updatingMarkedText;
++    updatingMarkedText = YES;
++    [super unmarkText];
++    updatingMarkedText = wasUpdatingMarkedText;
++    if (hadMarkedText && !self.matchDeskIsComposing) {
++        [self notifyAfterMarkedTextUpdate];
++    }
++}
+ 
+ - (UIEditingInteractionConfiguration) editingInteractionConfiguration {
+     // Suppress the Undo menu that appears with a 3 finger tap
 diff --git a/Limelight/Input/StreamView.m b/Limelight/Input/StreamView.m
-index 7dedeb3..ad32d2f 100644
+index 7dedeb3..9a9d8cd 100644
 --- a/Limelight/Input/StreamView.m
 +++ b/Limelight/Input/StreamView.m
-@@ -14,6 +14,10 @@
+@@ -14,17 +14,41 @@
  #import "RelativeTouchHandler.h"
  #import "AbsoluteTouchHandler.h"
  #import "KeyboardInputField.h"
@@ -725,7 +1023,25 @@ index 7dedeb3..ad32d2f 100644
  
  static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
  
-@@ -25,6 +29,12 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
++static void sendLowLevelKeyEvent(struct KeyEvent event) {
++    // Hold Shift across the key press when it is needed for the typed character.
++    if (event.modifier != 0) {
++        LiSendKeyboardEvent(event.modifierKeycode, KEY_ACTION_DOWN, event.modifier);
++    }
++    LiSendKeyboardEvent2(event.keycode, KEY_ACTION_DOWN, event.modifier, SS_KBE_FLAG_NON_NORMALIZED);
++    usleep(50 * 1000);
++    LiSendKeyboardEvent2(event.keycode, KEY_ACTION_UP, event.modifier, SS_KBE_FLAG_NON_NORMALIZED);
++    if (event.modifier != 0) {
++        LiSendKeyboardEvent(event.modifierKeycode, KEY_ACTION_UP, event.modifier);
++    }
++}
++
+ @implementation StreamView {
+     OnScreenControls* onScreenControls;
+     
+     KeyboardInputField* keyInputField;
+-    BOOL isInputingText;
++    dispatch_queue_t softKeyboardQueue;
      NSMutableSet* keysDown;
      
      float streamAspectRatio;
@@ -734,16 +1050,56 @@ index 7dedeb3..ad32d2f 100644
 +    NSMutableSet<NSNumber *> *matchDeskPhysicalKeysDown;
 +#if !TARGET_OS_TV
 +    MatchDeskPenState pencilState;
++    BOOL pencilPointerDown;
 +#endif
      
      // iOS 13.4 mouse support
      NSInteger lastMouseButtonMask;
-@@ -75,7 +85,13 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -40,6 +64,7 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+     UIResponder* touchHandler;
+     
+     id<UserInteractionDelegate> interactionDelegate;
++    __weak ControllerSupport* controllerSupport;
+     NSTimer* interactionTimer;
+     BOOL hasUserInteracted;
+     
+@@ -50,16 +75,20 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+      interactionDelegate:(id<UserInteractionDelegate>)interactionDelegate
+                   config:(StreamConfiguration*)streamConfig {
+     self->interactionDelegate = interactionDelegate;
++    self->controllerSupport = controllerSupport;
+     self->streamAspectRatio = (float)streamConfig.width / (float)streamConfig.height;
+     
+     TemporarySettings* settings = [[[DataManager alloc] init] getSettings];
+     
+     keysDown = [[NSMutableSet alloc] init];
++    softKeyboardQueue = dispatch_queue_create("com.matchdesk.soft-keyboard", DISPATCH_QUEUE_SERIAL);
+     keyInputField = [[KeyboardInputField alloc] initWithFrame:CGRectZero];
+     [keyInputField setKeyboardType:UIKeyboardTypeDefault];
+     [keyInputField setAutocorrectionType:UITextAutocorrectionTypeNo];
+     [keyInputField setAutocapitalizationType:UITextAutocapitalizationTypeNone];
+     [keyInputField setSpellCheckingType:UITextSpellCheckingTypeNo];
++    keyInputField.delegate = self;
++    [keyInputField addTarget:self action:@selector(onKeyboardPressed:) forControlEvents:UIControlEventEditingChanged];
+     [self addSubview:keyInputField];
+     
+ #if TARGET_OS_TV
+@@ -75,7 +104,23 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
      }
      
      onScreenControls = [[OnScreenControls alloc] initWithView:self controllerSup:controllerSupport streamConfig:streamConfig];
 -    OnScreenControlsLevel level = (OnScreenControlsLevel)[settings.onscreenControls integerValue];
 +    matchDeskEmbedded = streamConfig.matchDeskTouchProfileKey != nil;
++    if (matchDeskEmbedded) {
++        self.clipsToBounds = YES;
++        self.matchDeskVideoScale = [NSUserDefaults.standardUserDefaults integerForKey:@"MatchDesk.VideoScale"];
++    }
++#if !TARGET_OS_TV
++    _matchDeskNativePencil = [NSUserDefaults.standardUserDefaults boolForKey:@"MatchDesk.NativePencil"];
++    if (matchDeskEmbedded && UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad) {
++        [keyInputField matchDeskDisableScribble];
++    }
++#endif
 +    matchDeskSwapCommandControl = streamConfig.matchDeskSwapCommandControl;
 +    if (matchDeskEmbedded) {
 +        matchDeskPhysicalKeysDown = [NSMutableSet set];
@@ -753,7 +1109,15 @@ index 7dedeb3..ad32d2f 100644
      if (settings.absoluteTouchMode) {
          Log(LOG_I, @"On-screen controls disabled in absolute touch mode");
          [onScreenControls setLevel:OnScreenControlsLevelOff];
-@@ -176,6 +192,68 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -112,6 +157,7 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+     if (@available(iOS 16.1, *)) {
+         UIHoverGestureRecognizer *stylusHoverRecognizer = [[UIHoverGestureRecognizer alloc] initWithTarget:self action:@selector(sendStylusHoverEvent:)];
+         stylusHoverRecognizer.allowedTouchTypes = @[@(UITouchTypePencil)];
++        stylusHoverRecognizer.cancelsTouchesInView = !matchDeskEmbedded;
+         [self addGestureRecognizer:stylusHoverRecognizer];
+     }
+ #endif
+@@ -176,12 +222,77 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
      }
  }
  
@@ -776,7 +1140,6 @@ index 7dedeb3..ad32d2f 100644
 +    [self matchDeskReleaseTouches];
 +    [touchHandler touchesCancelled:[NSSet set] withEvent:nil];
 +    [keyInputField resignFirstResponder];
-+    isInputingText = NO;
 +    for (NSNumber *keyCode in matchDeskPhysicalKeysDown) {
 +        LiSendKeyboardEvent(keyCode.shortValue, KEY_ACTION_UP, 0);
 +    }
@@ -820,9 +1183,23 @@ index 7dedeb3..ad32d2f 100644
 +}
 +
  - (CGSize) getVideoAreaSize {
-     if (self.bounds.size.width > self.bounds.size.height * streamAspectRatio) {
-         return CGSizeMake(self.bounds.size.height * streamAspectRatio, self.bounds.size.height);
-@@ -221,23 +299,55 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+-    if (self.bounds.size.width > self.bounds.size.height * streamAspectRatio) {
+-        return CGSizeMake(self.bounds.size.height * streamAspectRatio, self.bounds.size.height);
+-    } else {
+-        return CGSizeMake(self.bounds.size.width, self.bounds.size.width / streamAspectRatio);
++    CGSize size = self.bounds.size;
++    if (self.matchDeskVideoScale == 2 || streamAspectRatio <= 0 || size.width <= 0 || size.height <= 0) {
++        return size;
++    }
++    BOOL wider = size.width > size.height * streamAspectRatio;
++    if (wider != (self.matchDeskVideoScale == 1)) {
++        return CGSizeMake(size.height * streamAspectRatio, size.height);
+     }
++    return CGSizeMake(size.width, size.width / streamAspectRatio);
+ }
+ 
+ - (CGPoint) adjustCoordinatesForVideoArea:(CGPoint)point {
+@@ -221,34 +332,123 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
  
  #if !TARGET_OS_TV
  
@@ -833,15 +1210,9 @@ index 7dedeb3..ad32d2f 100644
 -    int32_t rotationAngle = (azimuthAngle - M_PI_2) * (180.f / M_PI);
 -    if (rotationAngle < 0) {
 -        rotationAngle += 360;
-+- (void)matchDeskReleasePencil {
-+    uint8_t event = MatchDeskPenRequestRelease(&pencilState);
-+    if (event == MatchDeskPenNoRelease) {
-+        return;
-+    }
-+    int result = LiSendPenEvent(event, LI_TOOL_TYPE_PEN, 0, pencilState.x, pencilState.y,
-+                                0.0f, 0.0f, 0.0f, LI_ROT_UNKNOWN, LI_TILT_UNKNOWN);
-+    if (result == 0 || result == LI_ERR_UNSUPPORTED) {
-+        MatchDeskPenQueued(&pencilState, event, pencilState.x, pencilState.y);
++- (void)matchDeskReleasePencilPointer {
++    if (pencilPointerDown && LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_LEFT) == 0) {
++        pencilPointerDown = NO;
      }
 -    return (uint16_t)rotationAngle;
  }
@@ -852,6 +1223,31 @@ index 7dedeb3..ad32d2f 100644
 -    // Subtract the tilt angle from 90 to convert from iOS to Moonlight tilt conventions.
 -    uint8_t altitudeDegs = abs((int16_t)(altitudeAngle * (180.f / M_PI)));
 -    return 90 - MIN(90, altitudeDegs);
++- (void)setMatchDeskNativePencil:(BOOL)enabled {
++    [self matchDeskReleasePencil];
++    _matchDeskNativePencil = enabled;
++    [NSUserDefaults.standardUserDefaults setBool:enabled forKey:@"MatchDesk.NativePencil"];
+ }
+ 
+-- (BOOL)sendStylusEvent:(UITouch*)event {
+-    uint8_t type;
+-    
+-    // Don't touch stylus events if the host doesn't support them. We want to pass
+-    // them as normal touches for legacy hosts that don't understand pen events.
+-    if (!(LiGetHostFeatureFlags() & LI_FF_PEN_TOUCH_EVENTS)) {
++- (void)matchDeskReleasePencil {
++    [self matchDeskReleasePencilPointer];
++    uint8_t event = MatchDeskPenRequestRelease(&pencilState);
++    if (event == MatchDeskPenNoRelease) {
++        return;
++    }
++    int result = LiSendPenEvent(event, LI_TOOL_TYPE_PEN, 0, pencilState.x, pencilState.y,
++                                0.0f, 0.0f, 0.0f, LI_ROT_UNKNOWN, LI_TILT_UNKNOWN);
++    if (result == 0 || result == LI_ERR_UNSUPPORTED) {
++        MatchDeskPenQueued(&pencilState, event, pencilState.x, pencilState.y);
++    }
++}
++
 +- (BOOL)queuePencilEvent:(uint8_t)event location:(CGPoint)location
 +      pressureOrDistance:(float)pressureOrDistance rotation:(uint16_t)rotation tilt:(uint8_t)tilt {
 +    if (!self.userInteractionEnabled ||
@@ -881,18 +1277,74 @@ index 7dedeb3..ad32d2f 100644
 +                                pressureOrDistance, 0.0f, 0.0f, rotation, tilt);
 +    if (result == LI_ERR_UNSUPPORTED) {
 +        pencilState = (MatchDeskPenState){0};
-+        return NO;
-+    }
+         return NO;
+     }
+-    
 +    if (result == 0) {
 +        MatchDeskPenQueued(&pencilState, event, x, y);
 +    } else if (MatchDeskPenEndsInput(event)) {
 +        [self matchDeskReleasePencil];
 +    }
 +    return YES;
- }
- 
- - (BOOL)sendStylusEvent:(UITouch*)event {
-@@ -266,17 +376,20 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
++}
++
++- (void)sendMatchDeskPencilPointerEvent:(uint8_t)event location:(CGPoint)location {
++    MatchDeskPencilPointerAction action = MatchDeskPencilPointerActionForEvent(pencilPointerDown, event);
++    if (action == MatchDeskPencilPointerIgnore) {
++        return;
++    }
++    if (action == MatchDeskPencilPointerCancel || !self.userInteractionEnabled ||
++        UIApplication.sharedApplication.applicationState != UIApplicationStateActive) {
++        [self matchDeskReleasePencilPointer];
++        return;
++    }
++
++    CGSize size = [self getVideoAreaSize];
++    CGPoint point = [self adjustCoordinatesForVideoArea:location];
++    BOOL positioned = isfinite(size.width) && isfinite(size.height) &&
++        size.width >= 1 && size.height >= 1 && isfinite(point.x) && isfinite(point.y) &&
++        LiSendMousePositionEvent(point.x, point.y, size.width, size.height) == 0;
++    if (action == MatchDeskPencilPointerPress) {
++        [self matchDeskReleasePencilPointer];
++        if (positioned && !pencilPointerDown) {
++            pencilPointerDown = LiSendMouseButtonEvent(BUTTON_ACTION_PRESS, BUTTON_LEFT) == 0;
++        }
++    } else if (action == MatchDeskPencilPointerRelease) {
++        [self matchDeskReleasePencilPointer];
++    }
++}
++
++- (BOOL)matchDeskUsesPencilPointer {
++    return MatchDeskPencilUsesPointer(matchDeskEmbedded, self.matchDeskNativePencil,
++                                      pencilPointerDown, LiGetHostFeatureFlags());
++}
++
++- (void)sendMatchDeskPencilPointerContact:(UITouch *)touch type:(uint8_t)type location:(CGPoint)location {
++    if (!pencilPointerDown && self.userInteractionEnabled &&
++        UIApplication.sharedApplication.applicationState == UIApplicationStateActive) {
++        NSSet *touches = [NSSet setWithObject:touch];
++        switch (type) {
++            case LI_TOUCH_EVENT_DOWN:
++                if ([onScreenControls handleTouchDownEvent:touches]) return;
++                break;
++            case LI_TOUCH_EVENT_MOVE:
++                if ([onScreenControls handleTouchMovedEvent:touches]) return;
++                break;
++            case LI_TOUCH_EVENT_UP:
++            case LI_TOUCH_EVENT_CANCEL:
++                if ([onScreenControls handleTouchUpEvent:touches]) return;
++                break;
++        }
++    }
++    [self sendMatchDeskPencilPointerEvent:type location:location];
++}
++
++- (BOOL)sendStylusEvent:(UITouch*)event {
++    uint8_t type;
+     switch (event.phase) {
+         case UITouchPhaseBegan:
+             type = LI_TOUCH_EVENT_DOWN;
+@@ -266,14 +466,28 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
              return YES;
      }
  
@@ -904,24 +1356,32 @@ index 7dedeb3..ad32d2f 100644
 -                          0.0f, 0.0f,
 -                          [self getRotationFromAzimuthAngle:[event azimuthAngleInView:self]],
 -                          [self getTiltFromAltitudeAngle:event.altitudeAngle]) != LI_ERR_UNSUPPORTED;
++    CGPoint location = [event locationInView:self];
++    if ([self matchDeskUsesPencilPointer]) {
++        [self sendMatchDeskPencilPointerContact:event type:type location:location];
++        return YES;
++    }
++    if (!(LiGetHostFeatureFlags() & LI_FF_PEN_TOUCH_EVENTS)) {
++        return NO;
++    }
++
 +    const double altitude = event.altitudeAngle;
 +    const float pressure = MatchDeskPenEndsInput(type)
 +        ? 0.0f
 +        : MatchDeskPenPressure(event.force, event.maximumPossibleForce, altitude);
-+    return [self queuePencilEvent:type location:[event locationInView:self]
-+                pressureOrDistance:pressure
-+                          rotation:MatchDeskPenRotation([event azimuthAngleInView:self])
-+                              tilt:MatchDeskPenTilt(altitude)];
++    BOOL queued = [self queuePencilEvent:type location:location
++                     pressureOrDistance:pressure
++                               rotation:MatchDeskPenRotation([event azimuthAngleInView:self])
++                                   tilt:MatchDeskPenTilt(altitude)];
++    if (matchDeskEmbedded && !queued) {
++        [self sendMatchDeskPencilPointerContact:event type:type location:location];
++        return YES;
++    }
++    return queued;
  }
  
  - (void)sendStylusHoverEvent:(UIHoverGestureRecognizer*)gesture API_AVAILABLE(ios(13.0)) {
-+    if (!(LiGetHostFeatureFlags() & LI_FF_PEN_TOUCH_EVENTS)) {
-+        return;
-+    }
-     uint8_t type;
-     
-     switch (gesture.state) {
-@@ -286,6 +399,8 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -286,6 +500,8 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
              break;
  
          case UIGestureRecognizerStateEnded:
@@ -930,13 +1390,21 @@ index 7dedeb3..ad32d2f 100644
              type = LI_TOUCH_EVENT_HOVER_LEAVE;
              break;
  
-@@ -293,13 +408,10 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -293,13 +509,18 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
              return;
      }
  
 -    CGPoint location = [self adjustCoordinatesForVideoArea:[gesture locationInView:self]];
 -    CGSize videoSize = [self getVideoAreaSize];
 -    
++    if ([self matchDeskUsesPencilPointer]) {
++        [self sendMatchDeskPencilPointerEvent:type location:[gesture locationInView:self]];
++        return;
++    }
++    if (!(LiGetHostFeatureFlags() & LI_FF_PEN_TOUCH_EVENTS)) {
++        return;
++    }
++
      float distance = 0.0f;
  #if defined(__IPHONE_16_1) || defined(__TVOS_16_1)
      if (@available(iOS 16.1, *)) {
@@ -945,7 +1413,7 @@ index 7dedeb3..ad32d2f 100644
      }
  #endif
      
-@@ -307,13 +419,13 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -307,13 +528,13 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
      uint8_t tiltAngle = LI_TILT_UNKNOWN;
  #if defined(__IPHONE_16_4) || defined(__TVOS_16_4)
      if (@available(iOS 16.4, *)) {
@@ -963,7 +1431,111 @@ index 7dedeb3..ad32d2f 100644
  }
  
  #endif
-@@ -475,39 +587,28 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -352,44 +573,50 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+         [touchHandler touchesBegan:touches withEvent:event];
+         
+         if ([[event allTouches] count] == 3) {
+-            if (isInputingText) {
+-                Log(LOG_D, @"Closing the keyboard");
++            if (keyInputField.isFirstResponder) {
+                 [keyInputField resignFirstResponder];
+-                isInputingText = false;
+             } else {
+-                Log(LOG_D, @"Opening the keyboard");
+-                // Prepare the textbox used to capture keyboard events.
+-                keyInputField.delegate = self;
+-                keyInputField.text = @"0";
+-#if !TARGET_OS_TV
+-                // Prepare the toolbar above the keyboard for more options
+-                UIToolbar *customToolbarView = [[UIToolbar alloc] initWithFrame:CGRectMake(0, 0, self.bounds.size.width, 44)];
+-                
+-                UIBarButtonItem *doneBarButton = [self createButtonWithImageNamed:@"DoneIcon.png" backgroundColor:[UIColor clearColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x00 isToggleable:NO];
+-                UIBarButtonItem *windowsBarButton = [self createButtonWithImageNamed:@"WindowsIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x5B isToggleable:YES];
+-                UIBarButtonItem *tabBarButton = [self createButtonWithImageNamed:@"TabIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x09 isToggleable:NO];
+-                UIBarButtonItem *shiftBarButton = [self createButtonWithImageNamed:@"ShiftIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0xA0 isToggleable:YES];
+-                UIBarButtonItem *escapeBarButton = [self createButtonWithImageNamed:@"EscapeIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x1B isToggleable:NO];
+-                UIBarButtonItem *controlBarButton = [self createButtonWithImageNamed:@"ControlIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0xA2 isToggleable:YES];
+-                UIBarButtonItem *altBarButton = [self createButtonWithImageNamed:@"AltIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0xA4 isToggleable:YES];
+-                UIBarButtonItem *deleteBarButton = [self createButtonWithImageNamed:@"DeleteIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x2E isToggleable:NO];
+-                UIBarButtonItem *flexibleSpace = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil];
+-                
+-                [customToolbarView setItems:[NSArray arrayWithObjects:doneBarButton, windowsBarButton, escapeBarButton, tabBarButton, shiftBarButton, controlBarButton, altBarButton, deleteBarButton, flexibleSpace, nil]];
+-                keyInputField.inputAccessoryView = customToolbarView;
+-#endif
+-                [keyInputField becomeFirstResponder];
+-                [keyInputField addTarget:self action:@selector(onKeyboardPressed:) forControlEvents:UIControlEventEditingChanged];
+-                
+-                // Undo causes issues for our state management, so turn it off
+-                [keyInputField.undoManager disableUndoRegistration];
+-                
+-                isInputingText = true;
++                [self showSoftwareKeyboard];
+             }
+         }
+     }
+ }
+ 
++#if !TARGET_OS_TV
++- (void)matchDeskShowKeyboard {
++    [self showSoftwareKeyboard];
++}
++#endif
++
++- (void)showSoftwareKeyboard {
++    if (keyInputField.isFirstResponder) {
++        [keyInputField reloadInputViews];
++        return;
++    }
++    keyInputField.text = @"0";
++#if !TARGET_OS_TV
++    // Prepare the toolbar above the keyboard for more options
++    UIToolbar *customToolbarView = [[UIToolbar alloc] initWithFrame:CGRectMake(0, 0, self.bounds.size.width, 44)];
++
++    UIBarButtonItem *doneBarButton = [self createButtonWithImageNamed:@"DoneIcon.png" backgroundColor:[UIColor clearColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x00 isToggleable:NO];
++    UIBarButtonItem *windowsBarButton = [self createButtonWithImageNamed:@"WindowsIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x5B isToggleable:YES];
++    UIBarButtonItem *tabBarButton = [self createButtonWithImageNamed:@"TabIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x09 isToggleable:NO];
++    UIBarButtonItem *shiftBarButton = [self createButtonWithImageNamed:@"ShiftIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0xA0 isToggleable:YES];
++    UIBarButtonItem *escapeBarButton = [self createButtonWithImageNamed:@"EscapeIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x1B isToggleable:NO];
++    UIBarButtonItem *controlBarButton = [self createButtonWithImageNamed:@"ControlIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0xA2 isToggleable:YES];
++    UIBarButtonItem *altBarButton = [self createButtonWithImageNamed:@"AltIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0xA4 isToggleable:YES];
++    UIBarButtonItem *deleteBarButton = [self createButtonWithImageNamed:@"DeleteIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x2E isToggleable:NO];
++    UIBarButtonItem *flexibleSpace = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil];
++
++    [customToolbarView setItems:[NSArray arrayWithObjects:doneBarButton, windowsBarButton, escapeBarButton, tabBarButton, shiftBarButton, controlBarButton, altBarButton, deleteBarButton, flexibleSpace, nil]];
++    keyInputField.inputAccessoryView = customToolbarView;
++#endif
++    if ([keyInputField becomeFirstResponder]) {
++        // Undo cannot restore text already sent to the host.
++        [keyInputField.undoManager disableUndoRegistration];
++    }
++}
++
+ - (UIBarButtonItem *)createButtonWithImageNamed:(NSString *)imageName backgroundColor:(UIColor *)backgroundColor target:(id)target action:(SEL)action keyCode:(NSInteger)keyCode isToggleable:(BOOL)isToggleable {
+     UIImage *image = [UIImage imageNamed:imageName];
+     UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
+@@ -426,7 +653,6 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+     // Close keyboard if done button clicked
+     if (!keyCode) {
+         [keyInputField resignFirstResponder];
+-        isInputingText = false;
+     }
+     else {
+         // Send key press event using keyCode parameter, toggle if necessary
+@@ -453,7 +679,12 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+         UITouch* touch = [touches anyObject];
+         if (touch.type == UITouchTypeIndirectPointer) {
+             if (@available(iOS 14.0, *)) {
+-                if ([GCMouse current] != nil) {
++                // iPhone only supports mice through AssistiveTouch, which doesn't always
++                // give us the mouse buttons through GCMouse. Use these button events until
++                // GCMouse delivers one, so each click isn't sent to the host twice.
++                if ([GCMouse current] != nil &&
++                    ([UIDevice currentDevice].userInterfaceIdiom != UIUserInterfaceIdiomPhone ||
++                     [controllerSupport hasReceivedMouseButtonEvents])) {
+                     // We'll handle this with GCMouse. Do nothing here.
+                     return YES;
+                 }
+@@ -475,39 +706,28 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
                  normalizedButtonMask = event.buttonMask;
              }
              
@@ -1017,7 +1589,7 @@ index 7dedeb3..ad32d2f 100644
  - (void)touchesMoved:(NSSet *)touches withEvent:(UIEvent *)event {
  #if !TARGET_OS_TV
      if (@available(iOS 13.4, *)) {
-@@ -547,44 +648,46 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -547,44 +767,46 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
      }
  }
  
@@ -1088,6 +1660,115 @@ index 7dedeb3..ad32d2f 100644
  - (void)touchesEnded:(NSSet *)touches withEvent:(UIEvent *)event {
      if ([self handleMouseButtonEvent:BUTTON_ACTION_RELEASE
                            forTouches:touches
+@@ -615,6 +837,16 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+ }
+ 
+ - (void)touchesCancelled:(NSSet *)touches withEvent:(UIEvent *)event {
++#if !TARGET_OS_TV
++    if (@available(iOS 13.4, *)) {
++        UITouch *touch = touches.anyObject;
++        if (touches.count == 1 && touch.type == UITouchTypePencil &&
++            [self matchDeskUsesPencilPointer]) {
++            [self sendStylusEvent:touch];
++            return;
++        }
++    }
++#endif
+     [touchHandler touchesCancelled:touches withEvent:event];
+     [self handleMouseButtonEvent:BUTTON_ACTION_RELEASE
+                       forTouches:touches
+@@ -659,19 +891,19 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+                           defaultRegion:(UIPointerRegion *)defaultRegion API_AVAILABLE(ios(13.4)) {
+     if (@available(iOS 14.0, *)) {
+         if ([GCMouse current] != nil) {
+-            // We'll handle this with GCMouse. Do nothing here.
++            // We'll handle this with GCMouse. On iPhone, the system pointer comes from
++            // AssistiveTouch, so keep it hidden over the stream (see styleForRegion)
++            // instead of showing it in addition to the host's cursor.
++            if ([UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPhone) {
++                return [UIPointerRegion regionWithRect:self.bounds identifier:nil];
++            }
+             return nil;
+         }
+     }
+     
+     // This logic mimics what iOS does with AVLayerVideoGravityResizeAspect
+-    CGSize videoSize;
++    CGSize videoSize = [self getVideoAreaSize];
+     CGPoint videoOrigin;
+-    if (self.bounds.size.width > self.bounds.size.height * streamAspectRatio) {
+-        videoSize = CGSizeMake(self.bounds.size.height * streamAspectRatio, self.bounds.size.height);
+-    } else {
+-        videoSize = CGSizeMake(self.bounds.size.width, self.bounds.size.width / streamAspectRatio);
+-    }
+     videoOrigin = CGPointMake(self.bounds.size.width / 2 - videoSize.width / 2,
+                               self.bounds.size.height / 2 - videoSize.height / 2);
+     
+@@ -772,10 +1004,13 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+ }
+ 
+ - (BOOL)textFieldShouldReturn:(UITextField *)textField {
+-    // This method is called when the "Return" key is pressed.
+-    LiSendKeyboardEvent(0x0d, KEY_ACTION_DOWN, 0);
+-    usleep(50 * 1000);
+-    LiSendKeyboardEvent(0x0d, KEY_ACTION_UP, 0);
++    if (!keyInputField.matchDeskIsComposing) {
++        dispatch_async(softKeyboardQueue, ^{
++            LiSendKeyboardEvent(0x0d, KEY_ACTION_DOWN, 0);
++            usleep(50 * 1000);
++            LiSendKeyboardEvent(0x0d, KEY_ACTION_UP, 0);
++        });
++    }
+     return NO;
+ }
+ 
+@@ -786,9 +1021,15 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+     [keysDown removeAllObjects];
+ }
+ 
+-- (void)onKeyboardPressed:(UITextField *)textField {
++- (void)onKeyboardPressed:(KeyboardInputField *)textField {
++    if (textField.matchDeskIsComposing) {
++        return;
++    }
+     NSString* inputText = textField.text;
+-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
++    if ([inputText isEqualToString:@"0"]) {
++        return;
++    }
++    dispatch_async(softKeyboardQueue, ^{
+         // If the text became empty, we know the user pressed the backspace key.
+         if ([inputText isEqual:@""]) {
+             LiSendKeyboardEvent(0x08, KEY_ACTION_DOWN, 0);
+@@ -814,7 +1055,7 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+             for (int i = 1; i < [inputText length]; i++) {
+                 struct KeyEvent event = [KeyboardSupport translateKeyEvent:[inputText characterAtIndex:i] withModifierFlags:0];
+                 assert(event.keycode != 0);
+-                [self sendLowLevelEvent:event];
++                sendLowLevelKeyEvent(event);
+             }
+         }
+     });
+@@ -840,18 +1081,7 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+ 
+ - (void)sendLowLevelEvent:(struct KeyEvent)event {
+     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
+-        // When we want to send a modified key (like uppercase letters) we need to send the
+-        // modifier ("shift") seperately from the key itself.
+-        if (event.modifier != 0) {
+-            LiSendKeyboardEvent(event.modifierKeycode, KEY_ACTION_DOWN, event.modifier);
+-        }
+-        // Let the host know these are not (necessarily) normalized to US English scancodes
+-        LiSendKeyboardEvent2(event.keycode, KEY_ACTION_DOWN, event.modifier, SS_KBE_FLAG_NON_NORMALIZED);
+-        usleep(50 * 1000);
+-        LiSendKeyboardEvent2(event.keycode, KEY_ACTION_UP, event.modifier, SS_KBE_FLAG_NON_NORMALIZED);
+-        if (event.modifier != 0) {
+-            LiSendKeyboardEvent(event.modifierKeycode, KEY_ACTION_UP, event.modifier);
+-        }
++        sendLowLevelKeyEvent(event);
+     });
+ }
+ 
 diff --git a/Limelight/Network/AppAssetManager.m b/Limelight/Network/AppAssetManager.m
 index 4a6480d..bc20166 100644
 --- a/Limelight/Network/AppAssetManager.m
@@ -2282,7 +2963,7 @@ index 5461ec9..9d219e7 100644
 +
  @end
 diff --git a/Limelight/ViewControllers/MainFrameViewController.m b/Limelight/ViewControllers/MainFrameViewController.m
-index 169bb13..aeb1df2 100644
+index 169bb13..f1278f9 100644
 --- a/Limelight/ViewControllers/MainFrameViewController.m
 +++ b/Limelight/ViewControllers/MainFrameViewController.m
 @@ -8,8 +8,11 @@
@@ -2705,7 +3386,7 @@ index 169bb13..aeb1df2 100644
      Log(LOG_D, @"Clicked add host");
      UIAlertController* alertController = [UIAlertController alertControllerWithTitle:@"Add Host Manually" message:@"If Moonlight doesn't find your local gaming PC automatically,\nenter the IP address of your PC" preferredStyle:UIAlertControllerStyleAlert];
      [alertController addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
-@@ -603,16 +859,31 @@ static NSMutableSet* hostList;
+@@ -603,26 +859,41 @@ static NSMutableSet* hostList;
  
  - (void) prepareToStreamApp:(TemporaryApp *)app {
      _streamConfig = [[StreamConfiguration alloc] init];
@@ -2738,8 +3419,11 @@ index 169bb13..aeb1df2 100644
 +    _streamConfig.frameRate = [(profile[@"fps"] ?: streamSettings.framerate) intValue];
      if (@available(iOS 10.3, *)) {
          // Don't stream more FPS than the display can show
-         if (_streamConfig.frameRate > [UIScreen mainScreen].maximumFramesPerSecond) {
-@@ -621,8 +892,8 @@ static NSMutableSet* hostList;
+-        if (_streamConfig.frameRate > [UIScreen mainScreen].maximumFramesPerSecond) {
+-            _streamConfig.frameRate = (int)[UIScreen mainScreen].maximumFramesPerSecond;
++        if (_streamConfig.frameRate > (self.view.window.screen ?: UIScreen.mainScreen).maximumFramesPerSecond) {
++            _streamConfig.frameRate = (int)(self.view.window.screen ?: UIScreen.mainScreen).maximumFramesPerSecond;
+             Log(LOG_W, @"Clamping FPS to maximum refresh rate: %d", _streamConfig.frameRate);
          }
      }
      
@@ -3013,7 +3697,7 @@ index 1a79162..81586c2 100644
  @interface SettingsViewController : UIViewController
  @property (strong, nonatomic) IBOutlet UILabel *bitrateLabel;
 diff --git a/Limelight/ViewControllers/StreamFrameViewController.m b/Limelight/ViewControllers/StreamFrameViewController.m
-index a4c8f34..317a321 100644
+index a4c8f34..ba0b591 100644
 --- a/Limelight/ViewControllers/StreamFrameViewController.m
 +++ b/Limelight/ViewControllers/StreamFrameViewController.m
 @@ -12,6 +12,8 @@
@@ -3025,7 +3709,7 @@ index a4c8f34..317a321 100644
  
  #include <sys/socket.h>
  #include <netinet/in.h>
-@@ -30,6 +32,139 @@
+@@ -30,6 +32,143 @@
  - (id)initWithRefreshRate:(float)arg1 videoDynamicRange:(int)arg2;
  @end
  
@@ -3160,12 +3844,16 @@ index a4c8f34..317a321 100644
 +- (void)save { _completion([_positions copy]); }
 +
 +@end
++// How far a swipe from the left edge must go to end the stream. Taps and short
++// drags near the edge (like on a dock at the side of the host's desktop) stay
++// well under this, while a deliberate swipe easily covers it.
++static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 +#endif
 +
  @implementation StreamFrameViewController {
      ControllerSupport *_controllerSupport;
      StreamManager *_streamMan;
-@@ -46,19 +181,44 @@
+@@ -46,19 +185,45 @@
      StreamView *_streamView;
      UIScrollView *_scrollView;
      BOOL _userIsInteracting;
@@ -3179,6 +3867,7 @@ index a4c8f34..317a321 100644
 +    UITapGestureRecognizer *_matchDeskToolbarWake;
 +    NSTimer *_matchDeskToolbarFadeTimer;
 +    UIButton *_matchDeskStreamMenu;
++    UIButton *_matchDeskKeyboard;
 +    UIImageView *_matchDeskPrivacyBadge;
 +    MatchDeskTouchLayoutEditor *_matchDeskTouchEditor;
  #endif
@@ -3210,7 +3899,22 @@ index a4c8f34..317a321 100644
  #endif
  }
  
-@@ -156,21 +316,36 @@
+@@ -129,8 +294,13 @@
+     [self.view addGestureRecognizer:_playPauseTapGestureRecognizer];
+ 
+ #else
+-    _exitSwipeRecognizer = [[UIScreenEdgePanGestureRecognizer alloc] initWithTarget:self action:@selector(edgeSwiped)];
++    _exitSwipeRecognizer = [[UIScreenEdgePanGestureRecognizer alloc] initWithTarget:self action:@selector(edgeSwiped:)];
+     _exitSwipeRecognizer.edges = UIRectEdgeLeft;
++    
++    // Only a finger can swipe to end the stream, so dragging a mouse
++    // along the edge of the screen won't end it
++    _exitSwipeRecognizer.allowedTouchTypes = @[@(UITouchTypeDirect)];
++    
+     _exitSwipeRecognizer.delaysTouchesBegan = NO;
+     _exitSwipeRecognizer.delaysTouchesEnded = NO;
+     
+@@ -156,21 +326,36 @@
                                     connectionCallbacks:self];
      NSOperationQueue* opQueue = [[NSOperationQueue alloc] init];
      [opQueue addOperation:_streamMan];
@@ -3253,7 +3957,7 @@ index a4c8f34..317a321 100644
  
  #if 0
      // FIXME: This doesn't work reliably on iPad for some reason. Showing and hiding the keyboard
-@@ -209,6 +384,316 @@
+@@ -209,6 +394,414 @@
      [self.view addSubview:_stageLabel];
      [self.view addSubview:_spinner];
      [self.view addSubview:_tipLabel];
@@ -3287,6 +3991,7 @@ index a4c8f34..317a321 100644
 +        // Rebase absolute-input zoom when the window changes size.
 +        [_scrollView setZoomScale:1.0 animated:NO];
 +        _scrollView.frame = viewport;
++        _scrollView.contentOffset = CGPointZero;
 +        _streamView.frame = _scrollView.bounds;
 +        _scrollView.contentSize = _streamView.bounds.size;
 +    }
@@ -3328,11 +4033,18 @@ index a4c8f34..317a321 100644
 +    _matchDeskStreamMenu.enabled = NO;
 +    [_matchDeskStreamMenu addTarget:self action:@selector(matchDeskToolbarMenuOpened:) forControlEvents:UIControlEventMenuActionTriggered];
 +
-+    for (UIButton *button in @[_matchDeskStreamMenu, _matchDeskStreamBack]) {
++    _matchDeskKeyboard = [UIButton buttonWithType:UIButtonTypeSystem];
++    [_matchDeskKeyboard setImage:[UIImage systemImageNamed:@"keyboard"] forState:UIControlStateNormal];
++    _matchDeskKeyboard.tintColor = UIColor.whiteColor;
++    _matchDeskKeyboard.accessibilityLabel = MatchDeskLabel(@"keyboard", @"Keyboard");
++    _matchDeskKeyboard.enabled = NO;
++    [_matchDeskKeyboard addTarget:self action:@selector(showMatchDeskKeyboard) forControlEvents:UIControlEventTouchUpInside];
++
++    for (UIButton *button in @[_matchDeskKeyboard, _matchDeskStreamMenu, _matchDeskStreamBack]) {
 +        [button.widthAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
 +    }
 +
-+    UIStackView *buttons = [[UIStackView alloc] initWithArrangedSubviews:@[_matchDeskStreamMenu, _matchDeskStreamBack]];
++    UIStackView *buttons = [[UIStackView alloc] initWithArrangedSubviews:@[_matchDeskKeyboard, _matchDeskStreamMenu, _matchDeskStreamBack]];
 +    if (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad) {
 +        UIImage *shield = [UIImage systemImageNamed:@"lock.shield.fill"];
 +        _matchDeskPrivacyBadge = [[UIImageView alloc] initWithImage:shield];
@@ -3357,6 +4069,7 @@ index a4c8f34..317a321 100644
 +    [_matchDeskStreamToolbar addSubview:buttons];
 +    _matchDeskToolbarWake = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(wakeMatchDeskToolbar:)];
 +    _matchDeskToolbarWake.enabled = NO;
++    _matchDeskToolbarWake.cancelsTouchesInView = NO;
 +    [_matchDeskStreamToolbar addGestureRecognizer:_matchDeskToolbarWake];
 +    _matchDeskStreamToolbar.translatesAutoresizingMaskIntoConstraints = NO;
 +    [self.view addSubview:_matchDeskStreamToolbar];
@@ -3415,6 +4128,11 @@ index a4c8f34..317a321 100644
 +    if (gesture.state == UIGestureRecognizerStateRecognized) {
 +        [self showMatchDeskToolbar];
 +    }
++}
++
++- (void)showMatchDeskKeyboard {
++    [self showMatchDeskToolbar];
++    [_streamView matchDeskShowKeyboard];
 +}
 +
 +- (void)matchDeskToolbarMenuOpened:(id)sender {
@@ -3499,6 +4217,53 @@ index a4c8f34..317a321 100644
 +    [self returnToRustDesk];
 +}
 +
++- (UIMenu *)matchDeskKeyboardShortcutsMenu {
++    static const struct {
++        __unsafe_unretained NSString *title;
++        short key;
++        char modifiers;
++    } shortcuts[] = {
++        {@"Ctrl+A", 'A', MODIFIER_CTRL},
++        {@"Ctrl+X", 'X', MODIFIER_CTRL},
++        {@"Ctrl+C", 'C', MODIFIER_CTRL},
++        {@"Ctrl+V", 'V', MODIFIER_CTRL},
++        {@"Ctrl+Z", 'Z', MODIFIER_CTRL},
++        {@"Ctrl+Y", 'Y', MODIFIER_CTRL},
++        {@"Ctrl+F", 'F', MODIFIER_CTRL},
++        {@"Ctrl+S", 'S', MODIFIER_CTRL},
++        {@"Alt+Tab", 0x09, MODIFIER_ALT},
++        {@"Win+E", 'E', MODIFIER_META},
++        {@"Win+D", 'D', MODIFIER_META},
++        {@"Win+R", 'R', MODIFIER_META},
++        {@"Ctrl+Shift+Esc", 0x1B, MODIFIER_CTRL | MODIFIER_SHIFT},
++    };
++    __weak typeof(self) weakSelf = self;
++    NSMutableArray<UIAction *> *actions = [NSMutableArray array];
++    for (NSUInteger index = 0; index < sizeof(shortcuts) / sizeof(shortcuts[0]); index++) {
++        [actions addObject:[UIAction actionWithTitle:shortcuts[index].title image:nil identifier:nil handler:^(__kindof UIAction *action) {
++            typeof(self) controller = weakSelf;
++            if (controller == nil || controller->_returningToMain || !controller->_matchDeskStreamMenu.enabled) {
++                return;
++            }
++            short key = 0x8000 | shortcuts[index].key;
++            char modifiers = shortcuts[index].modifiers;
++            // Sunshine does not synthesize the Windows key from the Meta flag.
++            const short leftWindowsKey = (short)0x805B;
++            if (modifiers & MODIFIER_META) {
++                LiSendKeyboardEvent(leftWindowsKey, KEY_ACTION_DOWN, 0);
++            }
++            LiSendKeyboardEvent(key, KEY_ACTION_DOWN, modifiers);
++            LiSendKeyboardEvent(key, KEY_ACTION_UP, modifiers);
++            if (modifiers & MODIFIER_META) {
++                LiSendKeyboardEvent(leftWindowsKey, KEY_ACTION_UP, 0);
++            }
++            [controller showMatchDeskToolbar];
++        }]];
++    }
++    return [UIMenu menuWithTitle:MatchDeskLabel(@"keyboardShortcuts", @"Keyboard shortcuts")
++                          image:[UIImage systemImageNamed:@"keyboard"] identifier:nil options:0 children:actions];
++}
++
 +- (void)updateMatchDeskStreamMenu {
 +    __weak typeof(self) weakSelf = self;
 +    BOOL statsEnabled = _statsUpdateTimer != nil;
@@ -3510,6 +4275,43 @@ index a4c8f34..317a321 100644
 +    }];
 +    stats.state = statsEnabled ? UIMenuElementStateOn : UIMenuElementStateOff;
 +    NSMutableArray<UIMenuElement *> *actions = [NSMutableArray arrayWithObject:stats];
++    [actions addObject:[self matchDeskKeyboardShortcutsMenu]];
++    NSArray<NSString *> *scaleTitles = @[MatchDeskLabel(@"scaleFit", @"Fit"),
++                                        MatchDeskLabel(@"scaleFill", @"Fill"),
++                                        MatchDeskLabel(@"scaleStretch", @"Stretch")];
++    NSMutableArray<UIAction *> *scaleActions = [NSMutableArray array];
++    for (NSInteger mode = 0; mode < (NSInteger)scaleTitles.count; mode++) {
++        UIAction *scale = [UIAction actionWithTitle:scaleTitles[mode] image:nil identifier:nil handler:^(__kindof UIAction *action) {
++            StreamFrameViewController *controller = weakSelf;
++            if (controller == nil || controller->_returningToMain) return;
++            [controller->_streamView matchDeskReleaseInputs];
++            [controller->_scrollView setZoomScale:1.0 animated:NO];
++            controller->_streamView.matchDeskVideoScale = mode;
++            [NSUserDefaults.standardUserDefaults setInteger:mode forKey:@"MatchDesk.VideoScale"];
++            [controller->_streamView setNeedsLayout];
++            [controller->_streamView layoutIfNeeded];
++            [controller showMatchDeskToolbar];
++            [controller updateMatchDeskStreamMenu];
++        }];
++        scale.state = _streamView.matchDeskVideoScale == mode ? UIMenuElementStateOn : UIMenuElementStateOff;
++        [scaleActions addObject:scale];
++    }
++    [actions addObject:[UIMenu menuWithTitle:MatchDeskLabel(@"videoScale", @"Video scaling") children:scaleActions]];
++    if (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad &&
++        (LiGetHostFeatureFlags() & LI_FF_PEN_TOUCH_EVENTS)) {
++        BOOL asMouse = !_streamView.matchDeskNativePencil;
++        NSString *title = [@"Apple Pencil · " stringByAppendingString:MatchDeskLabel(@"mouseMode", @"Mouse mode")];
++        UIAction *pencil = [UIAction actionWithTitle:title image:nil identifier:nil handler:^(__kindof UIAction *action) {
++            StreamFrameViewController *controller = weakSelf;
++            if (controller != nil) {
++                controller->_streamView.matchDeskNativePencil = asMouse;
++                [controller showMatchDeskToolbar];
++                [controller updateMatchDeskStreamMenu];
++            }
++        }];
++        pencil.state = asMouse ? UIMenuElementStateOn : UIMenuElementStateOff;
++        [actions addObject:pencil];
++    }
 +    NSString *openFilesTitle = self.streamConfig.matchDeskOpenFilesTitle;
 +    if (openFilesTitle.length > 0) {
 +        [actions addObject:[UIAction actionWithTitle:openFilesTitle
@@ -3570,7 +4372,7 @@ index a4c8f34..317a321 100644
  }
  
  - (UIView *)viewForZoomingInScrollView:(UIScrollView *)scrollView {
-@@ -216,8 +701,13 @@
+@@ -216,8 +809,13 @@
  }
  
  - (void)willMoveToParentViewController:(UIViewController *)parent {
@@ -3584,7 +4386,7 @@ index a4c8f34..317a321 100644
          [_controllerSupport cleanup];
          [UIApplication sharedApplication].idleTimerDisabled = NO;
          [_streamMan stopStream];
-@@ -253,12 +743,31 @@
+@@ -253,12 +851,31 @@
  }
  #endif
  
@@ -3621,7 +4423,7 @@ index a4c8f34..317a321 100644
  }
  
  - (void)updateOverlayText:(NSString*)text {
-@@ -287,6 +796,24 @@
+@@ -287,6 +904,24 @@
          [self.view addSubview:_overlayView];
      }
      
@@ -3646,7 +4448,7 @@ index a4c8f34..317a321 100644
      if (text != nil) {
          // We set our bounds to the maximum width in order to work around a bug where
          // sizeToFit interacts badly with the UITextView's line breaks, causing the
-@@ -306,13 +833,47 @@
+@@ -306,13 +941,47 @@
  }
  
  - (void) returnToMainFrame {
@@ -3695,7 +4497,7 @@ index a4c8f34..317a321 100644
  }
  
  // This will fire if the user opens control center or gets a low battery message
-@@ -322,6 +883,11 @@
+@@ -322,6 +991,11 @@
      }
      
  #if !TARGET_OS_TV
@@ -3707,7 +4509,7 @@ index a4c8f34..317a321 100644
      // Terminate the stream if the app is inactive for 60 seconds
      Log(LOG_I, @"Starting inactivity termination timer");
      _inactivityTimer = [NSTimer scheduledTimerWithTimeInterval:60
-@@ -341,6 +907,16 @@
+@@ -341,6 +1015,16 @@
  }
  
  - (void)applicationDidBecomeActive:(NSNotification *)notification {
@@ -3724,7 +4526,7 @@ index a4c8f34..317a321 100644
      // Stop the background timer, since we're foregrounded again
      if (_inactivityTimer != nil) {
          Log(LOG_I, @"Stopping inactivity timer after becoming active again");
-@@ -350,7 +926,7 @@
+@@ -350,7 +1034,7 @@
  }
  
  // This fires when the home button is pressed
@@ -3733,7 +4535,27 @@ index a4c8f34..317a321 100644
      Log(LOG_I, @"Terminating stream immediately for backgrounding");
  
      if (_inactivityTimer != nil) {
-@@ -370,6 +946,9 @@
+@@ -361,15 +1045,28 @@
+     [self returnToMainFrame];
+ }
+ 
+-- (void)edgeSwiped {
++#if !TARGET_OS_TV
++- (void)edgeSwiped:(UIScreenEdgePanGestureRecognizer*)gesture {
++    // Wait for a deliberate swipe, so a tap or short drag near the edge of
++    // the screen (like on a dock at the side of the host's desktop) doesn't
++    // end the stream
++    if (gesture.state != UIGestureRecognizerStateEnded ||
++        [gesture translationInView:self.view].x < MIN_EXIT_SWIPE_DISTANCE) {
++        return;
++    }
++    
+     Log(LOG_I, @"User swiped to end stream");
+     
+     [self returnToMainFrame];
+ }
++#endif
+ 
  - (void) connectionStarted {
      Log(LOG_I, @"Connection started");
      dispatch_async(dispatch_get_main_queue(), ^{
@@ -3743,7 +4565,7 @@ index a4c8f34..317a321 100644
          // Leave the spinner spinning until it's obscured by
          // the first frame of video.
          self->_stageLabel.hidden = YES;
-@@ -379,24 +958,45 @@
+@@ -379,24 +1076,46 @@
          
          [self->_controllerSupport connectionEstablished];
          
@@ -3762,11 +4584,12 @@ index a4c8f34..317a321 100644
 +            }
 +            self->_matchDeskPrivacyBadge.hidden = !self->_streamMan.matchDeskPrivacyConfirmed;
 +            self->_matchDeskStreamMenu.enabled = YES;
-+        }
++            self->_matchDeskKeyboard.enabled = YES;
+         }
 +#endif
 +        if (showStats) {
 +            [self setStatsOverlayEnabled:YES];
-         }
++        }
 +#if !TARGET_OS_TV
 +        if (self->_matchDeskStreamToolbar != nil) {
 +            [self updateMatchDeskStreamMenu];
@@ -3796,7 +4619,7 @@ index a4c8f34..317a321 100644
          [UIApplication sharedApplication].idleTimerDisabled = NO;
          
          NSString* title;
-@@ -464,6 +1064,9 @@
+@@ -464,6 +1183,9 @@
          [conTermAlert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
              [self returnToMainFrame];
          }]];
@@ -3806,7 +4629,7 @@ index a4c8f34..317a321 100644
          [self presentViewController:conTermAlert animated:YES completion:nil];
      });
  
-@@ -476,6 +1079,12 @@
+@@ -476,6 +1198,12 @@
          NSString* lowerCase = [NSString stringWithFormat:@"%s in progress...", stageName];
          NSString* titleCase = [[[lowerCase substringToIndex:1] uppercaseString] stringByAppendingString:[lowerCase substringFromIndex:1]];
          [self->_stageLabel setText:titleCase];
@@ -3819,7 +4642,7 @@ index a4c8f34..317a321 100644
          [self->_stageLabel sizeToFit];
          self->_stageLabel.center = CGPointMake(self.view.frame.size.width / 2, self->_stageLabel.center.y);
      });
-@@ -487,10 +1096,14 @@
+@@ -487,10 +1215,14 @@
  - (void) stageFailed:(const char*)stageName withError:(int)errorCode portTestFlags:(int)portTestFlags {
      Log(LOG_I, @"Stage %s failed: %d", stageName, errorCode);
      
@@ -3835,7 +4658,7 @@ index a4c8f34..317a321 100644
          [UIApplication sharedApplication].idleTimerDisabled = NO;
          
          NSString* message = [NSString stringWithFormat:@"%s failed with error %d", stageName, errorCode];
-@@ -521,6 +1134,9 @@
+@@ -521,6 +1253,9 @@
      
      dispatch_async(dispatch_get_main_queue(), ^{
          // Allow the display to go to sleep now
@@ -3845,7 +4668,7 @@ index a4c8f34..317a321 100644
          [UIApplication sharedApplication].idleTimerDisabled = NO;
          
          UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Connection Error"
-@@ -616,7 +1232,9 @@
+@@ -616,7 +1351,9 @@
  - (void) setHdrMode:(bool)enabled {
      Log(LOG_I, @"HDR is now: %s", enabled ? "active" : "inactive");
      dispatch_async(dispatch_get_main_queue(), ^{
@@ -4307,3 +5130,187 @@ index bac91b8..5e19071 100644
          return false;
      } else {
          NSInteger pairedStatus;
+diff --git a/Limelight/Stream/VideoDecoderRenderer.m b/Limelight/Stream/VideoDecoderRenderer.m
+index 5c89e5a..8bf8541 100644
+--- a/Limelight/Stream/VideoDecoderRenderer.m
++++ b/Limelight/Stream/VideoDecoderRenderer.m
+@@ -22,7 +22,6 @@ extern int ff_isom_write_av1c(AVIOContext *pb, const uint8_t *buf, int size,
+ @implementation VideoDecoderRenderer {
+     StreamView* _view;
+     id<ConnectionCallbacks> _callbacks;
+-    float _streamAspectRatio;
+     
+     AVSampleBufferDisplayLayer* displayLayer;
+     int videoFormat;
+@@ -44,17 +43,8 @@ extern int ff_isom_write_av1c(AVIOContext *pb, const uint8_t *buf, int size,
+     displayLayer = [[AVSampleBufferDisplayLayer alloc] init];
+     displayLayer.backgroundColor = [UIColor blackColor].CGColor;
+     
+-    // Ensure the AVSampleBufferDisplayLayer is sized to preserve the aspect ratio
+-    // of the video stream. We used to use AVLayerVideoGravityResizeAspect, but that
+-    // respects the PAR encoded in the SPS which causes our computed video-relative
+-    // touch location to be wrong in StreamView if the aspect ratio of the host
+-    // desktop doesn't match the aspect ratio of the stream.
+-    CGSize videoSize;
+-    if (_view.bounds.size.width > _view.bounds.size.height * _streamAspectRatio) {
+-        videoSize = CGSizeMake(_view.bounds.size.height * _streamAspectRatio, _view.bounds.size.height);
+-    } else {
+-        videoSize = CGSizeMake(_view.bounds.size.width, _view.bounds.size.width / _streamAspectRatio);
+-    }
++    // Rendering and absolute input must agree even when Fill crops the stream.
++    CGSize videoSize = [_view getVideoAreaSize];
+     displayLayer.position = CGPointMake(CGRectGetMidX(_view.bounds), CGRectGetMidY(_view.bounds));
+     displayLayer.bounds = CGRectMake(0, 0, videoSize.width, videoSize.height);
+     displayLayer.videoGravity = AVLayerVideoGravityResize;
+@@ -83,7 +73,6 @@ extern int ff_isom_write_av1c(AVIOContext *pb, const uint8_t *buf, int size,
+     
+     _view = view;
+     _callbacks = callbacks;
+-    _streamAspectRatio = aspectRatio;
+     framePacing = useFramePacing;
+     
+     parameterSetBuffers = [[NSMutableArray alloc] init];
+@@ -99,16 +88,43 @@ extern int ff_isom_write_av1c(AVIOContext *pb, const uint8_t *buf, int size,
+     self->frameRate = frameRate;
+ }
+ 
+-- (void)start
++- (CADisplayLink*)createDisplayLink
+ {
+-    _displayLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(displayLinkCallback:)];
+-    if (@available(iOS 15.0, tvOS 15.0, *)) {
+-        _displayLink.preferredFrameRateRange = CAFrameRateRangeMake(self->frameRate, self->frameRate, self->frameRate);
++#if defined(__IPHONE_27_0) || defined(__TVOS_27_0)
++    if (@available(iOS 27.0, tvOS 27.0, *)) {
++        // Prefer a display link from our window scene, which is retargeted if the scene
++        // moves to another display (like when an iPhone Duo is folded or unfolded)
++        UIWindowScene* windowScene = _view.window.windowScene;
++        if (windowScene != nil) {
++            CADisplayLink* displayLink = [windowScene displayLinkWithTarget:self selector:@selector(displayLinkCallback:)];
++            if (displayLink != nil) {
++                return displayLink;
++            }
++        }
+     }
+-    else {
+-        _displayLink.preferredFramesPerSecond = self->frameRate;
++#endif
++    UIScreen *screen = _view.window.screen;
++    if (screen != nil) {
++        return [screen displayLinkWithTarget:self selector:@selector(displayLinkCallback:)];
+     }
+-    [_displayLink addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSDefaultRunLoopMode];
++    return [CADisplayLink displayLinkWithTarget:self selector:@selector(displayLinkCallback:)];
++}
++
++- (void)start
++{
++    // We're called on a thread inside common, but we need the main thread to get our
++    // window scene. The display link fires on the main thread, so this also ensures we
++    // don't race with stop, which is always called after start.
++    dispatch_async(dispatch_get_main_queue(), ^{
++        self->_displayLink = [self createDisplayLink];
++        if (@available(iOS 15.0, tvOS 15.0, *)) {
++            self->_displayLink.preferredFrameRateRange = CAFrameRateRangeMake(self->frameRate, self->frameRate, self->frameRate);
++        }
++        else {
++            self->_displayLink.preferredFramesPerSecond = self->frameRate;
++        }
++        [self->_displayLink addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSDefaultRunLoopMode];
++    });
+ }
+ 
+ // TODO: Refactor this
+@@ -124,7 +140,8 @@ int DrSubmitDecodeUnit(PDECODE_UNIT decodeUnit);
+         
+         if (framePacing) {
+             // Calculate the actual display refresh rate
+-            double displayRefreshRate = 1 / (_displayLink.targetTimestamp - _displayLink.timestamp);
++            CFTimeInterval frameDuration = _displayLink.targetTimestamp - _displayLink.timestamp;
++            double displayRefreshRate = frameDuration > 0 ? (1.0 / frameDuration) : 0.0;
+             
+             // Only pace frames if the display refresh rate is >= 90% of our stream frame rate.
+             // Battery saver, accessibility settings, or device thermals can cause the actual
+@@ -142,7 +159,17 @@ int DrSubmitDecodeUnit(PDECODE_UNIT decodeUnit);
+ 
+ - (void)stop
+ {
+-    [_displayLink invalidate];
++    // Invalidate the display link on the main thread where it is created and fires.
++    // This also ensures no callback can run after we return. LiStopConnection() is
++    // always called on a background queue, so the main thread is never waiting on us.
++    if ([NSThread isMainThread]) {
++        [_displayLink invalidate];
++    }
++    else {
++        dispatch_sync(dispatch_get_main_queue(), ^{
++            [self->_displayLink invalidate];
++        });
++    }
+ }
+ 
+ #define NALU_START_PREFIX_SIZE 3
+diff --git a/Limelight/ViewControllers/SettingsViewController.m b/Limelight/ViewControllers/SettingsViewController.m
+index bbe8eb2..fc5c56a 100644
+--- a/Limelight/ViewControllers/SettingsViewController.m
++++ b/Limelight/ViewControllers/SettingsViewController.m
+@@ -67,9 +67,26 @@ CGSize resolutionTable[RESOLUTION_TABLE_SIZE];
+     return i - 1;
+ }
+ 
++- (void)refreshDisplayResolutions {
++    UIWindow *window = self.view.window;
++    UIScreen *screen = window.screen ?: UIScreen.mainScreen;
++    CGSize size = window.bounds.size;
++    if (size.width <= 0 || size.height <= 0) size = screen.bounds.size;
++    UIEdgeInsets insets = window.safeAreaInsets;
++    CGFloat safeWidth = size.width - insets.left - insets.right;
++    if (safeWidth <= 0) safeWidth = size.width;
++    resolutionTable[5] = CGSizeMake(round(size.width * screen.scale), round(size.height * screen.scale));
++    resolutionTable[4] = CGSizeMake(round(safeWidth * screen.scale), resolutionTable[5].height);
++}
++
+ // This view is rooted at a ScrollView. To make it scrollable,
+ // we'll update content size here.
+ -(void)viewDidLayoutSubviews {
++    CGSize oldSafe = resolutionTable[4], oldFull = resolutionTable[5];
++    [self refreshDisplayResolutions];
++    if (!CGSizeEqualToSize(oldSafe, resolutionTable[4]) || !CGSizeEqualToSize(oldFull, resolutionTable[5])) {
++        [self updateResolutionDisplayViewText];
++    }
+     CGFloat highestViewY = 0;
+     
+     // Enumerate the scroll view's subviews looking for the
+@@ -140,13 +157,6 @@ BOOL isCustomResolution(CGSize res) {
+     // Ensure we pick a bitrate that falls exactly onto a slider notch
+     _bitrate = bitrateTable[[self getSliderValueForBitrate:[currentSettings.bitrate intValue]]];
+ 
+-    // Get the size of the screen with and without safe area insets
+-    UIWindow *window = UIApplication.sharedApplication.windows.firstObject;
+-    CGFloat screenScale = window.screen.scale;
+-    CGFloat safeAreaWidth = (window.frame.size.width - window.safeAreaInsets.left - window.safeAreaInsets.right) * screenScale;
+-    CGFloat fullScreenWidth = window.frame.size.width * screenScale;
+-    CGFloat fullScreenHeight = window.frame.size.height * screenScale;
+-    
+     self.resolutionDisplayView.layer.cornerRadius = 10;
+     self.resolutionDisplayView.clipsToBounds = YES;
+     UITapGestureRecognizer *resolutionDisplayViewTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(resolutionDisplayViewTapped:)];
+@@ -156,8 +166,7 @@ BOOL isCustomResolution(CGSize res) {
+     resolutionTable[1] = CGSizeMake(1280, 720);
+     resolutionTable[2] = CGSizeMake(1920, 1080);
+     resolutionTable[3] = CGSizeMake(3840, 2160);
+-    resolutionTable[4] = CGSizeMake(safeAreaWidth, fullScreenHeight);
+-    resolutionTable[5] = CGSizeMake(fullScreenWidth, fullScreenHeight);
++    [self refreshDisplayResolutions];
+     resolutionTable[6] = CGSizeMake([currentSettings.width integerValue], [currentSettings.height integerValue]); // custom initial value
+     
+     // Don't populate the custom entry unless we have a custom resolution
+@@ -191,7 +200,7 @@ BOOL isCustomResolution(CGSize res) {
+     // Only show the 120 FPS option if we have a > 60-ish Hz display
+     bool enable120Fps = false;
+     if (@available(iOS 10.3, tvOS 10.3, *)) {
+-        if ([UIScreen mainScreen].maximumFramesPerSecond > 62) {
++        if ((self.view.window.screen ?: UIScreen.mainScreen).maximumFramesPerSecond > 62) {
+             enable120Fps = true;
+         }
+     }

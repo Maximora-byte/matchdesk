@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/gestures.dart';
+import 'package:get/get.dart';
 
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/common.dart';
@@ -113,16 +114,33 @@ class _RawTouchGestureDetectorRegionState
   FFI get ffi => widget.ffi;
   FfiModel get ffiModel => widget.ffiModel;
   InputModel get inputModel => widget.inputModel;
-  bool get handleTouch => (isDesktop || isWebDesktop) || ffiModel.touchMode;
+  static const _pencilKinds = {
+    PointerDeviceKind.stylus,
+    PointerDeviceKind.invertedStylus,
+  };
+  bool get _handlesPencil => isIPad && !widget.isCamera;
+  bool get _isDirectPencil =>
+      _handlesPencil && _pencilKinds.contains(lastDeviceKind);
+  bool get handleTouch =>
+      (isDesktop || isWebDesktop) || ffiModel.touchMode || _isDirectPencil;
   SessionID get sessionId => ffi.sessionId;
   bool get canvasLocked => isMobile && ffi.canvasModel.locked;
 
   @override
   Widget build(BuildContext context) {
-    return RawGestureDetector(
-      child: widget.child,
-      gestures: makeGestures(context),
-    );
+    RawGestureDetector detector(Set<PointerDeviceKind>? devices) {
+      return RawGestureDetector(
+        child: widget.child,
+        gestures: makeGestures(context, devices),
+      );
+    }
+
+    if (_handlesPencil) {
+      return Obx(() => detector(inputModel.isPhysicalMouse.value
+          ? _pencilKinds
+          : kTouchBasedDeviceKinds));
+    }
+    return detector(null);
   }
 
   bool isNotTouchBasedDevice() {
@@ -159,7 +177,7 @@ class _RawTouchGestureDetectorRegionState
       return;
     }
     // Filter duplicate touch tap events on iOS (Magic Mouse issue).
-    if (inputModel.shouldIgnoreTouchTap(d.globalPosition)) {
+    if (!_isDirectPencil && inputModel.shouldIgnoreTouchTap(d.globalPosition)) {
       return;
     }
     if (handleTouch) {
@@ -181,7 +199,9 @@ class _RawTouchGestureDetectorRegionState
     }
     // Filter duplicate touch tap events on iOS (Magic Mouse issue).
     final lastPos = _lastTapDownGlobalPosition;
-    if (lastPos != null && inputModel.shouldIgnoreTouchTap(lastPos)) {
+    if (!_isDirectPencil &&
+        lastPos != null &&
+        inputModel.shouldIgnoreTouchTap(lastPos)) {
       return;
     }
     if (!handleTouch) {
@@ -212,7 +232,8 @@ class _RawTouchGestureDetectorRegionState
     if (isNotTouchBasedDevice()) {
       return;
     }
-    if (ffiModel.touchMode && ffi.cursorModel.lastIsBlocked) {
+    if ((ffiModel.touchMode || _isDirectPencil) &&
+        ffi.cursorModel.lastIsBlocked) {
       return;
     }
     if (handleTouch &&
@@ -530,13 +551,14 @@ class _RawTouchGestureDetectorRegionState
           }
         };
 
-  makeGestures(BuildContext context) {
+  makeGestures(BuildContext context, Set<PointerDeviceKind>? devices) {
     return <Type, GestureRecognizerFactory>{
       // Official
       TapGestureRecognizer:
           GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
               () => TapGestureRecognizer(), (instance) {
         instance
+          ..supportedDevices = devices
           ..onTapDown = onTapDown
           ..onTapUp = onTapUp
           ..onTap = onTap;
@@ -545,6 +567,7 @@ class _RawTouchGestureDetectorRegionState
           GestureRecognizerFactoryWithHandlers<DoubleTapGestureRecognizer>(
               () => DoubleTapGestureRecognizer(), (instance) {
         instance
+          ..supportedDevices = devices
           ..onDoubleTapDown = onDoubleTapDown
           ..onDoubleTap = onDoubleTap;
       }),
@@ -552,6 +575,7 @@ class _RawTouchGestureDetectorRegionState
           GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
               () => LongPressGestureRecognizer(), (instance) {
         instance
+          ..supportedDevices = devices
           ..onLongPressDown = onLongPressDown
           ..onLongPressUp = onLongPressUp
           ..onLongPress = onLongPress
@@ -562,6 +586,7 @@ class _RawTouchGestureDetectorRegionState
           GestureRecognizerFactoryWithHandlers<HoldTapMoveGestureRecognizer>(
               () => HoldTapMoveGestureRecognizer(),
               (instance) => instance
+                ..supportedDevices = devices
                 ..onHoldDragStart = onHoldDragStart
                 ..onHoldDragUpdate = onHoldDragUpdate
                 ..onHoldDragCancel = onHoldDragCancel
@@ -570,12 +595,14 @@ class _RawTouchGestureDetectorRegionState
           GestureRecognizerFactoryWithHandlers<DoubleFinerTapGestureRecognizer>(
               () => DoubleFinerTapGestureRecognizer(), (instance) {
         instance
+          ..supportedDevices = devices
           ..onDoubleFinerTap = onDoubleFinerTap
           ..onDoubleFinerTapDown = onDoubleFinerTapDown;
       }),
       CustomTouchGestureRecognizer:
           GestureRecognizerFactoryWithHandlers<CustomTouchGestureRecognizer>(
               () => CustomTouchGestureRecognizer(), (instance) {
+        instance.supportedDevices = devices;
         instance.onOneFingerPanStart =
             (DragStartDetails d) => onOneFingerPanStart(context, d);
         instance
