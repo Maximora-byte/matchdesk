@@ -902,5 +902,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Update this PC to enter pairing codes inside MatchDesk.", ""),
         ("Enable Unicode input", "Gaitu Unicode sarrera"),
         ("unicode-input-tip", "Atzeman KeePassXC Auto-Type bezalako tresnek bidalitako Unicode testua. 1. sarrera-iturria behar du."),
+        ("Fill and crop", ""),
     ].iter().cloned().collect();
 }

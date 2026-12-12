@@ -902,5 +902,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Update this PC to enter pairing codes inside MatchDesk.", ""),
         ("Enable Unicode input", "Aktiver Unicode-inndata"),
         ("unicode-input-tip", "Fang opp Unicode-tekst som sendes av verktøy som KeePassXC Auto-Type. Krever inndatakilde 1."),
+        ("Fill and crop", ""),
     ].iter().cloned().collect();
 }

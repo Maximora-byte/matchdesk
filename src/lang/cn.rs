@@ -1027,5 +1027,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Update this PC to enter pairing codes inside MatchDesk.", "更新串流组件后，就能直接在 MatchDesk 里输入配对码。"),
         ("Enable Unicode input", "启用 Unicode 输入"),
         ("unicode-input-tip", "捕获 KeePassXC 自动输入等工具发送的 Unicode 文本。需要使用输入源 1。"),
+        ("Fill and crop", "填满并裁剪"),
     ].iter().cloned().collect();
 }

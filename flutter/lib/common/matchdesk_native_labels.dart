@@ -1,6 +1,10 @@
 /// Sources for the labels consumed by embedded Moonlight.
 const Map<String, String> kMatchDeskNativeLabelSources = {
   'back': 'Back',
+  'scaleStretch': 'Stretch',
+  'scaleFill': 'Fill and crop',
+  'scaleFit': 'Scale adaptive',
+  'videoScale': 'Display mode',
   'performanceOverlay': 'Performance overlay',
   'keyboardShortcuts': 'Keyboard shortcuts',
   'mouseMode': 'Mouse mode',
@@ -84,6 +88,10 @@ Map<String, String> matchDeskNativeLabels(String Function(String) tr) {
       lookingFor.length - remainder.length == 2 && !remainder.contains('%');
   return {
     'back': tr('Back'),
+    'scaleStretch': tr('Stretch'),
+    'scaleFill': tr('Fill and crop'),
+    'scaleFit': tr('Scale adaptive'),
+    'videoScale': tr('Display mode'),
     'performanceOverlay': tr('Performance overlay'),
     'keyboardShortcuts': tr('Keyboard shortcuts'),
     'mouseMode': tr('Mouse mode'),
