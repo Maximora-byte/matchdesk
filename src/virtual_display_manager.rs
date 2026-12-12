@@ -587,15 +587,17 @@ pub mod amyuni_idd {
     // `std::thread::sleep()` with a timeout is acceptable here.
     // Because user can wait for a while to plug in a monitor.
     fn plug_in_monitor_(
-        add: bool,
+        reset_to_default: bool,
         is_driver_async_installed: bool,
         wait_timeout: Option<Duration>,
     ) -> ResultType<()> {
         let timeout = Duration::from_secs(3);
         let now = Instant::now();
-        let reg_connectivity_old = reg_display_settings::read_reg_connectivity();
+        // Mode 2 sets its own resolution under the display lease. A delayed
+        // 1080p reset would race activation or a subsequent restoration.
+        let reg_connectivity_old = reset_to_default.then(reg_display_settings::read_reg_connectivity);
         loop {
-            match plug_monitor_(add, wait_timeout) {
+            match plug_monitor_(true, wait_timeout) {
                 Ok(_) => {
                     break;
                 }
@@ -615,7 +617,7 @@ pub mod amyuni_idd {
             }
         }
         // Workaround for the issue that we can't set the default the resolution.
-        if let Ok(old_connectivity_old) = reg_connectivity_old {
+        if let Some(Ok(old_connectivity_old)) = reg_connectivity_old {
             std::thread::spawn(move || {
                 try_reset_resolution_on_first_plug_in(old_connectivity_old.len(), 1920, 1080);
             });
@@ -852,7 +854,7 @@ pub mod amyuni_idd {
         if get_monitor_count() != 0 {
             bail!("Another virtual display appeared during privacy preparation");
         }
-        plug_in_monitor_(true, is_async, Some(PRIVACY_MONITOR_TIMEOUT))?;
+        plug_in_monitor_(false, is_async, Some(PRIVACY_MONITOR_TIMEOUT))?;
         let names = windows::get_device_names(Some(super::AMYUNI_IDD_DEVICE_STRING));
         let [name] = names.as_slice() else {
             if names.is_empty() {
@@ -968,7 +970,9 @@ pub mod amyuni_idd {
         if !active.is_empty() && !should_unplug_privacy_monitor(name, &active)? {
             bail!("The virtual display changed during recovery");
         }
-        plug_monitor_(false, Some(PRIVACY_MONITOR_TIMEOUT))?;
+        // Detached outputs no longer participate in the active monitor count.
+        let wait = (!active.is_empty()).then_some(PRIVACY_MONITOR_TIMEOUT);
+        plug_monitor_(false, wait)?;
         if is_my_display(name) {
             bail!("Privacy mode display {name} is still attached");
         }
