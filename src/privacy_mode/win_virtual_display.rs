@@ -146,13 +146,39 @@ fn decode_display_name(name: &[WCHAR]) -> Result<String, std::string::FromUtf16E
     String::from_utf16(&name[..end])
 }
 
-// Plugging the virtual display in makes Windows restore the mode it saved for that set of
-// displays, which can differ from the current one, so preparation reads it before plugging in.
-static NATIVE_RESOLUTION: std::sync::Mutex<Option<Option<(usize, usize)>>> =
-    std::sync::Mutex::new(None);
+// Keep the pre-plug layout, lease and primary resolution with this request. Dropping
+// an unread oneshot result must also unwind a completed preparation.
+pub struct PreparedDisplay {
+    recovery: Option<DisplayRecovery>,
+    native: Option<(usize, usize)>,
+}
 
-pub fn record_native_resolution() {
-    *NATIVE_RESOLUTION.lock().unwrap() = Some(native_resolution());
+impl PreparedDisplay {
+    pub(crate) fn begin() -> ResultType<Self> {
+        if !Config::get_option(CONFIG_KEY_REG_RECOVERY).is_empty() {
+            bail!("Previous privacy mode display recovery is pending");
+        }
+        Ok(Self {
+            recovery: Some(DisplayRecovery::begin()?),
+            native: native_resolution(),
+        })
+    }
+
+    pub(crate) fn arm(&self, name: &str) -> ResultType<()> {
+        let name: Vec<_> = name.encode_utf16().collect();
+        self.recovery
+            .as_ref()
+            .ok_or_else(|| hbb_common::anyhow::anyhow!("Missing privacy display snapshot"))?
+            .arm(&name, true)
+    }
+}
+
+impl Drop for PreparedDisplay {
+    fn drop(&mut self) {
+        if let Some(mut recovery) = self.recovery.take() {
+            allow_err!(recovery.restore(|| Ok(())));
+        }
+    }
 }
 
 // Windows has no official API to set the virtual display's scale, so only a primary display at
@@ -257,6 +283,7 @@ pub struct PrivacyModeImpl {
     displays: Vec<Display>,
     virtual_displays: Vec<Display>,
     virtual_displays_added: Vec<u32>,
+    prepared: Option<PreparedDisplay>,
     recovery: Option<DisplayRecovery>,
 }
 
@@ -297,6 +324,7 @@ impl PrivacyModeImpl {
             displays: Vec::new(),
             virtual_displays: Vec::new(),
             virtual_displays_added: Vec::new(),
+            prepared: None,
             recovery: None,
         }
     }
@@ -627,9 +655,8 @@ impl PrivacyModeImpl {
 }
 
 impl PrivacyMode for PrivacyModeImpl {
-    fn add_prepared_virtual_display(&mut self, index: u32) -> ResultType<()> {
-        // Preparation created this monitor before ensure_virtual_display could record it.
-        self.virtual_displays_added.push(index);
+    fn add_prepared_virtual_display(&mut self, prepared: PreparedDisplay) -> ResultType<()> {
+        self.prepared = Some(prepared);
         Ok(())
     }
 
@@ -646,6 +673,7 @@ impl PrivacyMode for PrivacyModeImpl {
     }
 
     fn turn_on_privacy(&mut self, conn_id: i32) -> ResultType<bool> {
+        let prepared = self.prepared.take();
         if !virtual_display_manager::is_virtual_display_supported() {
             bail!("idd_not_support_under_win10_2004_tip");
         }
@@ -663,20 +691,27 @@ impl PrivacyMode for PrivacyModeImpl {
             bail!(NO_PHYSICAL_DISPLAYS);
         }
 
-        self.recovery = Some(DisplayRecovery::begin()?);
-        let native_resolution = NATIVE_RESOLUTION
-            .lock()
-            .unwrap()
-            .take()
-            .unwrap_or_else(native_resolution)
-            .filter(|_| self.displays.iter().any(|d| d.primary));
+        let had_preparation = prepared.is_some();
+        let native_resolution = if let Some(mut prepared) = prepared {
+            self.recovery = prepared.recovery.take();
+            prepared.native
+        } else {
+            self.recovery = Some(DisplayRecovery::begin()?);
+            native_resolution()
+        }
+        .filter(|_| self.displays.iter().any(|d| d.primary));
         let is_async_mode = self.is_async_privacy_mode();
         let mut guard = TurnOnGuard {
             privacy_mode: self,
             succeeded: false,
         };
 
-        guard.ensure_virtual_display(is_async_mode)?;
+        if had_preparation && guard.virtual_displays.len() != 1 {
+            bail!("The prepared privacy monitor is no longer unique");
+        }
+        if !had_preparation {
+            guard.ensure_virtual_display(is_async_mode)?;
+        }
         if guard.virtual_displays.is_empty() {
             log::debug!("No virtual displays");
             bail!("No virtual displays.");
@@ -685,7 +720,7 @@ impl PrivacyMode for PrivacyModeImpl {
         let Some(recovery) = &guard.recovery else {
             bail!("Privacy display recovery was not initialized");
         };
-        recovery.arm(&guard.virtual_displays[0].name)?;
+        recovery.arm(&guard.virtual_displays[0].name, had_preparation)?;
         let primary_display_name = guard.set_primary_display()?;
         guard.disable_physical_displays()?;
         Self::commit_change_display(CDS_RESET)?;

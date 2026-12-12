@@ -422,7 +422,6 @@ pub mod amyuni_idd {
     const PRIVACY_DISPLAY_STABLE_FOR: Duration = Duration::from_secs(5);
     const PRIVACY_INITIALIZATION_POLL: Duration = Duration::from_millis(300);
     const PRIVACY_MONITOR_TIMEOUT: Duration = Duration::from_secs(6);
-    const PRIVACY_MONITOR_INDEX: u32 = 0;
     // Accessed under PREPARATION_LOCK; failed first-install work must survive retries.
     static PRIVACY_INITIALIZATION_PENDING: atomic::AtomicBool = atomic::AtomicBool::new(false);
 
@@ -830,7 +829,9 @@ pub mod amyuni_idd {
         Ok(())
     }
 
-    pub fn prepare_privacy_monitor(cancelled: impl Fn() -> bool) -> ResultType<Option<u32>> {
+    pub fn prepare_privacy_monitor(
+        cancelled: impl Fn() -> bool,
+    ) -> ResultType<Option<crate::privacy_mode::PreparedDisplay>> {
         static PREPARATION_LOCK: Mutex<()> = Mutex::new(());
         let _preparation = lock_privacy_preparation(&PREPARATION_LOCK, &cancelled)?;
         if cancelled() {
@@ -843,40 +844,31 @@ pub mod amyuni_idd {
         if windows::get_device_names(None).is_empty() {
             bail!(crate::privacy_mode::NO_PHYSICAL_DISPLAYS);
         }
+        let prepared = crate::privacy_mode::PreparedDisplay::begin()?;
         let mut is_async = false;
         if check_install_driver(&mut is_async)? {
             PRIVACY_INITIALIZATION_PENDING.store(true, atomic::Ordering::Relaxed);
         }
-        if get_monitor_count() == VIRTUAL_DISPLAY_MAX_COUNT {
-            bail!("There are already {VIRTUAL_DISPLAY_MAX_COUNT} monitors plugged in.");
+        if get_monitor_count() != 0 {
+            bail!("Another virtual display appeared during privacy preparation");
         }
         plug_in_monitor_(true, is_async, Some(PRIVACY_MONITOR_TIMEOUT))?;
-        // Complete observation even if cancelled, so a retry can reuse the result.
-        if let Err(error) = finish_privacy_initialization() {
-            let cleanup = cleanup_prepared_monitor();
-            hbb_common::throttled_log!(
-                DIAGNOSTIC_LOG_INTERVAL,
-                error,
-                "First-use display initialization failed: {}; cleanup: {:?}",
-                error,
-                cleanup
-            );
+        let names = windows::get_device_names(Some(super::AMYUNI_IDD_DEVICE_STRING));
+        let [name] = names.as_slice() else {
+            if names.is_empty() {
+                cleanup_prepared_monitor()?;
+            }
+            bail!("Cannot uniquely identify the prepared privacy display");
+        };
+        if let Err(error) = prepared.arm(name) {
+            recover_privacy_monitor(name)?;
             return Err(error);
         }
+        finish_privacy_initialization()?;
         if cancelled() {
-            cleanup_prepared_monitor()?;
             bail!("Privacy mode preparation cancelled.");
         }
-        if get_monitor_count() == 0 {
-            if let Err(error) = cleanup_prepared_monitor() {
-                bail!(
-                    "No active virtual displays; preparation cleanup failed: {}",
-                    error
-                );
-            }
-            bail!("No active virtual displays after privacy mode preparation.");
-        }
-        Ok(Some(PRIVACY_MONITOR_INDEX))
+        Ok(Some(prepared))
     }
 
     // `index` the display index to plug out. -1 means plug out all.
@@ -956,10 +948,25 @@ pub mod amyuni_idd {
         Ok(found)
     }
 
-    pub(crate) fn recover_privacy_monitor(name: &str) -> ResultType<()> {
+    pub(crate) fn sole_privacy_monitor(name: &str) -> ResultType<bool> {
         let active = windows::get_device_names(Some(super::AMYUNI_IDD_DEVICE_STRING));
-        if !should_unplug_privacy_monitor(name, &active)? {
+        should_unplug_privacy_monitor(name, &active)
+    }
+
+    pub(crate) fn recover_privacy_monitor(name: &str) -> ResultType<()> {
+        if !sole_privacy_monitor(name)? {
             return Ok(());
+        }
+        if windows::get_device_names(None).len() < 2 {
+            bail!("Cannot remove the only active display");
+        }
+        remove_restored_monitor(name)
+    }
+
+    pub(crate) fn remove_restored_monitor(name: &str) -> ResultType<()> {
+        let active = windows::get_device_names(Some(super::AMYUNI_IDD_DEVICE_STRING));
+        if !active.is_empty() && !should_unplug_privacy_monitor(name, &active)? {
+            bail!("The virtual display changed during recovery");
         }
         plug_monitor_(false, Some(PRIVACY_MONITOR_TIMEOUT))?;
         if is_my_display(name) {
