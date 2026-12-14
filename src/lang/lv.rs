@@ -905,5 +905,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Fill and crop", ""),
         ("Keyboard mode", "Tastatūras režīms"),
         ("Close other sessions with this device when its last remote desktop closes", ""),
+        ("Use DRM screen capture", "Izmantot DRM ekrāna tveršanu"),
+        ("drm-capture-tip", "Tver ekrānu tieši no videokartes, izmantojot RustDesk pakalpojumu, bez Wayland ekrāna kopīgošanas pieprasījuma, arī pieteikšanās ekrānā. Var nedarboties visās ierīcēs; ja savienojumi joprojām pieprasa kopīgot ekrānu, izslēdziet šo vai izmantojiet X11. Mainot šo iestatījumu, pašreizējās sesijas tiek atvienotas."),
+        ("wayland-drm-tip", "Neuzraudzītai piekļuvei Wayland vidē izmēģiniet DRM ekrāna tveršanu vai izmantojiet X11, ja tā nedarbojas."),
+        ("login-wayland-drm-tip", "Lai piekļūtu Wayland pieteikšanās ekrānam, izmēģiniet DRM ekrāna tveršanu vai pārslēdziet to uz X11."),
+        ("Match display resolution", ""),
+        ("Match safe area resolution", ""),
     ].iter().cloned().collect();
 }

@@ -905,5 +905,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Fill and crop", ""),
         ("Keyboard mode", "کی بورڈ موڈ"),
         ("Close other sessions with this device when its last remote desktop closes", ""),
+        ("Use DRM screen capture", "DRM اسکرین کیپچر استعمال کریں"),
+        ("drm-capture-tip", "RustDesk سروس کے ذریعے براہِ راست گرافکس کارڈ سے اسکرین کیپچر کرتا ہے، Wayland کی اسکرین شیئرنگ کی تصدیق کے بغیر، لاگ ان اسکرین پر بھی۔ ہو سکتا ہے یہ ہر ڈیوائس پر کام نہ کرے؛ اگر کنکشن اب بھی اسکرین شیئر کرنے کا کہیں تو اسے بند کریں یا X11 استعمال کریں۔ اسے تبدیل کرنے سے موجودہ سیشن منقطع ہو جاتے ہیں۔"),
+        ("wayland-drm-tip", "Wayland پر بغیر نگرانی رسائی کے لیے DRM اسکرین کیپچر آزمائیں، کام نہ کرے تو X11 استعمال کریں۔"),
+        ("login-wayland-drm-tip", "Wayland لاگ ان اسکرین تک رسائی کے لیے DRM اسکرین کیپچر آزمائیں یا اسے X11 پر منتقل کریں۔"),
+        ("Match display resolution", ""),
+        ("Match safe area resolution", ""),
     ].iter().cloned().collect();
 }

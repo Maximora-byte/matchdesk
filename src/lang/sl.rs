@@ -905,5 +905,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Fill and crop", ""),
         ("Keyboard mode", "Način tipkovnice"),
         ("Close other sessions with this device when its last remote desktop closes", ""),
+        ("Use DRM screen capture", "Uporabi zajem zaslona prek DRM"),
+        ("drm-capture-tip", "Zajema zaslon neposredno z grafične kartice prek storitve RustDesk, brez Waylandove zahteve za deljenje zaslona, tudi na zaslonu za prijavo. Morda ne bo delovalo na vseh napravah; če povezave še vedno zahtevajo deljenje zaslona, to izklopite ali uporabite X11. Sprememba prekine trenutne seje."),
+        ("wayland-drm-tip", "Za nespremljan dostop v Waylandu poskusite zajem zaslona prek DRM ali uporabite X11, če ne deluje."),
+        ("login-wayland-drm-tip", "Za dostop do Waylandovega zaslona za prijavo poskusite zajem prek DRM ali ga preklopite na X11."),
+        ("Match display resolution", ""),
+        ("Match safe area resolution", ""),
     ].iter().cloned().collect();
 }
