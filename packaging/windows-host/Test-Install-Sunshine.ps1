@@ -7,6 +7,27 @@ $archive = [IO.Path]::GetTempFileName()
 
 try {
     & {
+        $manifest = Get-Content (Join-Path $PSScriptRoot 'payloads.json') -Raw | ConvertFrom-Json
+        $sunshine = $manifest.components | Where-Object id -eq 'Sunshine'
+        $version = $sunshine.url.Split('/')[-2]
+        $expected = "https://github.com/Maximora-byte/matchdesk/releases/download/deps-sunshine-$version/Sunshine-Windows-AMD64-lite.zip"
+        $calls = [Collections.Generic.List[string]]::new()
+        function curl.exe {
+            $calls.Add($args[-1])
+            $global:LASTEXITCODE = 22
+        }
+        try {
+            & (Join-Path $PSScriptRoot 'Build-WindowsHost.ps1') -IsccPath $archive
+            throw 'Build continued after both Sunshine downloads failed.'
+        } catch {
+            if ($_.Exception.Message -notmatch 'either source') { throw }
+        }
+        if ($calls.Count -ne 2 -or $calls[0] -cne $sunshine.url -or $calls[1] -cne $expected) {
+            throw "Unexpected Sunshine release fallback: $calls"
+        }
+    }
+
+    & {
         $fetch = Join-Path $PSScriptRoot 'Get-SunshinePayload.ps1'
         $calls = [Collections.Generic.List[string]]::new()
         $fixture = [Text.Encoding]::ASCII.GetBytes('fixture')

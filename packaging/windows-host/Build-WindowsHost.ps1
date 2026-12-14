@@ -55,13 +55,13 @@ try {
     $manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'payloads.json') -Raw | ConvertFrom-Json
     $sunshine = @($manifest.components | Where-Object id -eq 'Sunshine')
     if ($sunshine.Count -ne 1 -or $sunshine[0].filename -cne 'sunshine.zip' -or
-        $sunshine[0].url -cnotmatch '^https://github\.com/SunshineStream/Sunshine/releases/download/(v[0-9.]+)/Sunshine-Windows-AMD64-lite\.zip$' -or
+        $sunshine[0].url -cnotmatch '^https://github\.com/SunshineStream/Sunshine/releases/download/v[0-9.]+/Sunshine-Windows-AMD64-lite\.zip$' -or
         $sunshine[0].sha256 -cnotmatch '^[0-9a-f]{64}$' -or $sunshine[0].sourceRevision -cnotmatch '^[0-9a-f]{40}$' -or
         $sunshine[0].licenseSha256 -cnotmatch '^[0-9a-f]{64}$') {
         throw 'Invalid bundled Sunshine release metadata.'
     }
-    $sunshineVersion = $Matches[1]
     $sunshine = $sunshine[0]
+    $sunshineVersion = ([uri]$sunshine.url).Segments[-2].TrimEnd('/')
     $mirror = "https://github.com/Maximora-byte/matchdesk/releases/download/deps-sunshine-$sunshineVersion"
     $fetch = Join-Path $PSScriptRoot 'Get-SunshinePayload.ps1'
     $archive = Join-Path $staging $sunshine.filename
