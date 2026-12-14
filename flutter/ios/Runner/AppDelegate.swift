@@ -91,6 +91,10 @@ import CryptoKit
        let (width, height) = sizes[resolution] {
       overrides["width"] = NSNumber(value: width)
       overrides["height"] = NSNumber(value: height)
+    } else if let mode = profile["resolution"] as? String,
+              mode == "matchDisplay" || mode == "matchSafeArea" {
+      // Resolve the physical pixels in Moonlight at launch, after the window is visible.
+      overrides["matchSafeArea"] = NSNumber(value: mode == "matchSafeArea")
     }
     if let fps = profile["fps"] as? Int, [30, 60, 120].contains(fps) {
       overrides["fps"] = NSNumber(value: fps)

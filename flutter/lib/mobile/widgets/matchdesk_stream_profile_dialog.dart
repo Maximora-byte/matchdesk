@@ -26,7 +26,10 @@ class MatchDeskStreamProfileDialog extends StatefulWidget {
 
 class _MatchDeskStreamProfileDialogState
     extends State<MatchDeskStreamProfileDialog> {
-  late String? _resolution = widget.profile.resolution;
+  late String? _resolution = widget.embedded ||
+          MatchDeskStreamProfile.resolutions.contains(widget.profile.resolution)
+      ? widget.profile.resolution
+      : null;
   late bool? _swapCommandControl = widget.profile.swapCommandControl;
   late int? _fps = widget.profile.fps;
   late int? _bitrate = widget.profile.bitrate;
@@ -105,6 +108,9 @@ class _MatchDeskStreamProfileDialogState
 
   @override
   Widget build(BuildContext context) {
+    final resolutions = widget.embedded
+        ? MatchDeskStreamProfile.embeddedResolutions
+        : MatchDeskStreamProfile.resolutions;
     final frameRates = widget.embedded
         ? MatchDeskStreamProfile.embeddedFrameRates
         : MatchDeskStreamProfile.frameRates;
@@ -140,8 +146,10 @@ class _MatchDeskStreamProfileDialogState
             _field(
                 'Resolution',
                 _resolution,
-                MatchDeskStreamProfile.resolutions,
-                (v) => v,
+                resolutions,
+                (v) => MatchDeskStreamProfile.resolutions.contains(v)
+                    ? v
+                    : mdResolutionLabel(v, translate: _tr),
                 (v) => setState(() => _resolution = v)),
             _field('FPS', frameRates.contains(_fps) ? _fps : null, frameRates,
                 (v) => v.toString(), (v) => setState(() => _fps = v)),

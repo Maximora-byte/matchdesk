@@ -3,6 +3,8 @@
 #import "CryptoManager.h"
 #ifndef SEED
 #import "KeyboardInputField.h"
+#import "MatchDeskServerTrust.h"
+#import "MatchDeskDisplay.h"
 #endif
 
 #define CHECK(condition) do { if (!(condition)) { [NSException raise:@"CheckFailed" format:@"%s at line %d", #condition, __LINE__]; } } while (0)
@@ -13,6 +15,31 @@
 
 @implementation Harness
 #ifndef SEED
+- (void)verifyDisplayAndServerPin:(NSData *)pem {
+    CGSize size = CGSizeMake(1366, 1024);
+    UIEdgeInsets insets = UIEdgeInsetsMake(12, 30, 20, 0);
+    CHECK(CGSizeEqualToSize(MatchDeskDisplayPixels(size, insets, 2, 8192), CGSizeMake(2612, 1968)));
+    CHECK(CGSizeEqualToSize(MatchDeskDisplayPixels(CGSizeMake(1921, 1081), UIEdgeInsetsZero, 1, 4096),
+                             CGSizeMake(1920, 1080)));
+    CHECK(CGSizeEqualToSize(MatchDeskDisplayPixels(CGSizeZero, UIEdgeInsetsZero, 1, 4096),
+                             CGSizeMake(1280, 720)));
+
+    NSData *der = [CryptoManager pemToDer:pem];
+    SecCertificateRef leaf = SecCertificateCreateWithData(NULL, (__bridge CFDataRef)der);
+    CHECK(leaf != NULL);
+    SecPolicyRef policy = SecPolicyCreateBasicX509();
+    SecTrustRef trust = NULL;
+    CHECK(SecTrustCreateWithCertificates(leaf, policy, &trust) == errSecSuccess);
+    CHECK(SecTrustSetNetworkFetchAllowed(trust, false) == errSecSuccess);
+    CHECK(MatchDeskServerTrustMatches(trust, der));
+    CHECK(!MatchDeskServerTrustMatches(trust, pem));
+    CHECK(!MatchDeskServerTrustMatches(trust, nil));
+    CHECK(!MatchDeskServerTrustMatches(NULL, der));
+    CFRelease(trust);
+    CFRelease(policy);
+    CFRelease(leaf);
+}
+
 - (void)verifyRemoteKeyboardRejectsScribble {
     KeyboardInputField *field = [[KeyboardInputField alloc] initWithFrame:CGRectZero];
     [field matchDeskDisableScribble];
@@ -68,6 +95,7 @@
         }
         NSData *freshCert = [CryptoManager readCertFromFile];
         CHECK(freshCert.length && ![freshCert isEqual:oldCert]);
+        [self verifyDisplayAndServerPin:freshCert];
         CHECK([CryptoManager readKeyFromFile].length && [CryptoManager readP12FromFile].length);
         CHECK(![fm fileExistsAtPath:p12.path]);
         NSDictionary *query = @{
