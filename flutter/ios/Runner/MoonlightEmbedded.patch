@@ -1034,7 +1034,7 @@ index 2fb0e73..7a4cf85 100644
  - (UIEditingInteractionConfiguration) editingInteractionConfiguration {
      // Suppress the Undo menu that appears with a 3 finger tap
 diff --git a/Limelight/Input/StreamView.m b/Limelight/Input/StreamView.m
-index 7dedeb3..f6be18a 100644
+index 7dedeb3..07debfe 100644
 --- a/Limelight/Input/StreamView.m
 +++ b/Limelight/Input/StreamView.m
 @@ -14,17 +14,41 @@
@@ -1115,7 +1115,7 @@ index 7dedeb3..f6be18a 100644
      onScreenControls = [[OnScreenControls alloc] initWithView:self controllerSup:controllerSupport streamConfig:streamConfig];
 -    OnScreenControlsLevel level = (OnScreenControlsLevel)[settings.onscreenControls integerValue];
 +    matchDeskEmbedded = streamConfig.matchDeskTouchProfileKey != nil;
-+    if (matchDeskEmbedded) {
++    if (matchDeskEmbedded || streamConfig.matchDeskSafeArea) {
 +        self.clipsToBounds = YES;
 +        self.matchDeskVideoScale = [NSUserDefaults.standardUserDefaults integerForKey:@"MatchDesk.VideoScale"];
 +    }
@@ -1736,7 +1736,17 @@ index 7dedeb3..f6be18a 100644
      videoOrigin = CGPointMake(self.bounds.size.width / 2 - videoSize.width / 2,
                                self.bounds.size.height / 2 - videoSize.height / 2);
      
-@@ -772,10 +1011,13 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -682,7 +921,8 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+     }
+     
+     // The pointer interaction should cover the video region only
+-    return [UIPointerRegion regionWithRect:CGRectMake(videoOrigin.x, videoOrigin.y, videoSize.width, videoSize.height) identifier:nil];
++    CGRect video = (CGRect){videoOrigin, videoSize};
++    return [UIPointerRegion regionWithRect:CGRectIntersection(self.bounds, video) identifier:nil];
+ }
+ 
+ - (UIPointerStyle *)pointerInteraction:(UIPointerInteraction *)interaction styleForRegion:(UIPointerRegion *)region  API_AVAILABLE(ios(13.4)) {
+@@ -772,10 +1012,13 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
  }
  
  - (BOOL)textFieldShouldReturn:(UITextField *)textField {
@@ -1754,7 +1764,7 @@ index 7dedeb3..f6be18a 100644
      return NO;
  }
  
-@@ -786,9 +1028,15 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -786,9 +1029,15 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
      [keysDown removeAllObjects];
  }
  
@@ -1772,7 +1782,7 @@ index 7dedeb3..f6be18a 100644
          // If the text became empty, we know the user pressed the backspace key.
          if ([inputText isEqual:@""]) {
              LiSendKeyboardEvent(0x08, KEY_ACTION_DOWN, 0);
-@@ -814,7 +1062,7 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -814,7 +1063,7 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
              for (int i = 1; i < [inputText length]; i++) {
                  struct KeyEvent event = [KeyboardSupport translateKeyEvent:[inputText characterAtIndex:i] withModifierFlags:0];
                  assert(event.keycode != 0);
@@ -1781,7 +1791,7 @@ index 7dedeb3..f6be18a 100644
              }
          }
      });
-@@ -840,18 +1088,7 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -840,18 +1089,7 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
  
  - (void)sendLowLevelEvent:(struct KeyEvent)event {
      dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
@@ -2596,7 +2606,7 @@ index 0000000..f5ab15c
 +    return true;
 +}
 diff --git a/Limelight/Stream/StreamConfiguration.h b/Limelight/Stream/StreamConfiguration.h
-index e912b57..d8a8537 100644
+index e912b57..62c593e 100644
 --- a/Limelight/Stream/StreamConfiguration.h
 +++ b/Limelight/Stream/StreamConfiguration.h
 @@ -6,9 +6,12 @@
@@ -2612,7 +2622,7 @@ index e912b57..d8a8537 100644
  @property unsigned short httpsPort;
  @property NSString* appVersion;
  @property NSString* gfeVersion;
-@@ -31,5 +34,12 @@
+@@ -31,5 +34,13 @@
  @property BOOL multiController;
  @property BOOL useFramePacing;
  @property NSData* serverCert;
@@ -2621,6 +2631,7 @@ index e912b57..d8a8537 100644
 +@property (nonatomic, copy) NSDictionary *matchDeskTouchProfile;
 +@property (nonatomic) BOOL matchDeskSwapCommandControl;
 +@property (nonatomic) BOOL matchDeskRequirePrivacy;
++@property (nonatomic) BOOL matchDeskSafeArea;
 +@property (nonatomic) BOOL matchDeskResumeOnly;
 +- (NSInteger)matchDeskLayoutWithDefault:(NSInteger)defaultLayout;
  
@@ -3008,7 +3019,7 @@ index 5461ec9..9d219e7 100644
 +
  @end
 diff --git a/Limelight/ViewControllers/MainFrameViewController.m b/Limelight/ViewControllers/MainFrameViewController.m
-index 169bb13..88efeb6 100644
+index 169bb13..85a1eec 100644
 --- a/Limelight/ViewControllers/MainFrameViewController.m
 +++ b/Limelight/ViewControllers/MainFrameViewController.m
 @@ -8,8 +8,11 @@
@@ -3431,7 +3442,7 @@ index 169bb13..88efeb6 100644
      Log(LOG_D, @"Clicked add host");
      UIAlertController* alertController = [UIAlertController alertControllerWithTitle:@"Add Host Manually" message:@"If Moonlight doesn't find your local gaming PC automatically,\nenter the IP address of your PC" preferredStyle:UIAlertControllerStyleAlert];
      [alertController addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
-@@ -597,32 +853,72 @@ static NSMutableSet* hostList;
+@@ -597,32 +853,74 @@ static NSMutableSet* hostList;
              });
          }];
      }]];
@@ -3500,8 +3511,10 @@ index 169bb13..88efeb6 100644
 +        mode = RESOLUTION_MODE_FIXED;
 +    }
 +    if (mode == RESOLUTION_MODE_FULL || mode == RESOLUTION_MODE_SAFE_AREA) {
-+        CGSize pixels = MatchDeskDisplayResolution(self.view.window, mode == RESOLUTION_MODE_SAFE_AREA,
-+                                                  VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC));
++        _streamConfig.matchDeskSafeArea = mode == RESOLUTION_MODE_SAFE_AREA;
++        CGSize pixels = MatchDeskDisplayResolution(self.view.window, _streamConfig.matchDeskSafeArea,
++                                                  VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC),
++                                                  self.embeddedExitHandler != nil);
 +        _streamConfig.width = (int)pixels.width;
 +        _streamConfig.height = (int)pixels.height;
 +    } else {
@@ -3511,7 +3524,7 @@ index 169bb13..88efeb6 100644
  #if TARGET_OS_TV
      // Don't allow streaming 4K on the Apple TV HD
      struct utsname systemInfo;
-@@ -634,7 +930,7 @@ static NSMutableSet* hostList;
+@@ -634,7 +932,7 @@ static NSMutableSet* hostList;
      }
  #endif
      
@@ -3520,7 +3533,7 @@ index 169bb13..88efeb6 100644
      _streamConfig.optimizeGameSettings = streamSettings.optimizeGames;
      _streamConfig.playAudioOnPC = streamSettings.playAudioOnPC;
      _streamConfig.useFramePacing = streamSettings.useFramePacing;
-@@ -642,6 +938,11 @@ static NSMutableSet* hostList;
+@@ -642,6 +940,11 @@ static NSMutableSet* hostList;
      
      // multiController must be set before calling getConnectedGamepadMask
      _streamConfig.multiController = streamSettings.multiController;
@@ -3532,7 +3545,7 @@ index 169bb13..88efeb6 100644
      _streamConfig.gamepadMask = [ControllerSupport getConnectedGamepadMask:_streamConfig];
      
      // Probe for supported channel configurations
-@@ -684,18 +985,19 @@ static NSMutableSet* hostList;
+@@ -684,18 +987,19 @@ static NSMutableSet* hostList;
      }
      
      // HEVC is supported if the user wants it (or it's required by the chosen resolution) and the SoC supports it
@@ -3555,7 +3568,7 @@ index 169bb13..88efeb6 100644
          VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1) && (AVPlayer.availableHDRModes & AVPlayerHDRModeHDR10) != 0) {
          _streamConfig.supportedVideoFormats |= VIDEO_FORMAT_AV1_MAIN10;
      }
-@@ -703,6 +1005,9 @@ static NSMutableSet* hostList;
+@@ -703,6 +1007,9 @@ static NSMutableSet* hostList;
  }
  
  - (void)appLongClicked:(TemporaryApp *)app view:(UIView *)view {
@@ -3565,7 +3578,7 @@ index 169bb13..88efeb6 100644
      Log(LOG_D, @"Long clicked app: %@", app.name);
      
      [_appManager stopRetrieving];
-@@ -839,6 +1144,9 @@ static NSMutableSet* hostList;
+@@ -839,6 +1146,9 @@ static NSMutableSet* hostList;
  }
  
  - (void) appClicked:(TemporaryApp *)app view:(UIView *)view {
@@ -3575,7 +3588,7 @@ index 169bb13..88efeb6 100644
      Log(LOG_D, @"Clicked app: %@", app.name);
      
      [_appManager stopRetrieving];
-@@ -895,7 +1203,7 @@ static NSMutableSet* hostList;
+@@ -895,7 +1205,7 @@ static NSMutableSet* hostList;
  }
  
  - (void) showLoadingFrame:(void (^)(void))completion {
@@ -3584,7 +3597,7 @@ index 169bb13..88efeb6 100644
  }
  
  - (void) hideLoadingFrame:(void (^)(void))completion {
-@@ -907,6 +1215,8 @@ static NSMutableSet* hostList;
+@@ -907,6 +1217,8 @@ static NSMutableSet* hostList;
      if (@available(iOS 11.0, *)) {
          if (self.view.safeAreaInsets.left >= 20 || self.view.safeAreaInsets.right >= 20) {
              view.contentInset = UIEdgeInsetsMake(0, 20, 0, 20);
@@ -3593,7 +3606,7 @@ index 169bb13..88efeb6 100644
          }
      }
  }
-@@ -919,6 +1229,18 @@ static NSMutableSet* hostList;
+@@ -919,6 +1231,18 @@ static NSMutableSet* hostList;
      [self adjustScrollViewForSafeArea:self->hostScrollView];
  }
  
@@ -3612,7 +3625,7 @@ index 169bb13..88efeb6 100644
  - (void)viewDidLoad
  {
      [super viewDidLoad];
-@@ -927,7 +1249,7 @@ static NSMutableSet* hostList;
+@@ -927,7 +1251,7 @@ static NSMutableSet* hostList;
      // Set the side bar button action. When it's tapped, it'll show the sidebar.
      [_settingsButton setTarget:self.revealViewController];
      [_settingsButton setAction:@selector(revealToggle:)];
@@ -3621,7 +3634,7 @@ index 169bb13..88efeb6 100644
      // Set the host name button action. When it's tapped, it'll show the host selection view.
      [_upButton setTarget:self];
      [_upButton setAction:@selector(showHostSelectionView)];
-@@ -994,16 +1316,13 @@ static NSMutableSet* hostList;
+@@ -994,16 +1318,13 @@ static NSMutableSet* hostList;
      [self.collectionView addGestureRecognizer:cellLongPress];
  #endif
      
@@ -3644,7 +3657,7 @@ index 169bb13..88efeb6 100644
  }
  
  #if TARGET_OS_TV
-@@ -1030,47 +1349,26 @@ static NSMutableSet* hostList;
+@@ -1030,47 +1351,26 @@ static NSMutableSet* hostList;
  
  -(void)beginForegroundRefresh
  {
@@ -3707,7 +3720,7 @@ index 169bb13..88efeb6 100644
          }
      }
  }
-@@ -1080,9 +1378,6 @@ static NSMutableSet* hostList;
+@@ -1080,9 +1380,6 @@ static NSMutableSet* hostList;
      _background = NO;
      
      [self beginForegroundRefresh];
@@ -3717,7 +3730,7 @@ index 169bb13..88efeb6 100644
  }
  
  -(void)handleEnterBackground
-@@ -1107,18 +1402,32 @@ static NSMutableSet* hostList;
+@@ -1107,18 +1404,32 @@ static NSMutableSet* hostList;
      [self.navigationController.navigationBar setShadowImage:fakeImage];
      [self.navigationController.navigationBar setBackgroundImage:fakeImage forBarPosition:UIBarPositionAny barMetrics:UIBarMetricsDefault];
      
@@ -3756,7 +3769,7 @@ index 169bb13..88efeb6 100644
  }
  
  - (void)viewWillAppear:(BOOL)animated
-@@ -1159,7 +1468,11 @@ static NSMutableSet* hostList;
+@@ -1159,7 +1470,11 @@ static NSMutableSet* hostList;
      DataManager* dataMan = [[DataManager alloc] init];
      NSArray* hosts = [dataMan getHosts];
      @synchronized(hostList) {
@@ -3769,7 +3782,7 @@ index 169bb13..88efeb6 100644
          
          // Initialize the non-persistent host state
          for (TemporaryHost* host in hostList) {
-@@ -1184,6 +1497,9 @@ static NSMutableSet* hostList;
+@@ -1184,6 +1499,9 @@ static NSMutableSet* hostList;
      // before our main thread dispatch happens.
      NSArray* hostsCopy = [NSArray arrayWithArray:hosts];
      dispatch_async(dispatch_get_main_queue(), ^{
@@ -3779,7 +3792,7 @@ index 169bb13..88efeb6 100644
          Log(LOG_D, @"New host list:");
          for (TemporaryHost* host in hostsCopy) {
              Log(LOG_D, @"Host: \n{\n\t name:%@ \n\t address:%@ \n\t localAddress:%@ \n\t externalAddress:%@ \n\t ipv6Address:%@ \n\t uuid:%@ \n\t mac:%@ \n\t pairState:%d \n\t online:%d \n\t activeAddress:%@ \n}", host.name, host.address, host.localAddress, host.externalAddress, host.ipv6Address, host.uuid, host.mac, host.pairState, host.state, host.activeAddress);
-@@ -1198,6 +1514,9 @@ static NSMutableSet* hostList;
+@@ -1198,6 +1516,9 @@ static NSMutableSet* hostList;
  
  - (void)updateHostShortcuts {
  #if !TARGET_OS_TV
@@ -3802,19 +3815,20 @@ index 1a79162..81586c2 100644
  @interface SettingsViewController : UIViewController
  @property (strong, nonatomic) IBOutlet UILabel *bitrateLabel;
 diff --git a/Limelight/ViewControllers/StreamFrameViewController.m b/Limelight/ViewControllers/StreamFrameViewController.m
-index a4c8f34..ba0b591 100644
+index a4c8f34..2d46653 100644
 --- a/Limelight/ViewControllers/StreamFrameViewController.m
 +++ b/Limelight/ViewControllers/StreamFrameViewController.m
-@@ -12,6 +12,8 @@
+@@ -12,6 +12,9 @@
  #import "StreamManager.h"
  #import "ControllerSupport.h"
  #import "DataManager.h"
 +#import "MatchDeskTouchGeometry.h"
++#import "MatchDeskDisplay.h"
 +#import "MatchDeskLabels.h"
  
  #include <sys/socket.h>
  #include <netinet/in.h>
-@@ -30,6 +32,143 @@
+@@ -30,6 +33,143 @@
  - (id)initWithRefreshRate:(float)arg1 videoDynamicRange:(int)arg2;
  @end
  
@@ -3958,7 +3972,7 @@ index a4c8f34..ba0b591 100644
  @implementation StreamFrameViewController {
      ControllerSupport *_controllerSupport;
      StreamManager *_streamMan;
-@@ -46,19 +185,45 @@
+@@ -46,19 +186,44 @@
      StreamView *_streamView;
      UIScrollView *_scrollView;
      BOOL _userIsInteracting;
@@ -3994,8 +4008,7 @@ index a4c8f34..ba0b591 100644
 +        [_streamView becomeFirstResponder];
 +        if (@available(iOS 16.0, *)) {
 +            UIWindowScene *scene = self.view.window.windowScene;
-+            if (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPhone &&
-+                CGRectGetHeight(self.view.bounds) > CGRectGetWidth(self.view.bounds)) {
++            if (MatchDeskRequestsLandscape(self.view.bounds.size)) {
 +                [scene requestGeometryUpdateWithPreferences:[[UIWindowSceneGeometryPreferencesIOS alloc]
 +                        initWithInterfaceOrientations:UIInterfaceOrientationMaskLandscape] errorHandler:nil];
 +            }
@@ -4062,7 +4075,7 @@ index a4c8f34..ba0b591 100644
  
  #if 0
      // FIXME: This doesn't work reliably on iPad for some reason. Showing and hiding the keyboard
-@@ -209,6 +394,414 @@
+@@ -209,6 +394,419 @@
      [self.view addSubview:_stageLabel];
      [self.view addSubview:_spinner];
      [self.view addSubview:_tipLabel];
@@ -4089,7 +4102,12 @@ index a4c8f34..ba0b591 100644
 +        return;
 +    }
 +
-+    CGRect viewport = self.view.bounds;
++    // The renderer and all absolute input use StreamView-local coordinates.
++    // Clip Fill to that same viewport, including when a scroll view owns zoom.
++    CGRect viewport = self.streamConfig.matchDeskSafeArea
++        ? MatchDeskStreamViewport(self.view.bounds, self.view.safeAreaInsets)
++        : self.view.bounds;
++    if (CGRectIsEmpty(viewport)) return;
 +    if (_scrollView == nil) {
 +        _streamView.frame = viewport;
 +    } else if (!CGRectEqualToRect(_scrollView.frame, viewport)) {
@@ -4097,7 +4115,7 @@ index a4c8f34..ba0b591 100644
 +        [_scrollView setZoomScale:1.0 animated:NO];
 +        _scrollView.frame = viewport;
 +        _scrollView.contentOffset = CGPointZero;
-+        _streamView.frame = _scrollView.bounds;
++        _streamView.frame = (CGRect){CGPointZero, viewport.size};
 +        _scrollView.contentSize = _streamView.bounds.size;
 +    }
 +
@@ -4477,7 +4495,7 @@ index a4c8f34..ba0b591 100644
  }
  
  - (UIView *)viewForZoomingInScrollView:(UIScrollView *)scrollView {
-@@ -216,8 +809,13 @@
+@@ -216,8 +814,13 @@
  }
  
  - (void)willMoveToParentViewController:(UIViewController *)parent {
@@ -4491,7 +4509,7 @@ index a4c8f34..ba0b591 100644
          [_controllerSupport cleanup];
          [UIApplication sharedApplication].idleTimerDisabled = NO;
          [_streamMan stopStream];
-@@ -253,12 +851,31 @@
+@@ -253,12 +856,31 @@
  }
  #endif
  
@@ -4528,7 +4546,7 @@ index a4c8f34..ba0b591 100644
  }
  
  - (void)updateOverlayText:(NSString*)text {
-@@ -287,6 +904,24 @@
+@@ -287,6 +909,24 @@
          [self.view addSubview:_overlayView];
      }
      
@@ -4553,7 +4571,7 @@ index a4c8f34..ba0b591 100644
      if (text != nil) {
          // We set our bounds to the maximum width in order to work around a bug where
          // sizeToFit interacts badly with the UITextView's line breaks, causing the
-@@ -306,13 +941,47 @@
+@@ -306,13 +946,47 @@
  }
  
  - (void) returnToMainFrame {
@@ -4602,7 +4620,7 @@ index a4c8f34..ba0b591 100644
  }
  
  // This will fire if the user opens control center or gets a low battery message
-@@ -322,6 +991,11 @@
+@@ -322,6 +996,11 @@
      }
      
  #if !TARGET_OS_TV
@@ -4614,7 +4632,7 @@ index a4c8f34..ba0b591 100644
      // Terminate the stream if the app is inactive for 60 seconds
      Log(LOG_I, @"Starting inactivity termination timer");
      _inactivityTimer = [NSTimer scheduledTimerWithTimeInterval:60
-@@ -341,6 +1015,16 @@
+@@ -341,6 +1020,16 @@
  }
  
  - (void)applicationDidBecomeActive:(NSNotification *)notification {
@@ -4631,7 +4649,7 @@ index a4c8f34..ba0b591 100644
      // Stop the background timer, since we're foregrounded again
      if (_inactivityTimer != nil) {
          Log(LOG_I, @"Stopping inactivity timer after becoming active again");
-@@ -350,7 +1034,7 @@
+@@ -350,7 +1039,7 @@
  }
  
  // This fires when the home button is pressed
@@ -4640,7 +4658,7 @@ index a4c8f34..ba0b591 100644
      Log(LOG_I, @"Terminating stream immediately for backgrounding");
  
      if (_inactivityTimer != nil) {
-@@ -361,15 +1045,28 @@
+@@ -361,15 +1050,28 @@
      [self returnToMainFrame];
  }
  
@@ -4670,7 +4688,7 @@ index a4c8f34..ba0b591 100644
          // Leave the spinner spinning until it's obscured by
          // the first frame of video.
          self->_stageLabel.hidden = YES;
-@@ -379,24 +1076,46 @@
+@@ -379,24 +1081,46 @@
          
          [self->_controllerSupport connectionEstablished];
          
@@ -4724,7 +4742,7 @@ index a4c8f34..ba0b591 100644
          [UIApplication sharedApplication].idleTimerDisabled = NO;
          
          NSString* title;
-@@ -464,6 +1183,9 @@
+@@ -464,6 +1188,9 @@
          [conTermAlert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
              [self returnToMainFrame];
          }]];
@@ -4734,7 +4752,7 @@ index a4c8f34..ba0b591 100644
          [self presentViewController:conTermAlert animated:YES completion:nil];
      });
  
-@@ -476,6 +1198,12 @@
+@@ -476,6 +1203,12 @@
          NSString* lowerCase = [NSString stringWithFormat:@"%s in progress...", stageName];
          NSString* titleCase = [[[lowerCase substringToIndex:1] uppercaseString] stringByAppendingString:[lowerCase substringFromIndex:1]];
          [self->_stageLabel setText:titleCase];
@@ -4747,7 +4765,7 @@ index a4c8f34..ba0b591 100644
          [self->_stageLabel sizeToFit];
          self->_stageLabel.center = CGPointMake(self.view.frame.size.width / 2, self->_stageLabel.center.y);
      });
-@@ -487,10 +1215,14 @@
+@@ -487,10 +1220,14 @@
  - (void) stageFailed:(const char*)stageName withError:(int)errorCode portTestFlags:(int)portTestFlags {
      Log(LOG_I, @"Stage %s failed: %d", stageName, errorCode);
      
@@ -4763,7 +4781,7 @@ index a4c8f34..ba0b591 100644
          [UIApplication sharedApplication].idleTimerDisabled = NO;
          
          NSString* message = [NSString stringWithFormat:@"%s failed with error %d", stageName, errorCode];
-@@ -521,6 +1253,9 @@
+@@ -521,6 +1258,9 @@
      
      dispatch_async(dispatch_get_main_queue(), ^{
          // Allow the display to go to sleep now
@@ -4773,7 +4791,7 @@ index a4c8f34..ba0b591 100644
          [UIApplication sharedApplication].idleTimerDisabled = NO;
          
          UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Connection Error"
-@@ -616,7 +1351,9 @@
+@@ -616,7 +1356,9 @@
  - (void) setHdrMode:(bool)enabled {
      Log(LOG_I, @"HDR is now: %s", enabled ? "active" : "inactive");
      dispatch_async(dispatch_get_main_queue(), ^{
@@ -5371,7 +5389,7 @@ index 5c89e5a..c6eff39 100644
  
  #define NALU_START_PREFIX_SIZE 3
 diff --git a/Limelight/ViewControllers/SettingsViewController.m b/Limelight/ViewControllers/SettingsViewController.m
-index bbe8eb2..ec7d067 100644
+index bbe8eb2..bd83517 100644
 --- a/Limelight/ViewControllers/SettingsViewController.m
 +++ b/Limelight/ViewControllers/SettingsViewController.m
 @@ -13,7 +13,16 @@
@@ -5408,8 +5426,8 @@ index bbe8eb2..ec7d067 100644
  
 +- (void)refreshDisplayResolutions {
 +    BOOL hevc = VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC);
-+    resolutionTable[RESOLUTION_TABLE_FULL_INDEX] = MatchDeskDisplayResolution(self.view.window, NO, hevc);
-+    resolutionTable[RESOLUTION_TABLE_SAFE_AREA_INDEX] = MatchDeskDisplayResolution(self.view.window, YES, hevc);
++    resolutionTable[RESOLUTION_TABLE_FULL_INDEX] = MatchDeskDisplayResolution(self.view.window, NO, hevc, YES);
++    resolutionTable[RESOLUTION_TABLE_SAFE_AREA_INDEX] = MatchDeskDisplayResolution(self.view.window, YES, hevc, YES);
 +}
 +
  // This view is rooted at a ScrollView. To make it scrollable,
@@ -5754,10 +5772,10 @@ index 6ad9cf4..74447d0 100644
  }
 diff --git a/Limelight/Utility/MatchDeskDisplay.h b/Limelight/Utility/MatchDeskDisplay.h
 new file mode 100644
-index 0000000..94a7a7b
+index 0000000..1c0700b
 --- /dev/null
 +++ b/Limelight/Utility/MatchDeskDisplay.h
-@@ -0,0 +1,29 @@
+@@ -0,0 +1,47 @@
 +#pragma once
 +
 +#import <UIKit/UIKit.h>
@@ -5768,24 +5786,42 @@ index 0000000..94a7a7b
 +    RESOLUTION_MODE_FULL = 2,
 +};
 +
-+static inline CGSize MatchDeskDisplayPixels(CGSize size, UIEdgeInsets safe, CGFloat scale,
-+                                            CGFloat maxDimension) {
++static inline CGRect MatchDeskStreamViewport(CGRect bounds, UIEdgeInsets safe) {
 +    // The video is centered, so reserve the wider inset on both sides of each axis.
-+    CGFloat w = size.width - 2 * MAX(safe.left, safe.right);
-+    CGFloat h = size.height - 2 * MAX(safe.top, safe.bottom);
++    CGFloat dx = MAX(safe.left, safe.right);
++    CGFloat dy = MAX(safe.top, safe.bottom);
++    if (bounds.size.width <= 2 * dx || bounds.size.height <= 2 * dy) return CGRectZero;
++    return CGRectInset(bounds, dx, dy);
++}
++
++static inline BOOL MatchDeskRequestsLandscape(CGSize size) {
++    if (@available(iOS 16.0, *)) {
++        return UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPhone &&
++               size.height > size.width;
++    }
++    return NO;
++}
++
++static inline CGSize MatchDeskDisplayPixels(CGSize size, UIEdgeInsets safe, CGFloat scale,
++                                            CGFloat maxDimension, BOOL rotate) {
++    CGSize viewport = MatchDeskStreamViewport((CGRect){CGPointZero, size}, safe).size;
++    // Resolving symmetric insets before rotation also swaps their axes.
++    CGFloat w = rotate ? viewport.height : viewport.width;
++    CGFloat h = rotate ? viewport.width : viewport.height;
 +    if (w <= 0 || h <= 0 || scale <= 0) return CGSizeMake(1280, 720);
 +    scale = MIN(scale, maxDimension / MAX(w, h));
 +    return CGSizeMake(MAX(256L, lround(w * scale) & ~1L),
 +                      MAX(256L, lround(h * scale) & ~1L));
 +}
 +
-+static inline CGSize MatchDeskDisplayResolution(UIWindow *window, BOOL safeArea, BOOL hevc) {
++static inline CGSize MatchDeskDisplayResolution(UIWindow *window, BOOL safeArea, BOOL hevc, BOOL embedded) {
 +    UIScreen *screen = window.windowScene.screen ?: window.screen ?: UIScreen.mainScreen;
 +    BOOL ready = window != nil && !CGRectIsEmpty(window.bounds);
-+    return MatchDeskDisplayPixels(ready ? window.bounds.size : screen.bounds.size,
++    CGSize size = ready ? window.bounds.size : screen.bounds.size;
++    return MatchDeskDisplayPixels(size,
 +                                   ready && safeArea ? window.safeAreaInsets : UIEdgeInsetsZero,
 +                                   screen.nativeScale > 0 ? screen.nativeScale : screen.scale,
-+                                   hevc ? 8192 : 4096);
++                                   hevc ? 8192 : 4096, embedded && MatchDeskRequestsLandscape(size));
 +}
 diff --git a/Moonlight.xcodeproj/project.pbxproj b/Moonlight.xcodeproj/project.pbxproj
 index e686ec1..58a7b19 100644

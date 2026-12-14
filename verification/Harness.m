@@ -18,11 +18,21 @@
 - (void)verifyDisplayAndServerPin:(NSData *)pem {
     CGSize size = CGSizeMake(1366, 1024);
     UIEdgeInsets insets = UIEdgeInsetsMake(12, 30, 20, 0);
-    CHECK(CGSizeEqualToSize(MatchDeskDisplayPixels(size, insets, 2, 8192), CGSizeMake(2612, 1968)));
-    CHECK(CGSizeEqualToSize(MatchDeskDisplayPixels(CGSizeMake(1921, 1081), UIEdgeInsetsZero, 1, 4096),
+    CHECK(CGSizeEqualToSize(MatchDeskDisplayPixels(size, insets, 2, 8192, NO), CGSizeMake(2612, 1968)));
+    CHECK(CGSizeEqualToSize(MatchDeskDisplayPixels(CGSizeMake(1921, 1081), UIEdgeInsetsZero, 1, 4096, NO),
                              CGSizeMake(1920, 1080)));
-    CHECK(CGSizeEqualToSize(MatchDeskDisplayPixels(CGSizeZero, UIEdgeInsetsZero, 1, 4096),
+    CHECK(CGSizeEqualToSize(MatchDeskDisplayPixels(CGSizeZero, UIEdgeInsetsZero, 1, 4096, NO),
                              CGSizeMake(1280, 720)));
+
+    CGSize portrait = CGSizeMake(390, 844);
+    CHECK(CGSizeEqualToSize(MatchDeskDisplayPixels(portrait, UIEdgeInsetsZero, 3, 8192, YES),
+                             CGSizeMake(2532, 1170)));
+    CHECK(CGSizeEqualToSize(MatchDeskDisplayPixels(portrait, UIEdgeInsetsZero, 3, 8192, NO),
+                             CGSizeMake(1170, 2532)));
+    CGSize safe = MatchDeskDisplayPixels(portrait, UIEdgeInsetsMake(47, 0, 34, 0), 3, 8192, YES);
+    CHECK(CGSizeEqualToSize(safe, CGSizeMake(2250, 1170)));
+    CGRect viewport = MatchDeskStreamViewport(CGRectMake(0, 0, 844, 390), UIEdgeInsetsMake(0, 47, 21, 0));
+    CHECK(CGRectEqualToRect(viewport, CGRectMake(47, 21, 750, 348)));
 
     NSData *der = [CryptoManager pemToDer:pem];
     SecCertificateRef leaf = SecCertificateCreateWithData(NULL, (__bridge CFDataRef)der);
