@@ -1,5 +1,5 @@
 #define AppName "MatchDesk"
-#define AppVersion "1.5.5.73"
+#define AppVersion "1.5.5.74"
 
 [Setup]
 AppId={{D895679C-C169-4E71-9115-C74AC036383B}
