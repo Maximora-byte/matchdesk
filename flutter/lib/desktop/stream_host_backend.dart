@@ -28,11 +28,15 @@ class DisplayState {
   const DisplayState(
       {this.ready = false,
       this.active = false,
+      this.pendingSnapshot = false,
+      this.managed = false,
       this.trial = false,
       this.running = false,
       this.pauseWallpaper = false,
       this.wide = false});
   final bool ready, active, trial, running, pauseWallpaper, wide;
+  final bool pendingSnapshot, managed;
+  bool get needsRestore => active || trial || pendingSnapshot;
 }
 
 enum HostSetupStep {
@@ -257,6 +261,8 @@ Future<DisplayState> _displayAction(DisplayAction action) async {
       ready: text.contains('4K60 validated'),
       wide: text.contains('1600p120 validated'),
       active: text.contains('active=True'),
+      pendingSnapshot: text.contains('snapshot=True'),
+      managed: text.contains('managed=True'),
       running: text.contains('mttController=True'),
       trial: text.contains('trial=True'),
       pauseWallpaper: await flag.exists(),
@@ -271,7 +277,11 @@ Future<DisplayState> _displayAction(DisplayAction action) async {
     _ => null,
   };
   if (args != null) {
-    if ((await read()).active) throw StateError('Restore displays first');
+    final prior = await read();
+    if (prior.needsRestore) throw StateError('Restore displays first');
+    if (action == DisplayAction.remove && (prior.running || !prior.managed)) {
+      throw StateError('Stop the managed controller first');
+    }
     final result = await _runCommand(
       '\$ErrorActionPreference = "Stop"; '
       'exit (Start-Process -FilePath ${_quotePowerShell(windowsPowerShell())} '
@@ -295,10 +305,10 @@ Future<DisplayState> _displayAction(DisplayAction action) async {
       final state = await read();
       if (switch (action) {
         DisplayAction.confirm => state.active && !state.trial,
-        DisplayAction.on => !state.active && !state.trial,
-        DisplayAction.quit => !state.running && !state.active,
+        DisplayAction.on => !state.needsRestore,
+        DisplayAction.quit => !state.running && !state.needsRestore,
         DisplayAction.start => state.running,
-        _ => state.trial && state.active,
+        _ => state.trial && state.active && state.pendingSnapshot,
       }) return read(probe: true);
     }
     throw StateError('Display change was not confirmed');

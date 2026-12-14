@@ -935,5 +935,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Remove managed virtual display?", ""),
         ("Remove managed virtual display", ""),
         ("Update the host for pairing, virtual displays and encoding controls.", ""),
+        ("Reconnect the original displays and retry restoration.", ""),
+        ("Display preflight failed. Restore the physical displays and check the driver.", ""),
     ].iter().cloned().collect();
 }

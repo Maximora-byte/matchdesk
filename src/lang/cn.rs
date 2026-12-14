@@ -1060,5 +1060,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Remove managed virtual display?", "移除 MatchDesk 管理的虚拟显示器？"),
         ("Remove managed virtual display", "移除受管虚拟屏"),
         ("Update the host for pairing, virtual displays and encoding controls.", "更新主机组件，以使用配对、虚拟屏和编码设置。"),
+        ("Reconnect the original displays and retry restoration.", "请重新连接原来的显示器，再次尝试恢复。"),
+        ("Display preflight failed. Restore the physical displays and check the driver.", "显示预检未通过。请恢复实体屏并检查驱动。"),
     ].iter().cloned().collect();
 }

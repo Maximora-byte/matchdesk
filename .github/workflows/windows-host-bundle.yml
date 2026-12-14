@@ -146,6 +146,7 @@ jobs:
                             'Display4K\nefconc.exe','Display4K\MTT-LICENSE.txt','Display4K\nefcon-LICENSE.txt') {
             if (!(Test-Path -LiteralPath (Join-Path $appDir $item) -PathType Leaf)) { throw "Missing $item" }
           }
+          ./packaging/windows-host/Test-DisplayCommands.ps1 -Executable (Join-Path $appDir 'Display4K\MatchDisplay.exe')
           if (Get-PnpDevice -Class Display -PresentOnly | Where-Object { $_.HardwareID -contains 'Root\MttVDD' }) {
             throw 'Host setup must leave the optional virtual display driver uninstalled.'
           }

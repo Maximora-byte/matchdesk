@@ -89,12 +89,15 @@ class _Display4KControlsState extends State<Display4KControls> {
           Text(t(
               'Ctrl+Alt+F10 switches to 4K. Ctrl+Alt+F11 restores the physical displays.')),
           const SizedBox(height: 12),
-          if (data.active || data.trial) ...[
-            Text(t(data.trial
-                ? 'Keep this display within 30 seconds or the original layout will return.'
-                : 'The virtual display is active.')),
+          if (data.needsRestore) ...[
+            if (!data.active && data.pendingSnapshot)
+              Text(t('Reconnect the original displays and retry restoration.'))
+            else
+              Text(t(data.trial
+                  ? 'Keep this display within 30 seconds or the original layout will return.'
+                  : 'The virtual display is active.')),
             Wrap(spacing: 8, runSpacing: 8, children: [
-              if (data.trial)
+              if (data.trial && data.active)
                 button('Keep virtual display', DisplayAction.confirm,
                     primary: true),
               button('Restore physical displays', DisplayAction.on),
@@ -138,6 +141,11 @@ class _Display4KControlsState extends State<Display4KControls> {
                 else
                   button('Enable display hotkeys', DisplayAction.start),
               ]),
+            ] else if (data.managed) ...[
+              Text(t(
+                  'Display preflight failed. Restore the physical displays and check the driver.')),
+              if (data.running)
+                button('Stop display hotkeys', DisplayAction.quit),
             ] else ...[
               Text(t(
                   'Install the optional MTT driver to use a virtual display.')),
@@ -152,7 +160,7 @@ class _Display4KControlsState extends State<Display4KControls> {
               button('Use Intel Quick Sync', DisplayAction.enableQsv),
               button('Restore encoder settings', DisplayAction.undoQsv),
             ]),
-            if (data.ready && !data.running)
+            if (data.managed && !data.running)
               Align(
                   alignment: AlignmentDirectional.centerStart,
                   child: TextButton(

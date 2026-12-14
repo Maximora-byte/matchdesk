@@ -110,4 +110,29 @@ void main() {
     expect(find.text('Restore physical displays'), findsOneWidget);
     expect(find.text('Keep virtual display'), findsNothing);
   });
+
+  testWidgets('a partial restore keeps retry available and protects the driver',
+      (tester) async {
+    final commands = <DisplayAction>[];
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: SingleChildScrollView(
+      child: Display4KControls(
+          run: (action) async {
+            commands.add(action);
+            return DisplayState(
+                managed: true, pendingSnapshot: action != DisplayAction.on);
+          },
+          translate: (key) => key),
+    ))));
+    await tester.tap(find.text('Virtual display and encoding'));
+    await tester.pumpAndSettle();
+    expect(find.text('Remove managed virtual display'), findsNothing);
+    expect(find.text('Use Intel Quick Sync'), findsNothing);
+    await tester.tap(find.text('Restore physical displays'));
+    await tester.pumpAndSettle();
+    expect(commands.last, DisplayAction.on);
+    expect(find.text('Remove managed virtual display'), findsOneWidget);
+    expect(find.text('Install virtual display driver'), findsNothing);
+  });
 }
