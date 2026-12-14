@@ -159,9 +159,19 @@ jobs:
       platform: ${{ matrix.job.platform }}
       target_version: Windows10
 
+  matchdesk-player:
+    if: inputs.matchdesk-preview
+    permissions:
+      contents: read
+    uses: ./.github/workflows/matchdesk-moonlight-qt.yml
+
   build-for-windows-flutter:
     name: ${{ matrix.job.target }}
-    needs: [build-RustDeskTempTopMostWindow, generate-bridge]
+    needs: [build-RustDeskTempTopMostWindow, generate-bridge, matchdesk-player]
+    if: >-
+      ${{ !cancelled() && needs.build-RustDeskTempTopMostWindow.result == 'success'
+          && needs.generate-bridge.result == 'success'
+          && (!inputs.matchdesk-preview || needs.matchdesk-player.result == 'success') }}
     runs-on: ${{ matrix.job.os }}
     strategy:
       fail-fast: false
@@ -454,6 +464,13 @@ jobs:
           name: ${{ matrix.job.arch == 'aarch64' && 'topmostwindow-artifacts-ARM64' || 'topmostwindow-artifacts-x64' }}
           path: "./rustdesk"
 
+      - name: Restore the matching source-built Moonlight Qt player
+        if: inputs.matchdesk-preview
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: matchdesk-moonlight-qt-${{ matrix.job.arch }}
+          path: ${{ runner.temp }}/moonlight-qt-assets
+
       - name: Package the MatchDesk Windows streaming player
         if: inputs.matchdesk-preview
         shell: bash
@@ -461,7 +478,7 @@ jobs:
           MATCHDESK_WINDOWS_ARCH: ${{ matrix.job.arch }}
         run: |
           python3 scripts/test-prepare-windows-moonlight.py
-          python3 scripts/prepare-windows-moonlight.py "$MATCHDESK_WINDOWS_ARCH" rustdesk
+          python3 scripts/prepare-windows-moonlight.py "$MATCHDESK_WINDOWS_ARCH" rustdesk --assets-dir "$(cygpath -u "$RUNNER_TEMP")/moonlight-qt-assets"
 
       - name: Set up Go for Windows host setup
         if: inputs.matchdesk-preview && matrix.job.arch == 'x86_64'
@@ -2388,6 +2405,13 @@ jobs:
             pushd /workspace
             export CARGO_INCREMENTAL=0
             export DEB_ARCH=${{ matrix.job.deb_arch }}
+            if [[ "${{ inputs.matchdesk-preview }}" == true ]]; then
+              # Preserve the upstream version, but make successive previews upgradeable.
+              revision=$(sed -n 's/^version: [0-9.]*+\([0-9][0-9]*\)$/\1/p' flutter/pubspec.yaml)
+              [[ "$revision" =~ ^[0-9]+$ ]] || exit 1
+              export MATCHDESK_DEB_REVISION="$revision"
+              sed -i "s/^Release:.*/Release:    $revision/" res/rpm-flutter{,-suse}.spec
+            fi
             python3 ./build.py --flutter --skip-cargo
             for name in rustdesk*??.deb; do
               mv "$name" "${name%%.deb}-${{ matrix.job.arch }}.deb"
@@ -2399,6 +2423,9 @@ jobs:
             # glibc 2.27 (the x86_64 Flutter engine needs 2.18), so on x86_64 any 2.28+ requirement
             # can only have come from libdrmtap; the aarch64 flutter-elinux engine is not measured.
             check_rpm_drm() {
+              if [[ -n "${MATCHDESK_DEB_REVISION:-}" ]]; then
+                [[ "$(rpm -qp --qf '%{RELEASE}' "$1")" == "$MATCHDESK_DEB_REVISION" ]] || exit 1
+              fi
               if ! rpm -qlp "$1" | grep -qx /usr/lib/rustdesk/libdrmtap.so.0; then
                 echo "::error::$1 has no /usr/lib/rustdesk/libdrmtap.so.0"
                 exit 1
@@ -2454,6 +2481,10 @@ jobs:
             exit 1
           fi
           deb="${debs[0]}"
+          if [[ "${{ inputs.matchdesk-preview }}" == true ]]; then
+            expected=$(sed -n 's/^version: //p' flutter/pubspec.yaml | tr '+' '-')
+            [[ "$(dpkg-deb -f "$deb" Version)" == "$expected" ]] || exit 1
+          fi
           contents="$(dpkg -c "$deb")"
           if [[ ! "$contents" =~ usr/lib/rustdesk/libdrmtap\.so\.0\.[0-9]+\.[0-9]+ ]]; then
             echo "::error::$deb has no versioned libdrmtap.so.0.x.y"

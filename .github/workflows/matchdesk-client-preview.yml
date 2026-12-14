@@ -22,6 +22,7 @@ on:
       - 'packaging/windows-tailnet/**'
       - '.github/workflows/flutter-build.yml'
       - '.github/workflows/matchdesk-client-preview.yml'
+      - '.github/workflows/matchdesk-moonlight-qt.yml'
 
 concurrency:
   group: matchdesk-client-preview-${{ github.ref }}

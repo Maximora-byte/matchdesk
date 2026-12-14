@@ -338,6 +338,11 @@ def get_features(args):
 
 
 def generate_control_file(version):
+    revision = os.environ.get('MATCHDESK_DEB_REVISION')
+    if revision:
+        if not re.fullmatch(r'[0-9]+', revision):
+            raise ValueError('Invalid MatchDesk package revision')
+        version = f'{version}-{revision}'
     control_file_path = "../res/DEBIAN/control"
     system2('/bin/rm -rf %s' % control_file_path)
 
