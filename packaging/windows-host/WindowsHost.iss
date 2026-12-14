@@ -106,6 +106,47 @@ begin
   end;
 end;
 
+function ManagedMttInstalled: Boolean;
+var
+  Key, Node, Stage, Prefix, DeviceClass, Ids: String;
+  I: Integer;
+begin
+  Result := False;
+  Key := 'SOFTWARE\MikeTheTech\VirtualDisplayDriver';
+  if not RegQueryStringValue(HKLM64, Key, 'MatchDesk4KNode', Node) then Exit;
+  if not RegQueryStringValue(HKLM64, Key, 'VDDPATH', Stage) then Exit;
+  Prefix := 'ROOT\DISPLAY\';
+  if (Length(Node) <> Length(Prefix) + 4) or
+     (CompareText(Copy(Node, 1, Length(Prefix)), Prefix) <> 0) then Exit;
+  for I := Length(Prefix) + 1 to Length(Node) do
+    if Pos(Copy(Node, I, 1), '0123456789') = 0 then Exit;
+  Prefix := ExpandConstant('{autopf}\{#InstallDirectory}\Display4K\managed-');
+  if (Length(Stage) <> Length(Prefix) + 32) or
+     (CompareText(Copy(Stage, 1, Length(Prefix)), Prefix) <> 0) then Exit;
+  for I := Length(Prefix) + 1 to Length(Stage) do
+    if Pos(Copy(Stage, I, 1), '0123456789abcdefABCDEF') = 0 then Exit;
+  Key := 'SYSTEM\CurrentControlSet\Enum\' + Node;
+  if not RegQueryStringValue(HKLM64, Key, 'ClassGUID', DeviceClass) then Exit;
+  if CompareText(DeviceClass, '{4d36e968-e325-11ce-bfc1-08002be10318}') <> 0 then Exit;
+  if not RegQueryMultiStringValue(HKLM64, Key, 'HardwareID', Ids) then Exit;
+  Ids := #0 + Lowercase(Ids) + #0;
+  Result := (Pos(#0 + 'root\mttvdd' + #0, Ids) > 0) or (Pos(#0 + 'mttvdd' + #0, Ids) > 0);
+end;
+
+function InitializeUninstall(): Boolean;
+var
+  Reason: String;
+begin
+  Result := not ManagedMttInstalled;
+  if not Result then
+  begin
+    Reason := 'Restore physical displays (Ctrl+Alt+F11), stop display hotkeys, and remove the managed virtual display in MatchDesk before uninstalling MatchDesk Host.' + #13#10 +
+      'Alternatively, run the installed Enable-4KDisplay.ps1 -RemoveDisplay as administrator after restoring displays.';
+    Log(Reason);
+    SuppressibleMsgBox(Reason, mbError, MB_OK, IDOK);
+  end;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   AppDir, Params: String;

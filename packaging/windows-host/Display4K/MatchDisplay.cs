@@ -66,11 +66,40 @@ sealed class MatchDisplay : NativeWindow {
     static string[] DisplayIds(string adapter) {
         string instance=Instance(adapter);
         if(instance.Length==0) return new string[0];
+        return HardwareIds(instance);
+    }
+    static string[] HardwareIds(string instance) {
         using(var key=Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\"+instance)) {
             if(key==null || !Same.Equals(key.GetValue("ClassGUID") as string,"{4d36e968-e325-11ce-bfc1-08002be10318}"))
                 return new string[0];
             return key.GetValue("HardwareID") as string[] ?? new string[0];
         }
+    }
+    static bool ManagedRegistration(string node,string stage) {
+        const string nodePrefix=@"ROOT\DISPLAY\";
+        string stagePrefix=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            @"RustDesk Windows Host\Display4K\managed-");
+        Guid id;
+        return node!=null && node.Length==nodePrefix.Length+4 &&
+            node.StartsWith(nodePrefix,StringComparison.OrdinalIgnoreCase) &&
+            node.Substring(nodePrefix.Length).All(c=>c>='0' && c<='9') &&
+            stage!=null && stage.Length==stagePrefix.Length+32 &&
+            stage.StartsWith(stagePrefix,StringComparison.OrdinalIgnoreCase) &&
+            Guid.TryParseExact(stage.Substring(stagePrefix.Length),"N",out id);
+    }
+    static bool ManagedDisplay() {
+        try {
+            using(var key=Registry.LocalMachine.OpenSubKey(@"SOFTWARE\MikeTheTech\VirtualDisplayDriver")) {
+                if(key==null) return false;
+                string node=key.GetValue("MatchDesk4KNode",null,RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
+                string stage=key.GetValue("VDDPATH",null,RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
+                if(!ManagedRegistration(node,stage) || !Directory.Exists(stage) ||
+                    (File.GetAttributes(stage)&FileAttributes.ReparsePoint)!=0) return false;
+                return HardwareIds(node).Any(id=>Same.Equals(id,@"Root\MttVDD") || Same.Equals(id,"MttVDD"));
+            }
+        } catch(UnauthorizedAccessException) { return false; }
+          catch(System.Security.SecurityException) { return false; }
+          catch(IOException) { return false; }
     }
 
     sealed class Endpoint {
@@ -484,7 +513,7 @@ sealed class MatchDisplay : NativeWindow {
     static Process guard;
     static EventWaitHandle cancel;
     static string EventName(string command) {
-        return command=="off"?OffEvent:command=="on"?OnEvent:command=="off120"?MttEvent:Prefix+command;
+        return command=="off"?OffEvent:command=="on"?OnEvent:command=="off120"?MttEvent:Prefix+"cmd."+command;
     }
     static bool Flag(string name) {
         try { using(var ev=EventWaitHandle.OpenExisting(Prefix+name)) return ev.WaitOne(0); }
@@ -623,7 +652,7 @@ sealed class MatchDisplay : NativeWindow {
         try {
             var current=Layout.Read(ActivePaths);
             var sb=new StringBuilder();
-            sb.AppendLine("mttController="+Flag("ready")+" trial="+Flag("trial")+" active="+(current.N==1 && current.Ends[0].Mtt));
+            sb.AppendLine("mttController="+Flag("ready")+" trial="+Flag("trial")+" active="+(current.N==1 && current.Ends[0].Mtt)+" managed="+ManagedDisplay());
             sb.AppendLine(current.Summary()+current.Color());
             sb.AppendLine("snapshot="+File.Exists(Snapshot));
             if(args[0]=="check" || args[0]=="check120") {
