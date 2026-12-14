@@ -60,6 +60,34 @@ void main() {
     });
   });
 
+  testWidgets('advanced settings are limited to the active player',
+      (tester) async {
+    for (final player in ['ios', 'windows', 'android', 'external']) {
+      await tester.pumpWidget(MaterialApp(
+        home: MatchDeskStreamProfileDialog(
+          key: ValueKey(player),
+          profile: const MatchDeskStreamProfile(
+              codec: 'AV1', hdr: true, bitrate: 200000),
+          androidHandoff: false,
+          embedded: player == 'ios',
+          embeddedAndroid: player == 'android',
+          bundledWindows: player == 'windows',
+          translate: (label) => label,
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('YUV 4:4:4 (if supported)'),
+          player == 'windows' ? findsOneWidget : findsNothing);
+      expect(find.text('HDR'),
+          ['windows', 'ios'].contains(player) ? findsOneWidget : findsNothing);
+      expect(find.text('AV1'),
+          player == 'external' ? findsNothing : findsOneWidget);
+      expect(find.text('200 Mbps'),
+          player == 'windows' ? findsOneWidget : findsNothing);
+      expect(tester.takeException(), isNull);
+    }
+  });
+
   test('Game preset persists its 120 FPS SDR target', () {
     final saved = MatchDeskStreamProfile.game.toJson();
     expect(MatchDeskStreamProfile.fromJson(saved).embeddedArguments(), {
@@ -202,7 +230,7 @@ void main() {
     final profile = MatchDeskStreamProfile.fromJson({
       'resolution': '--help',
       'fps': '60',
-      'codec': 'AV1',
+      'codec': 'AV1 --help',
       'displayMode': false,
       'swapButtons': 1,
       'trackpad': true,
@@ -342,6 +370,7 @@ void main() {
           'resolution': '3840x2160',
           'fps': 120,
           'bitrate': 40000,
+          'codec': 'HEVC',
           'hdr': true,
         },
       },

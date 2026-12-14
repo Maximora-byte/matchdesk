@@ -86,7 +86,8 @@ import CryptoKit
       }
     }
     let sizes = ["1280x720": (1280, 720), "1920x1080": (1920, 1080),
-                 "2560x1440": (2560, 1440), "3840x2160": (3840, 2160)]
+                 "2560x1440": (2560, 1440), "2560x1600": (2560, 1600),
+                 "3840x2160": (3840, 2160)]
     if let resolution = profile["resolution"] as? String,
        let (width, height) = sizes[resolution] {
       overrides["width"] = NSNumber(value: width)
@@ -102,6 +103,11 @@ import CryptoKit
     if let bitrate = profile["bitrate"] as? Int,
        [5000, 10000, 20000, 40000, 80000].contains(bitrate) {
       overrides["bitrate"] = NSNumber(value: bitrate)
+    }
+    // The embedded bridge accepts NSNumber values. These match TemporarySettings.CODEC_PREF_*.
+    if let codec = profile["codec"] as? String,
+       let preference = ["auto", "H.264", "HEVC", "AV1"].firstIndex(of: codec) {
+      overrides["codec"] = NSNumber(value: preference)
     }
     if let hdr = profile["hdr"] as? Bool {
       overrides["hdr"] = NSNumber(value: hdr)

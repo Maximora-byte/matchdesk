@@ -18,6 +18,7 @@ KEY_CALL = re.compile(
 LANG_ENTRY = re.compile(r'^\s*\(\s*"([^"\n]+)",\s*"((?:\\.|[^"\\])*)"', re.MULTILINE)
 SCANNED_KEY_GLOBS = (
     "flutter/lib/desktop/widgets/privacy_screensaver_controls.dart",
+    "flutter/lib/desktop/widgets/display4k_controls.dart",
     "flutter/lib/mobile/widgets/windows_pc_profile_card.dart",
     "flutter/lib/mobile/widgets/device_workspace/*.dart",
     "flutter/lib/mobile/widgets/matchdesk_*.dart",

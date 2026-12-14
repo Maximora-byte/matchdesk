@@ -1,0 +1,55 @@
+# MatchDisplay · Windows x64
+
+MatchDisplay 用已安装且已连接的 MTT 虚拟显示器临时替代实体桌面。仅针对硬件标识为 Root\MttVDD 或 MttVDD、显示器路径为 DISPLAY\MTT1337 的唯一可用设备。程序不安装驱动，不创建设备，不调用 USB 虚拟屏的驱动控制接口。初次使用请保持真实屏幕可用，并预留第二个控制入口。
+
+## 首次使用
+
+1. 先在原控制器按 Ctrl+Alt+F11 恢复真实屏幕，再正常退出旧控制器。旧控制器工作时不要直接终止进程或删除其恢复文件。
+2. 将 MTT 设备留在已连接、未扩展到桌面的状态。用当前交互用户运行以下 PowerShell 命令。请在程序所在目录执行，命令中的 start 是常驻入口，不要阻塞等待它退出。
+
+```powershell
+$exe = (Resolve-Path .\MatchDisplay.exe).Path
+& $exe check 2>&1 | Out-String
+if ($LASTEXITCODE -ne 0) { throw '未通过显示布局预检' }
+Start-Process -FilePath $exe -WindowStyle Hidden -ArgumentList start
+& $exe status | Out-String
+```
+
+3. 确认 status 首行包含 mttController=True 后，用 `& $exe trial | Out-String` 发起 30 秒试用。若需 2560×1600、120 Hz，请先运行 check120，再使用 trial120。只有在远端画面与输入正常、现场实体屏确已熄灭后，才执行 `& $exe confirm | Out-String` 确认保留。未确认时由独立进程请求恢复。计时从激活前启动监护进程时开始，实际可确认时间略短于 30 秒。可在另一窗口用 `& $exe watch 45 | Out-Host` 按秒查看状态。
+4. 使用 Ctrl+Alt+F11 或 `& $exe on | Out-String` 结束。待 active=False、snapshot=False 且实际屏幕布局正确后再关闭程序或更新安装。如果仅恢复到内屏，重新接好原显示器，再按 F11。
+
+## 接口
+
+| 参数 | 行为 |
+|---|---|
+| 无参数、start | 保持常驻并注册两个全局热键。发现遗留快照时先尝试恢复 |
+| status | 查询当前显示和守护状态。第一行格式为 `mttController=True trial=False active=True`，后续显示当前布局与 snapshot=True/False。active 仅代表唯一活动输出为 MTT；不表示 HDR、物理隐私或远控已验收 |
+| dump | 查询可用及已激活的 CCD 路径、PnP 标识、首选模式及候选数 |
+| check、check120 | 仅使用 SDC_VALIDATE 预检布局。check 将 120 Hz 作为可选项，check120 要求 4K60 及 1600p120 均通过。预检不能代替真实试切或 HDR 验证 |
+| watch [秒数] | 仅查询，默认 30 秒，可指定 1–3600 秒。标准输出需用管道接收 |
+| trial、trial120 | 分别试用 3840×2160 60 Hz、2560×1600 120 Hz，未确认时自动回退 |
+| trialhdr、trial120hdr | 使用相同的 30 秒保护试用对应 HDR 模式 |
+| confirm | 确认当前试用并取消倒计时。普通输入、远控断开或重新连接不会发起恢复 |
+| off、off120 | 直接独占 4K60 或 1600p120，不计时。Ctrl+Alt+F10 对应 off |
+| offhdr、off120hdr | 请求对应 HDR 模式，仅在 MTT 独占且系统报告支持 HDR 时调用 HDR 设置，要求回读 HDR 活跃且至少 10 bpc |
+| on | Ctrl+Alt+F11 的命令入口。恢复原布局 |
+| rescue | 不依赖热键或命令队列，直接尝试恢复当前用户保存的布局 |
+| quit | 请求控制器先恢复再退出。请检查状态和日志确认结果 |
+
+status、dump、check、check120 可以指定一个尚不存在的输出文件路径，默认写标准输出。退出码 0 表示查询成功或命令已递交，事件递交成功不保证屏幕切换成功。1 表示执行或验证失败，2 表示参数错误，3 表示旧版冲突或控制器未就绪，4 表示当前状态不接受该命令。应用集成时使用独立进程启动 start，短命令运行后轮询 status，尤其要检查 trial 标志、实际尺寸、刷新率和 hdr 状态。
+
+## 显示与恢复
+
+- 激活前保存实体屏的原始模式、输出信号、方向、桌面坐标以及适配器和显示器身份。仅提交一次指定目标模式的切换，不保存临时拓扑到系统数据库。回读验证不会允许 1080p 作为中间切换步骤。操作系统或驱动自行产生的过渡画面不受程序控制。
+- 默认请求 SDR。10 bpc 取决于 MTT 驱动配置和系统回读，程序不会将 8 bpc 宣称为 10 bpc，也不强制串流端编码格式。HDR 设置不写入实体显示器。
+- 独占期间由独立子进程监测常驻程序是否异常退出。普通输入和远控断开不触发恢复。若两个进程同时被终止或系统掉电，再次运行 start 或 rescue 会尝试恢复。Windows 关机、驱动卡死或用户会话不可用时无法保证立即恢复。
+- 快照保存在 `%LOCALAPPDATA%\MatchDisplay\layout.mtt.bin`。恢复时按设备标识重新绑定，允许源 ID 改变；核对布局与输出信号并延时复核，通过后才删除快照。完整恢复失败时若当前在虚拟屏或无活动路径，尝试仅点亮能与快照匹配的原内屏并保留快照。不会根据数据库猜测新的外接屏。外来虚拟屏、无法识别的输出或缺失的恢复快照可能阻止切换。
+- `%LOCALAPPDATA%\MatchDisplay\events.log` 保留原来的 plug True、settled、plug False、restored 事件。已有 Watch-MatchDisplayWallpaper.ps1 在运行时由其自行处理。若没有该脚本，只有存在 `pause-wallpaper.flag` 时才使用内置壁纸联动。它只向同用户、同会话且签名验证为 Skutta Software GmbH 的已运行 wallpaper64.exe 发送 -control stop/play；仅恢复记录中同一 PID 和启动时间的进程。它不会主动启动未运行的 Wallpaper Engine。
+
+## 编译
+
+使用 Windows x64 的 .NET Framework 4.8 自带编译器，两个源文件一起编译，运行时无需额外 DLL。
+
+```powershell
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /out:MatchDisplay.exe /r:System.Windows.Forms.dll /r:System.Management.dll MatchDisplay.cs WallpaperLink.cs
+```

@@ -53,6 +53,8 @@ class StreamPresetBar extends StatelessWidget {
         children: [
           chip(MatchDeskStreamPreset.office, tr('Office preset')),
           chip(MatchDeskStreamPreset.game, tr('Game preset')),
+          chip(MatchDeskStreamPreset.ultra, tr('4K · 60 fps · 80 Mbps')),
+          chip(MatchDeskStreamPreset.wide, tr('2560×1600 · 120 fps · HEVC')),
           if (preset == MatchDeskStreamPreset.custom)
             Semantics(
               selected: true,

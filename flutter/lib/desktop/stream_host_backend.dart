@@ -6,6 +6,39 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'windows_host_paths.dart';
 
+enum DisplayAction {
+  status,
+  install,
+  enableQsv,
+  undoQsv,
+  remove,
+  trial,
+  trial120,
+  trialhdr,
+  trial120hdr,
+  confirm,
+  on,
+  start,
+  quit,
+  pauseWallpaper,
+  leaveWallpaper,
+}
+
+class DisplayState {
+  const DisplayState(
+      {this.ready = false,
+      this.active = false,
+      this.pendingSnapshot = false,
+      this.managed = false,
+      this.trial = false,
+      this.running = false,
+      this.pauseWallpaper = false,
+      this.wide = false});
+  final bool ready, active, trial, running, pauseWallpaper, wide;
+  final bool pendingSnapshot, managed;
+  bool get needsRestore => active || trial || pendingSnapshot;
+}
+
 enum HostSetupStep {
   install,
   missingInstaller,
@@ -27,6 +60,7 @@ class HostSetupStatus {
     this.address,
     this.pcId,
     this.needsUpdate = false,
+    this.displayTools = false,
   });
 
   final bool installed;
@@ -36,6 +70,7 @@ class HostSetupStatus {
   final String? address;
   final String? pcId;
   final bool needsUpdate;
+  final bool displayTools;
 
   HostSetupStep get step {
     if (!installed) {
@@ -67,6 +102,7 @@ class HostSetupBackend {
     required this.install,
     required this.signIn,
     required this.pair,
+    this.display,
   });
 
   factory HostSetupBackend.windows(
@@ -76,12 +112,14 @@ class HostSetupBackend {
         install: _install,
         signIn: _signIn,
         pair: _openPairing,
+        display: _displayAction,
       );
 
   final Future<HostSetupStatus> Function() status;
   final Future<void> Function() install;
   final Future<void> Function() signIn;
   final Future<void> Function() pair;
+  final Future<DisplayState> Function(DisplayAction action)? display;
 }
 
 String get _installer => p.join(p.dirname(Platform.resolvedExecutable),
@@ -123,6 +161,10 @@ Future<HostSetupStatus> _readStatus(Future<String> Function() readId) async {
     );
   }
 
+  final root = p.dirname(script);
+  final displayTools =
+      await File(p.join(root, 'Display4K', 'MatchDisplay.exe')).exists() &&
+          await File(p.join(root, 'Enable-4KDisplay.ps1')).exists();
   final reply = await _run([
     '-ExecutionPolicy',
     'RemoteSigned',
@@ -149,9 +191,11 @@ Future<HostSetupStatus> _readStatus(Future<String> Function() readId) async {
         : 'Unavailable',
     address: address is String && address.isNotEmpty ? address : null,
     pcId: pcId.isEmpty ? null : pcId,
+    displayTools: displayTools,
     needsUpdate: installerAvailable &&
-        sunshine is Map &&
-        !sunshine.containsKey('nativePairingSupported'),
+        (!displayTools ||
+            (sunshine is Map &&
+                !sunshine.containsKey('nativePairingSupported'))),
   );
 }
 
@@ -191,4 +235,83 @@ Future<void> _openPairing() async {
       mode: LaunchMode.externalApplication)) {
     throw StateError('Could not open Sunshine pairing');
   }
+}
+
+Future<DisplayState> _displayAction(DisplayAction action) async {
+  final root = windowsHostDirectory();
+  if (root == null) throw StateError('Windows host is unavailable');
+  final exe = p.join(root, 'Display4K', 'MatchDisplay.exe');
+  final config = p.join(root, 'Enable-4KDisplay.ps1');
+  final local = Platform.environment['LOCALAPPDATA'];
+  if (local == null || !p.windows.isAbsolute(local)) {
+    throw StateError('No user profile');
+  }
+  final flag = File(p.join(local, 'MatchDisplay', 'pause-wallpaper.flag'));
+  Future<ProcessResult> execute(String cmd) =>
+      Process.run(exe, [cmd], workingDirectory: root, stdoutEncoding: utf8)
+          .timeout(const Duration(seconds: 20));
+  Future<DisplayState> read({bool probe = false}) async {
+    final report = await execute(probe ? 'check' : 'status');
+    if (report.exitCode != 0 && probe) return read();
+    final text = report.stdout as String;
+    if (report.exitCode != 0 || !text.startsWith('mttController=')) {
+      throw StateError('Could not read the current display layout');
+    }
+    return DisplayState(
+      ready: text.contains('4K60 validated'),
+      wide: text.contains('1600p120 validated'),
+      active: text.contains('active=True'),
+      pendingSnapshot: text.contains('snapshot=True'),
+      managed: text.contains('managed=True'),
+      running: text.contains('mttController=True'),
+      trial: text.contains('trial=True'),
+      pauseWallpaper: await flag.exists(),
+    );
+  }
+
+  final args = switch (action) {
+    DisplayAction.install => '-InstallDisplay -QuickSync Skip',
+    DisplayAction.enableQsv => '-QuickSync Enable',
+    DisplayAction.undoQsv => '-UndoQuickSync',
+    DisplayAction.remove => '-RemoveDisplay',
+    _ => null,
+  };
+  if (args != null) {
+    final prior = await read();
+    if (prior.needsRestore) throw StateError('Restore displays first');
+    if (action == DisplayAction.remove && (prior.running || !prior.managed)) {
+      throw StateError('Stop the managed controller first');
+    }
+    final result = await _runCommand(
+      '\$ErrorActionPreference = "Stop"; '
+      'exit (Start-Process -FilePath ${_quotePowerShell(windowsPowerShell())} '
+      '-ArgumentList ${_quotePowerShell('-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "$config" $args')} '
+      '-Verb RunAs -WindowStyle Hidden -Wait -PassThru).ExitCode',
+    );
+    if (result.exitCode != 0) throw StateError('Host configuration failed');
+  } else if (action == DisplayAction.pauseWallpaper) {
+    await flag.create(recursive: true);
+  } else if (action == DisplayAction.leaveWallpaper) {
+    if (await flag.exists()) await flag.delete();
+  } else if (action != DisplayAction.status) {
+    if (action == DisplayAction.start) {
+      await Process.start(exe, ['start'],
+          workingDirectory: root, mode: ProcessStartMode.detached);
+    } else if ((await execute(action.name)).exitCode != 0) {
+      throw StateError('Controller rejected display command');
+    }
+    for (var i = 0; i < 40; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      final state = await read();
+      if (switch (action) {
+        DisplayAction.confirm => state.active && !state.trial,
+        DisplayAction.on => !state.needsRestore,
+        DisplayAction.quit => !state.running && !state.needsRestore,
+        DisplayAction.start => state.running,
+        _ => state.trial && state.active && state.pendingSnapshot,
+      }) return read(probe: true);
+    }
+    throw StateError('Display change was not confirmed');
+  }
+  return read(probe: true);
 }

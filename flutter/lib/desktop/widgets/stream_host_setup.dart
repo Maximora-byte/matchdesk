@@ -5,6 +5,7 @@ import 'package:flutter_hbb/common/matchdesk_tokens.dart';
 import '../stream_host_backend.dart';
 import '../sunshine_pairing.dart';
 import 'sunshine_pairing_dialog.dart';
+import 'display4k_controls.dart';
 
 export '../stream_host_backend.dart'
     show HostSetupBackend, HostSetupStatus, HostSetupStep;
@@ -142,7 +143,7 @@ class _StreamHostSetupState extends State<StreamHostSetup>
         ),
       HostSetupStep.update => (
           'Update streaming',
-          'Update this PC to enter pairing codes inside MatchDesk.',
+          'Update the host for pairing, virtual displays and encoding controls.',
           'Update streaming',
           widget.backend.install,
         ),
@@ -253,6 +254,11 @@ class _StreamHostSetupState extends State<StreamHostSetup>
                   ),
                 ),
               ),
+              if (_status?.displayTools == true && widget.backend.display != null)
+                Display4KControls(
+                  run: widget.backend.display!,
+                  translate: widget.translate,
+                ),
             ],
           ),
         ),

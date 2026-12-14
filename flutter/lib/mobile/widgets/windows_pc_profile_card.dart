@@ -820,10 +820,14 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
     final summary = profile.summary(
       translate: tr,
       embedded: MatchDeskStreaming.supportsEmbeddedTailnet,
+      externalQt: MatchDeskStreaming.canPairHost &&
+          !MatchDeskStreaming.hasBundledWindowsPlayer,
     );
     return switch (profile.preset) {
       MatchDeskStreamPreset.office => "${tr('Office preset')} · $summary",
       MatchDeskStreamPreset.game => "${tr('Game preset')} · $summary",
+      MatchDeskStreamPreset.ultra ||
+      MatchDeskStreamPreset.wide ||
       MatchDeskStreamPreset.custom =>
         summary.isEmpty ? tr('Low latency and gamepad') : summary,
     };
@@ -833,6 +837,8 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
     final settings = switch (preset) {
       MatchDeskStreamPreset.office => MatchDeskStreamProfile.office,
       MatchDeskStreamPreset.game => MatchDeskStreamProfile.game,
+      MatchDeskStreamPreset.ultra => MatchDeskStreamProfile.ultra,
+      MatchDeskStreamPreset.wide => MatchDeskStreamProfile.wide,
       MatchDeskStreamPreset.custom => null,
     };
     if (settings == null) return Future<void>.value();
@@ -1117,6 +1123,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
         androidHandoff: _androidHandoff,
         embedded: MatchDeskStreaming.supportsEmbeddedTailnet,
         embeddedAndroid: _embeddedAndroidPlayer,
+        bundledWindows: MatchDeskStreaming.hasBundledWindowsPlayer,
         translate: widget.translate,
       ),
     );
