@@ -1,0 +1,76 @@
+name: Build MatchDesk Moonlight Qt players
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: windows-2025
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, platform: x64, qt: msvc2022_64 }
+          - { arch: aarch64, platform: arm64, qt: msvc2022_arm64 }
+    env:
+      QT_VERSION: '6.12.1'
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Check out the exact player and all nested sources
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          repository: moonlight-stream/moonlight-qt
+          ref: c8b3e89113a08457ca3ec0d17a8dbc822f3d581e
+          path: player-src
+          submodules: recursive
+          persist-credentials: false
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+      - name: Pin native dependencies and archive the corresponding sources
+        shell: pwsh
+        run: python scripts/prepare-windows-moonlight.py ${{ matrix.arch }} assets --prepare-source player-src
+      - name: Install Qt and host build tools
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06
+        with:
+          version: ${{ env.QT_VERSION }}
+          set-env: false
+          add-tools-to-path: false
+          tools: tools_qtcreator_gui
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@073e34d7c2ab4ae6961ed7cca690b3abd5ba5a7e
+      - name: Install the ARM64 cross toolchain
+        if: matrix.arch == 'aarch64'
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06
+        with:
+          version: ${{ env.QT_VERSION }}
+          set-env: false
+          add-tools-to-path: false
+          arch: win64_msvc2022_arm64_cross_compiled
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@073e34d7c2ab4ae6961ed7cca690b3abd5ba5a7e
+      - name: Compile and deploy the pinned player
+        working-directory: player-src
+        shell: cmd
+        env:
+          QT_BIN: ${{ runner.workspace }}\Qt\${{ env.QT_VERSION }}\${{ matrix.qt }}\bin
+        run: |
+          set "PATH=%QT_BIN%;%PATH%"
+          call scripts\build-arch.bat Release ${{ matrix.platform }}
+      - name: Verify the portable package and corresponding source
+        shell: pwsh
+        run: |
+          python scripts/prepare-windows-moonlight.py ${{ matrix.arch }} assets --collect-build player-src
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python scripts/prepare-windows-moonlight.py ${{ matrix.arch }} smoke --assets-dir assets
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: matchdesk-moonlight-qt-${{ matrix.arch }}
+          path: assets/
+          if-no-files-found: error
+          compression-level: 0
