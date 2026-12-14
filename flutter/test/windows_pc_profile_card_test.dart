@@ -127,6 +127,24 @@ void main() {
         isTrue);
   }, variant: ios);
 
+  testWidgets('external Qt fallback shows only usable video settings',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: WindowsPcProfileCard(
+          initialProfile: '{"peerId":"office","host":"pc.local",'
+              '"streamProfile":{"resolution":"2560x1600","fps":120,'
+              '"bitrate":200000,"codec":"AV1","hdr":true,"yuv444":true}}',
+          saveProfile: (_) async =>
+              fail('Fallback must not rewrite the profile'),
+          connectDesktop: (_) {},
+          translate: (name) => name,
+        ),
+      ),
+    ));
+    expect(find.text('2560×1600 · 120 fps'), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
   testWidgets('preset chips switch without losing privacy', (tester) async {
     String? saved;
     await tester.pumpWidget(MaterialApp(

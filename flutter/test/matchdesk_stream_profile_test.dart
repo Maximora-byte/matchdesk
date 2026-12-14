@@ -62,6 +62,13 @@ void main() {
     ]);
     expect(profile.desktopArguments(),
         ['--resolution', '2560x1600', '--fps', '120']);
+    expect(profile.summary(embedded: false, externalQt: true),
+        '2560×1600 · 120 fps');
+    expect(profile.summary(embedded: false),
+        '2560×1600 · 120 fps · 200 Mbps · AV1 · HDR · 4:4:4');
+    expect(
+        MatchDeskStreamProfile.ultra.summary(embedded: false, externalQt: true),
+        '4K · 60 fps · 80 Mbps · HEVC');
     expect(profile.androidArguments(), {
       'width': 2560,
       'height': 1600,

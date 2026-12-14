@@ -216,17 +216,26 @@ extension MatchDeskStreamProfilePresets on MatchDeskStreamProfile {
         requirePrivacy: requirePrivacy,
       );
 
-  String summary({String Function(String)? translate, bool embedded = true}) =>
+  String summary({
+    String Function(String)? translate,
+    bool embedded = true,
+    bool externalQt = false,
+  }) =>
       [
         if (resolution case final value?
             when embedded || MatchDeskStreamProfile.resolutions.contains(value))
           mdResolutionLabel(value, translate: translate),
         if (fps case final value?) '$value fps',
-        if (bitrate case final value?)
+        if (bitrate case final value?
+            when !externalQt || MatchDeskStreamProfile.bitrates.contains(value))
           '${value % 1000 == 0 ? value ~/ 1000 : value / 1000} Mbps',
-        if (codec != null && codec != 'auto') codec!,
-        if (hdr == true) 'HDR',
-        if (yuv444 == true) '4:4:4',
+        if (codec case final value?
+            when value != 'auto' &&
+                (!externalQt ||
+                    MatchDeskStreamProfile.legacyCodecs.contains(value)))
+          value,
+        if (!externalQt && hdr == true) 'HDR',
+        if (!externalQt && yuv444 == true) '4:4:4',
       ].join(' · ');
 }
 

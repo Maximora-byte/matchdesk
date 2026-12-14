@@ -820,6 +820,8 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
     final summary = profile.summary(
       translate: tr,
       embedded: MatchDeskStreaming.supportsEmbeddedTailnet,
+      externalQt: MatchDeskStreaming.canPairHost &&
+          !MatchDeskStreaming.hasBundledWindowsPlayer,
     );
     return switch (profile.preset) {
       MatchDeskStreamPreset.office => "${tr('Office preset')} · $summary",
