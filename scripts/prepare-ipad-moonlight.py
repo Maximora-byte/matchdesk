@@ -98,8 +98,6 @@ def merge_runner(project, upstream, openssl_version):
     runner_root, runner = target_named(project, "Runner")
     upstream_root, moonlight = target_named(upstream, "Moonlight")
     vendor_group = upstream_root["mainGroup"]
-    if vendor_group in dest:
-        return False
 
     def include(value):
         if isinstance(value, dict):
@@ -114,6 +112,17 @@ def merge_runner(project, upstream, openssl_version):
             if obj.get("sourceTree") == "SOURCE_ROOT" and "path" in obj:
                 dest[value]["path"] = f"{VENDOR_PATH}/{obj['path']}"
             include(obj)
+
+    if vendor_group in dest:
+        # A previously prepared Runner may still point at the pre-upgrade model.
+        for ref, obj in source.items():
+            if obj.get("isa") == "XCVersionGroup" and obj.get("path") == "Limelight.xcdatamodeld":
+                if dest.get(ref) == obj:
+                    return False
+                include(obj["children"])
+                dest[ref] = dict(obj)
+                return True
+        raise ValueError("Pinned Moonlight project has no Core Data model")
 
     include(vendor_group)
     dest[vendor_group].update(name="Moonlight iOS", path=VENDOR_PATH)

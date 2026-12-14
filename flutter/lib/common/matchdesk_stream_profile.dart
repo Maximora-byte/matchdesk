@@ -31,6 +31,11 @@ class MatchDeskStreamProfile {
     '2560x1440',
     '3840x2160',
   ];
+  static const embeddedResolutions = [
+    ...resolutions,
+    'matchDisplay',
+    'matchSafeArea',
+  ];
   static const frameRates = [30, 60, 90, 120];
   static const embeddedFrameRates = [30, 60, 120];
   static const bitrates = [5000, 10000, 20000, 40000, 80000];
@@ -51,7 +56,7 @@ class MatchDeskStreamProfile {
   factory MatchDeskStreamProfile.fromJson(Object? value) {
     if (value is! Map<String, dynamic>) return const MatchDeskStreamProfile();
     return MatchDeskStreamProfile(
-      resolution: _valid(value['resolution'], resolutions),
+      resolution: _valid(value['resolution'], embeddedResolutions),
       swapCommandControl:
           _valid(value['swapCommandControl'], const [true, false]),
       fps: _valid(value['fps'], frameRates),
@@ -87,7 +92,7 @@ class MatchDeskStreamProfile {
         if (requirePrivacy) 'requirePrivacy': true,
         if (swapCommandControl case final value?) 'swapCommandControl': value,
         if (swapButtons case final value?) 'swapButtons': value,
-        if (_valid(resolution, resolutions) case final value?)
+        if (_valid(resolution, embeddedResolutions) case final value?)
           'resolution': value,
         if (_valid(fps, embeddedFrameRates) case final value?) 'fps': value,
         if (_valid(bitrate, bitrates) case final value?) 'bitrate': value,
@@ -169,8 +174,11 @@ extension MatchDeskStreamProfilePresets on MatchDeskStreamProfile {
         requirePrivacy: requirePrivacy,
       );
 
-  String summary() => [
-        if (resolution case final value?) mdResolutionLabel(value),
+  String summary({String Function(String)? translate, bool embedded = true}) =>
+      [
+        if (resolution case final value?
+            when embedded || MatchDeskStreamProfile.resolutions.contains(value))
+          mdResolutionLabel(value, translate: translate),
         if (fps case final value?) '$value fps',
         if (bitrate case final value?)
           '${value % 1000 == 0 ? value ~/ 1000 : value / 1000} Mbps',
@@ -178,7 +186,13 @@ extension MatchDeskStreamProfilePresets on MatchDeskStreamProfile {
       ].join(' · ');
 }
 
-String mdResolutionLabel(String resolution) => switch (resolution) {
+String mdResolutionLabel(String resolution,
+        {String Function(String)? translate}) =>
+    switch (resolution) {
+      'matchDisplay' => translate?.call('Match display resolution') ??
+          'Match display resolution',
+      'matchSafeArea' => translate?.call('Match safe area resolution') ??
+          'Match safe area resolution',
       '1280x720' => '720p',
       '1920x1080' => '1080p',
       '2560x1440' => '1440p',

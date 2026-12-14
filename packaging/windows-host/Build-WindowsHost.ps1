@@ -55,38 +55,39 @@ try {
     $manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'payloads.json') -Raw | ConvertFrom-Json
     $sunshine = @($manifest.components | Where-Object id -eq 'Sunshine')
     if ($sunshine.Count -ne 1 -or $sunshine[0].filename -cne 'sunshine.zip' -or
-        $sunshine[0].url -cnotmatch '^https://github\.com/SunshineStream/Sunshine/releases/download/(v[0-9.]+)/Sunshine-Windows-AMD64-lite\.zip$' -or
+        $sunshine[0].url -cnotmatch '^https://github\.com/SunshineStream/Sunshine/releases/download/v[0-9.]+/Sunshine-Windows-AMD64-lite\.zip$' -or
         $sunshine[0].sha256 -cnotmatch '^[0-9a-f]{64}$' -or $sunshine[0].sourceRevision -cnotmatch '^[0-9a-f]{40}$' -or
         $sunshine[0].licenseSha256 -cnotmatch '^[0-9a-f]{64}$') {
         throw 'Invalid bundled Sunshine release metadata.'
     }
-    $sunshineVersion = $Matches[1]
     $sunshine = $sunshine[0]
+    $sunshineVersion = ([uri]$sunshine.url).Segments[-2].TrimEnd('/')
+    $mirror = "https://github.com/Maximora-byte/matchdesk/releases/download/deps-sunshine-$sunshineVersion"
+    $fetch = Join-Path $PSScriptRoot 'Get-SunshinePayload.ps1'
     $archive = Join-Path $staging $sunshine.filename
     if ($SunshineArchive) {
         Copy-Item -LiteralPath $SunshineArchive -Destination $archive
+        if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ine $sunshine.sha256) {
+            throw 'Sunshine archive SHA-256 mismatch.'
+        }
     } else {
-        curl.exe --fail --silent --show-error --location --retry 3 --output $archive $sunshine.url
-        if ($LASTEXITCODE -ne 0) { throw 'Could not download the pinned Sunshine archive.' }
-    }
-    if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ine $sunshine.sha256) {
-        throw 'Sunshine archive SHA-256 mismatch.'
+        & $fetch -Upstream $sunshine.url -Mirror "$mirror/Sunshine-Windows-AMD64-lite.zip" -Destination $archive -Sha256 $sunshine.sha256
     }
 
     $licensePath = Join-Path $staging 'Sunshine-LICENSE.txt'
     $sourceRepo = 'https://github.com/SunshineStream/Sunshine'
     $revision = $sunshine.sourceRevision
     $licenseUrl = "https://raw.githubusercontent.com/SunshineStream/Sunshine/$revision/LICENSE"
-    curl.exe --fail --silent --show-error --location --retry 3 --output $licensePath $licenseUrl
-    if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $licensePath -Algorithm SHA256).Hash -ine $sunshine.licenseSha256) {
-        throw 'Could not fetch the verified Sunshine GPL license.'
-    }
+    & $fetch -Upstream $licenseUrl -Mirror "$mirror/Sunshine-LICENSE.txt" -Destination $licensePath -Sha256 $sunshine.licenseSha256
     @"
 MatchDesk Setup bundles the unmodified Sunshine Windows AMD64 Lite release $sunshineVersion.
 Sunshine is distributed under the GNU General Public License, version 3. See Sunshine-LICENSE.txt.
 
 The upstream source and build scripts for this release are available at no charge:
 $sourceRepo/tree/$revision
+
+Source snapshot (dependencies fetched separately):
+$mirror/Sunshine-source-$($revision.Substring(0, 9)).tar.gz
 
 To get this exact source revision with its dependencies:
 git clone ${sourceRepo}.git

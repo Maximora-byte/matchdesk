@@ -905,5 +905,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Fill and crop", ""),
         ("Keyboard mode", "Λειτουργία πληκτρολογίου"),
         ("Close other sessions with this device when its last remote desktop closes", ""),
+        ("Use DRM screen capture", "Χρήση καταγραφής οθόνης μέσω DRM"),
+        ("drm-capture-tip", "Καταγράφει την οθόνη απευθείας από την κάρτα γραφικών μέσω της υπηρεσίας RustDesk, χωρίς το αίτημα κοινής χρήσης οθόνης του Wayland, ακόμη και στην οθόνη εισόδου. Ενδέχεται να μη λειτουργεί σε όλες τις συσκευές· αν οι συνδέσεις εξακολουθούν να ζητούν κοινή χρήση οθόνης, απενεργοποιήστε το ή χρησιμοποιήστε X11. Η αλλαγή του αποσυνδέει τις τρέχουσες συνεδρίες."),
+        ("wayland-drm-tip", "Για πρόσβαση χωρίς επίβλεψη στο Wayland, δοκιμάστε την καταγραφή μέσω DRM ή χρησιμοποιήστε X11 αν δεν λειτουργεί."),
+        ("login-wayland-drm-tip", "Για πρόσβαση στην οθόνη εισόδου του Wayland, δοκιμάστε την καταγραφή μέσω DRM ή αλλάξτε την σε X11."),
+        ("Match display resolution", ""),
+        ("Match safe area resolution", ""),
     ].iter().cloned().collect();
 }

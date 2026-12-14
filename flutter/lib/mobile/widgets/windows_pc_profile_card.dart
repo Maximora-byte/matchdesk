@@ -817,7 +817,10 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
 
   String _streamSubtitle(MatchDeskStreamProfile profile) {
     final tr = widget.translate;
-    final summary = profile.summary();
+    final summary = profile.summary(
+      translate: tr,
+      embedded: MatchDeskStreaming.supportsEmbeddedTailnet,
+    );
     return switch (profile.preset) {
       MatchDeskStreamPreset.office => "${tr('Office preset')} · $summary",
       MatchDeskStreamPreset.game => "${tr('Game preset')} · $summary",

@@ -433,6 +433,50 @@ void main() {
     expect(find.byTooltip('Streaming settings'), findsNothing);
   }, variant: ios);
 
+  testWidgets('iOS keeps display matching per PC and passes the mode at launch',
+      (tester) async {
+    var saved = '{"peerId":"pc","host":"gaming-pc.local",'
+        '"streamProfile":{"requirePrivacy":true}}';
+    Map? launched;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(_channel, (call) async {
+      if (call.method == 'open') launched = call.arguments['streamProfile'];
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(_channel, null));
+    Future<void> mount() => tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+            body: WindowsPcProfileCard(
+              initialProfile: saved,
+              saveProfile: (value) async => saved = value,
+              connectDesktop: (_) {},
+              translate: (key) => key,
+            ),
+          ),
+        ));
+
+    await mount();
+    for (final entry in const {
+      'matchDisplay': 'Match display resolution',
+      'matchSafeArea': 'Match safe area resolution',
+    }.entries) {
+      await tester.tap(find.byTooltip('Streaming settings'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(DropdownButton<String>).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(entry.value).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await mount();
+      expect(find.text(entry.value), findsOneWidget);
+      await tester.tap(find.text('Stream'));
+      await tester.pumpAndSettle();
+      expect(launched, {'resolution': entry.key, 'requirePrivacy': true});
+    }
+  }, variant: ios);
+
   testWidgets('Android saves a per-device profile and explains manual handoff',
       (tester) async {
     String? saved;

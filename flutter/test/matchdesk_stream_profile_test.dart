@@ -36,6 +36,19 @@ void main() {
     expect(profile.preset, MatchDeskStreamPreset.game);
   });
 
+  test('iOS display modes are never sent as Android or Qt dimensions', () {
+    for (final mode in ['matchDisplay', 'matchSafeArea']) {
+      final profile = MatchDeskStreamProfile.fromJson({
+        'resolution': mode,
+        'fps': 60,
+      });
+      expect(profile.embeddedArguments(), {'resolution': mode, 'fps': 60});
+      expect(profile.androidArguments(), {'fps': 60});
+      expect(profile.summary(embedded: false), '60 fps');
+      expect(profile.desktopArguments(), ['--fps', '60']);
+    }
+  });
+
   test('summarizes configured video settings in display units', () {
     expect(MatchDeskStreamProfile.game.summary(), '1080p · 120 fps · 40 Mbps');
     expect(const MatchDeskStreamProfile(fps: 90).summary(), '90 fps');

@@ -12,7 +12,7 @@ if ($PSVersionTable.PSEdition -eq 'Desktop') {
     $env:PSModulePath = Join-Path $PSHOME 'Modules'
 }
 $serviceName = 'SunshineService'
-$pinnedHash = 'D0169AA399F10664F97ED2FF1E195AF9DEA6DA237E59806065F4AB0DC3AFAB25'
+$pinnedHash = '3635CFD2A180AA5A27426BD6FF8FC895DB72C5872CDCC82A15D0E043F108DC3A'
 $markerName = '.matchall-sunshine-sha256'
 $adminSid = 'S-1-5-32-544'
 $systemSid = 'S-1-5-18'

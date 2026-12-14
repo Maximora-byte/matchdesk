@@ -3,6 +3,8 @@
 #import "CryptoManager.h"
 #ifndef SEED
 #import "KeyboardInputField.h"
+#import "MatchDeskServerTrust.h"
+#import "MatchDeskDisplay.h"
 #endif
 
 #define CHECK(condition) do { if (!(condition)) { [NSException raise:@"CheckFailed" format:@"%s at line %d", #condition, __LINE__]; } } while (0)
@@ -13,6 +15,41 @@
 
 @implementation Harness
 #ifndef SEED
+- (void)verifyDisplayAndServerPin:(NSData *)pem {
+    CGSize size = CGSizeMake(1366, 1024);
+    UIEdgeInsets insets = UIEdgeInsetsMake(12, 30, 20, 0);
+    CHECK(CGSizeEqualToSize(MatchDeskDisplayPixels(size, insets, 2, 8192, NO), CGSizeMake(2612, 1968)));
+    CHECK(CGSizeEqualToSize(MatchDeskDisplayPixels(CGSizeMake(1921, 1081), UIEdgeInsetsZero, 1, 4096, NO),
+                             CGSizeMake(1920, 1080)));
+    CHECK(CGSizeEqualToSize(MatchDeskDisplayPixels(CGSizeZero, UIEdgeInsetsZero, 1, 4096, NO),
+                             CGSizeMake(1280, 720)));
+
+    CGSize portrait = CGSizeMake(390, 844);
+    CHECK(CGSizeEqualToSize(MatchDeskDisplayPixels(portrait, UIEdgeInsetsZero, 3, 8192, YES),
+                             CGSizeMake(2532, 1170)));
+    CHECK(CGSizeEqualToSize(MatchDeskDisplayPixels(portrait, UIEdgeInsetsZero, 3, 8192, NO),
+                             CGSizeMake(1170, 2532)));
+    CGSize safe = MatchDeskDisplayPixels(portrait, UIEdgeInsetsMake(47, 0, 34, 0), 3, 8192, YES);
+    CHECK(CGSizeEqualToSize(safe, CGSizeMake(2250, 1170)));
+    CGRect viewport = MatchDeskStreamViewport(CGRectMake(0, 0, 844, 390), UIEdgeInsetsMake(0, 47, 21, 0));
+    CHECK(CGRectEqualToRect(viewport, CGRectMake(47, 21, 750, 348)));
+
+    NSData *der = [CryptoManager pemToDer:pem];
+    SecCertificateRef leaf = SecCertificateCreateWithData(NULL, (__bridge CFDataRef)der);
+    CHECK(leaf != NULL);
+    SecPolicyRef policy = SecPolicyCreateBasicX509();
+    SecTrustRef trust = NULL;
+    CHECK(SecTrustCreateWithCertificates(leaf, policy, &trust) == errSecSuccess);
+    CHECK(SecTrustSetNetworkFetchAllowed(trust, false) == errSecSuccess);
+    CHECK(MatchDeskServerTrustMatches(trust, der));
+    CHECK(!MatchDeskServerTrustMatches(trust, pem));
+    CHECK(!MatchDeskServerTrustMatches(trust, nil));
+    CHECK(!MatchDeskServerTrustMatches(NULL, der));
+    CFRelease(trust);
+    CFRelease(policy);
+    CFRelease(leaf);
+}
+
 - (void)verifyRemoteKeyboardRejectsScribble {
     KeyboardInputField *field = [[KeyboardInputField alloc] initWithFrame:CGRectZero];
     [field matchDeskDisableScribble];
@@ -68,6 +105,7 @@
         }
         NSData *freshCert = [CryptoManager readCertFromFile];
         CHECK(freshCert.length && ![freshCert isEqual:oldCert]);
+        [self verifyDisplayAndServerPin:freshCert];
         CHECK([CryptoManager readKeyFromFile].length && [CryptoManager readP12FromFile].length);
         CHECK(![fm fileExistsAtPath:p12.path]);
         NSDictionary *query = @{
