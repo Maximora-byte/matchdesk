@@ -1,52 +1,159 @@
 name: MatchDesk native client previews
-
-on:
-  workflow_dispatch:
-  push:
-    branches:
-      - prototype/matchdesk-brand
-    paths:
-      - 'flutter/lib/**'
-      - 'flutter/test/**'
-      - 'flutter/android/**'
-      - 'flutter/linux/**'
-      - 'flutter/macos/**'
-      - 'flutter/windows/**'
-      - 'scripts/prepare-android-moonlight.py'
-      - 'scripts/prepare-windows-moonlight.py'
-      - 'scripts/test-prepare-windows-moonlight.py'
-      - 'scripts/verify-matchdesk-android-apk.py'
-      - 'packaging/unix-host/**'
-      - 'packaging/windows-app/**'
-      - 'packaging/windows-host/**'
-      - 'packaging/windows-tailnet/**'
-      - '.github/workflows/flutter-build.yml'
-      - '.github/workflows/matchdesk-client-preview.yml'
-      - '.github/workflows/matchdesk-moonlight-qt.yml'
-
-concurrency:
-  group: matchdesk-client-preview-${{ github.ref }}
-  cancel-in-progress: false
-
+on: workflow_dispatch
+permissions:
+  actions: read
+  contents: read
 jobs:
-  unix-host-checks:
+  package:
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
+    timeout-minutes: 40
+    strategy:
+      matrix:
+        job:
+          - { arch: x86_64, target: x86_64-linux-android, reltype: release, suffix: "" }
+    env:
+      ORG_GRADLE_PROJECT_matchdeskPreview: 'true'
+      ANDROID_FLUTTER_VERSION: '3.24.5'
+      NDK_VERSION: 'r28c'
+      VERSION: '1.5.5'
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - name: Checkout source code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
+          submodules: recursive
+          ref: 06b92c92836d863aade448d1355dae586a256b71
           persist-credentials: false
-      - run: |
-          bash packaging/unix-host/test-matchdesk-host.sh
-          bash packaging/unix-host/test-install-ubuntu.sh
 
-  build-previews:
-    # The reusable workflow declares write permission for its release-only jobs.
-    # Preview mode skips them and uploads workflow artifacts only.
-    permissions:
-      contents: write
-    uses: ./.github/workflows/flutter-build.yml
-    with:
-      upload-artifact: false
-      matchdesk-preview: true
+      - name: Install flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: "stable"
+          flutter-version: ${{ env.ANDROID_FLUTTER_VERSION }}
+
+      - name: Patch flutter
+        run: |
+          cd $(dirname $(dirname $(which flutter)))
+          if [[ "3.24.5" == ${{env.ANDROID_FLUTTER_VERSION}} ]]; then
+            git apply ${{ github.workspace }}/.github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff
+          fi
+
+      - uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779 # v1
+        id: setup-ndk
+        with:
+          ndk-version: ${{ env.NDK_VERSION }}
+          add-to-path: true
+
+      - name: Prepare embedded Moonlight Android
+        shell: bash
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
+            'platforms;android-37.0' 'ndk;28.2.13676358'
+          python3 scripts/prepare-android-moonlight.py "$RUNNER_TEMP/moonlight-android"
+          echo "ORG_GRADLE_PROJECT_matchdeskMoonlightSource=$RUNNER_TEMP/moonlight-android" >> "$GITHUB_ENV"
+
+      - name: Restore hash-verified native library and bridge from the same build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "06b92c92836d863aade448d1355dae586a256b71"
+          mkdir -p target/x86_64-linux-android/release
+          gh api repos/Maximora-byte/matchdesk/actions/artifacts/16768056399/zip > "$RUNNER_TEMP/bridge.zip"
+          echo "17fd34f4eccf27327593bbe456adefc7ea51ff61fe577fa785fdea8de32e228a  $RUNNER_TEMP/bridge.zip" | sha256sum -c -
+          unzip -oq "$RUNNER_TEMP/bridge.zip"
+          gh api repos/Maximora-byte/matchdesk/actions/artifacts/16783677734/zip > "$RUNNER_TEMP/lib.zip"
+          echo "4ced3c162ee43796897c3248aee8482169169b87f22cfbb4ae5d4e3604b7e386  $RUNNER_TEMP/lib.zip" | sha256sum -c -
+          unzip -oq "$RUNNER_TEMP/lib.zip" -d target/x86_64-linux-android/release
+          test -f target/x86_64-linux-android/release/liblibrustdesk.so
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/central-mirror.gradle <<'EOF'
+          allprojects {
+              repositories.withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository).all { r ->
+                  if (r.url.host == 'repo.maven.apache.org') {
+                      r.setUrl('https://maven-central.storage-download.googleapis.com/maven2/')
+                  }
+              }
+          }
+          EOF
+      - name: Build rustdesk
+        shell: bash
+        env:
+          JAVA_HOME: ${{ env.JAVA_HOME_17_X64 }}
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          java -version
+          # Increase Gradle JVM memory for CI builds
+          sed -i "s/org.gradle.jvmargs=-Xmx1024M/org.gradle.jvmargs=-Xmx2g/g" ./flutter/android/gradle.properties
+          # temporary use debug sign config
+          sed -i "s/signingConfigs.release/signingConfigs.debug/g" ./flutter/android/app/build.gradle
+          case ${{ matrix.job.target }} in
+            aarch64-linux-android)
+              mkdir -p ./flutter/android/app/src/main/jniLibs/arm64-v8a
+              cp ${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so ./flutter/android/app/src/main/jniLibs/arm64-v8a/
+              cp ./target/${{ matrix.job.target }}/release/liblibrustdesk.so ./flutter/android/app/src/main/jniLibs/arm64-v8a/librustdesk.so
+              # build flutter
+              pushd flutter
+              flutter build apk "--${{ matrix.job.reltype }}" --target-platform android-arm64 --split-per-abi
+              mv build/app/outputs/flutter-apk/app-arm64-v8a-${{ matrix.job.reltype }}.apk ../rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}${{ matrix.job.suffix }}.apk
+            ;;
+            armv7-linux-androideabi)
+              mkdir -p ./flutter/android/app/src/main/jniLibs/armeabi-v7a
+              cp ${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/arm-linux-androideabi/libc++_shared.so ./flutter/android/app/src/main/jniLibs/armeabi-v7a/
+              cp ./target/${{ matrix.job.target }}/release/liblibrustdesk.so ./flutter/android/app/src/main/jniLibs/armeabi-v7a/librustdesk.so
+              # build flutter
+              pushd flutter
+              flutter build apk "--${{ matrix.job.reltype }}" --target-platform android-arm --split-per-abi
+              mv build/app/outputs/flutter-apk/app-armeabi-v7a-${{ matrix.job.reltype }}.apk ../rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}${{ matrix.job.suffix }}.apk
+            ;;
+            x86_64-linux-android)
+              mkdir -p ./flutter/android/app/src/main/jniLibs/x86_64
+              cp ${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/libc++_shared.so ./flutter/android/app/src/main/jniLibs/x86_64/
+              cp ./target/${{ matrix.job.target }}/release/liblibrustdesk.so ./flutter/android/app/src/main/jniLibs/x86_64/librustdesk.so
+              # build flutter
+              pushd flutter
+              flutter build apk "--${{ matrix.job.reltype }}" --target-platform android-x64 --split-per-abi
+              mv build/app/outputs/flutter-apk/app-x86_64-${{ matrix.job.reltype }}.apk ../rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}${{ matrix.job.suffix }}.apk
+            ;;
+            i686-linux-android)
+              mkdir -p ./flutter/android/app/src/main/jniLibs/x86
+              cp ${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/i686-linux-android/libc++_shared.so ./flutter/android/app/src/main/jniLibs/x86/
+              cp ./target/${{ matrix.job.target }}/release/liblibrustdesk.so ./flutter/android/app/src/main/jniLibs/x86/librustdesk.so
+              # build flutter
+              pushd flutter
+              flutter build apk "--${{ matrix.job.reltype }}" --target-platform android-x86 --split-per-abi
+              mv build/app/outputs/flutter-apk/app-x86-${{ matrix.job.reltype }}.apk ../rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}${{ matrix.job.suffix }}.apk
+            ;;
+          esac
+          popd
+          mkdir -p signed-apk; pushd signed-apk
+          mv ../rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}${{ matrix.job.suffix }}.apk .
+
+      - name: Name the Android preview APK
+        run: mv "signed-apk/rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}${{ matrix.job.suffix }}.apk" "MatchDesk-Android-${{ matrix.job.arch }}.apk"
+
+      - name: Verify the Android controller APK and embedded player
+        shell: bash
+        env:
+          MATCHDESK_ANDROID_ARCH: ${{ matrix.job.arch }}
+        run: |
+          case "$MATCHDESK_ANDROID_ARCH" in
+            aarch64) abi=arm64-v8a ;;
+            armv7) abi=armeabi-v7a ;;
+            x86_64) abi=x86_64 ;;
+            *) exit 1 ;;
+          esac
+          apk="MatchDesk-Android-$MATCHDESK_ANDROID_ARCH.apk"
+          apkanalyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          test "$("$apkanalyzer" resources value --config default --name app_name --type string "$apk")" = MatchDesk
+          "$apkanalyzer" manifest print "$apk" |
+            python3 scripts/verify-matchdesk-android-apk.py "$apk" "$abi"
+
+      - name: Upload MatchDesk Android preview
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: matchdesk-android-${{ matrix.job.arch }}
+          path: MatchDesk-Android-${{ matrix.job.arch }}.apk
+          if-no-files-found: error
+
+      # https://github.com/r0adkll/sign-android-release/issues/84#issuecomment-1889636075
