@@ -9,6 +9,7 @@ class MatchDeskStreamProfile {
     this.trackpad,
     this.swapButtons,
     this.hdr,
+    this.yuv444,
     this.requirePrivacy = false,
   });
 
@@ -25,10 +26,26 @@ class MatchDeskStreamProfile {
     hdr: false,
   );
 
+  static const ultra = MatchDeskStreamProfile(
+    resolution: '3840x2160',
+    fps: 60,
+    bitrate: 80000,
+    codec: 'HEVC',
+    hdr: false,
+  );
+  static const wide = MatchDeskStreamProfile(
+    resolution: '2560x1600',
+    fps: 120,
+    bitrate: 80000,
+    codec: 'HEVC',
+    hdr: false,
+  );
+
   static const resolutions = [
     '1280x720',
     '1920x1080',
     '2560x1440',
+    '2560x1600',
     '3840x2160',
   ];
   static const embeddedResolutions = [
@@ -39,7 +56,17 @@ class MatchDeskStreamProfile {
   static const frameRates = [30, 60, 90, 120];
   static const embeddedFrameRates = [30, 60, 120];
   static const bitrates = [5000, 10000, 20000, 40000, 80000];
-  static const codecs = ['auto', 'H.264', 'HEVC'];
+  static const windowsBitrates = [
+    ...bitrates,
+    100000,
+    120000,
+    150000,
+    200000,
+    300000,
+    500000
+  ];
+  static const legacyCodecs = ['auto', 'H.264', 'HEVC'];
+  static const codecs = [...legacyCodecs, 'AV1'];
   static const displayModes = ['fullscreen', 'windowed', 'borderless'];
 
   final String? resolution;
@@ -51,6 +78,7 @@ class MatchDeskStreamProfile {
   final bool? trackpad;
   final bool? swapButtons;
   final bool? hdr;
+  final bool? yuv444;
   final bool requirePrivacy;
 
   factory MatchDeskStreamProfile.fromJson(Object? value) {
@@ -60,12 +88,13 @@ class MatchDeskStreamProfile {
       swapCommandControl:
           _valid(value['swapCommandControl'], const [true, false]),
       fps: _valid(value['fps'], frameRates),
-      bitrate: _valid(value['bitrate'], bitrates),
+      bitrate: _valid(value['bitrate'], windowsBitrates),
       codec: _valid(value['codec'], codecs),
       displayMode: _valid(value['displayMode'], displayModes),
       trackpad: _valid(value['trackpad'], const [true, false]),
       swapButtons: _valid(value['swapButtons'], const [true, false]),
       hdr: _valid(value['hdr'], const [true, false]),
+      yuv444: _valid(value['yuv444'], const [true, false]),
       requirePrivacy: value['requirePrivacy'] == true,
     );
   }
@@ -84,6 +113,7 @@ class MatchDeskStreamProfile {
         if (trackpad case final value?) 'trackpad': value,
         if (swapButtons case final value?) 'swapButtons': value,
         if (hdr case final value?) 'hdr': value,
+        if (yuv444 case final value?) 'yuv444': value,
       };
 
   bool get hasOverrides => toJson().isNotEmpty;
@@ -96,6 +126,7 @@ class MatchDeskStreamProfile {
           'resolution': value,
         if (_valid(fps, embeddedFrameRates) case final value?) 'fps': value,
         if (_valid(bitrate, bitrates) case final value?) 'bitrate': value,
+        if (_valid(codec, codecs) case final value?) 'codec': value,
         if (hdr case final value?) 'hdr': value,
       };
 
@@ -114,8 +145,8 @@ class MatchDeskStreamProfile {
     };
   }
 
-  // Moonlight Qt 4.2.1 accepts these options on its stream subcommand.
-  List<String> desktopArguments() => [
+  // Installed players may predate the bundled Qt player's CLI options.
+  List<String> desktopArguments({bool bundledWindows = false}) => [
         if (_valid(resolution, resolutions) case final value?) ...[
           '--resolution',
           value,
@@ -124,14 +155,16 @@ class MatchDeskStreamProfile {
           '--fps',
           value.toString(),
         ],
-        if (_valid(bitrate, bitrates) case final value?) ...[
+        if (_valid(bitrate, bundledWindows ? windowsBitrates : bitrates)
+            case final value?) ...[
           '--bitrate',
           value.toString(),
         ],
-        if (_valid(codec, codecs) case final value?) ...[
-          '--video-codec',
-          value
-        ],
+        if (_valid(codec, bundledWindows ? codecs : legacyCodecs)
+            case final value?) ...['--video-codec', value],
+        if (bundledWindows && hdr != null) hdr! ? '--hdr' : '--no-hdr',
+        if (bundledWindows && yuv444 != null)
+          yuv444! ? '--yuv444' : '--no-yuv444',
         if (_valid(displayMode, displayModes) case final value?) ...[
           '--display-mode',
           value,
@@ -143,7 +176,7 @@ class MatchDeskStreamProfile {
       ];
 }
 
-enum MatchDeskStreamPreset { office, game, custom }
+enum MatchDeskStreamPreset { office, game, ultra, wide, custom }
 
 extension MatchDeskStreamProfilePresets on MatchDeskStreamProfile {
   (String?, int?, int?, bool?) get _videoSettings =>
@@ -157,6 +190,14 @@ extension MatchDeskStreamProfilePresets on MatchDeskStreamProfile {
     if (settings == MatchDeskStreamProfile.game._videoSettings) {
       return MatchDeskStreamPreset.game;
     }
+    if (codec == 'HEVC' &&
+        settings == MatchDeskStreamProfile.ultra._videoSettings) {
+      return MatchDeskStreamPreset.ultra;
+    }
+    if (codec == 'HEVC' &&
+        settings == MatchDeskStreamProfile.wide._videoSettings) {
+      return MatchDeskStreamPreset.wide;
+    }
     return MatchDeskStreamPreset.custom;
   }
 
@@ -167,7 +208,8 @@ extension MatchDeskStreamProfilePresets on MatchDeskStreamProfile {
         bitrate: preset.bitrate,
         hdr: preset.hdr,
         swapCommandControl: swapCommandControl,
-        codec: codec,
+        codec: preset.codec ?? codec,
+        yuv444: yuv444,
         displayMode: displayMode,
         trackpad: trackpad,
         swapButtons: swapButtons,
@@ -182,7 +224,9 @@ extension MatchDeskStreamProfilePresets on MatchDeskStreamProfile {
         if (fps case final value?) '$value fps',
         if (bitrate case final value?)
           '${value % 1000 == 0 ? value ~/ 1000 : value / 1000} Mbps',
+        if (codec != null && codec != 'auto') codec!,
         if (hdr == true) 'HDR',
+        if (yuv444 == true) '4:4:4',
       ].join(' · ');
 }
 
@@ -196,6 +240,7 @@ String mdResolutionLabel(String resolution,
       '1280x720' => '720p',
       '1920x1080' => '1080p',
       '2560x1440' => '1440p',
+      '2560x1600' => '2560×1600',
       '3840x2160' => '4K',
       _ => resolution,
     };

@@ -21,6 +21,11 @@ class MatchDeskStreaming {
   static bool get isAndroid =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
+  static bool get hasBundledWindowsPlayer =>
+      !kIsWeb &&
+      Platform.isWindows &&
+      File(_bundledWindowsMoonlight(Platform.resolvedExecutable)).existsSync();
+
   static bool get canPairHost =>
       !kIsWeb &&
       const {
@@ -117,8 +122,7 @@ class MatchDeskStreaming {
       await _androidChannel.invokeMethod<void>('open', {'host': address});
       return null;
     }
-    await _launchDesktop(
-        ['stream', address, 'Desktop', ...profile.desktopArguments()]);
+    await _launchDesktop(['stream', address, 'Desktop'], profile: profile);
     return null;
   }
 
@@ -139,14 +143,20 @@ class MatchDeskStreaming {
     return address;
   }
 
-  static Future<void> _launchDesktop(List<String> arguments) async {
+  static Future<void> _launchDesktop(List<String> command,
+      {MatchDeskStreamProfile? profile}) async {
+    List<String> arguments({bool bundled = false}) => [
+          ...command,
+          if (profile != null)
+            ...profile.desktopArguments(bundledWindows: bundled),
+        ];
     final clientDirectory =
         Platform.isWindows ? path.dirname(Platform.resolvedExecutable) : null;
     final bundled = Platform.isWindows
         ? _bundledWindowsMoonlight(Platform.resolvedExecutable)
         : null;
     for (final executable in _desktopExecutables()) {
-      if (await _tryStart(executable, arguments,
+      if (await _tryStart(executable, arguments(bundled: executable == bundled),
           workingDirectory: executable == bundled ? clientDirectory : null)) {
         return;
       }
@@ -161,7 +171,7 @@ class MatchDeskStreaming {
         }
       }
       if (installation?.exitCode == 0 &&
-          await _tryStart('flatpak', ['run', _flatpakAppId, ...arguments])) {
+          await _tryStart('flatpak', ['run', _flatpakAppId, ...arguments()])) {
         return;
       }
     }

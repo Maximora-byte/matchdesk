@@ -11,12 +11,14 @@ class MatchDeskStreamProfileDialog extends StatefulWidget {
     required this.translate,
     this.embedded = false,
     this.embeddedAndroid = false,
+    this.bundledWindows = false,
   });
 
   final MatchDeskStreamProfile profile;
   final bool androidHandoff;
   final bool embedded;
   final bool embeddedAndroid;
+  final bool bundledWindows;
   final String Function(String) translate;
 
   @override
@@ -38,6 +40,7 @@ class _MatchDeskStreamProfileDialogState
   late bool? _trackpad = widget.profile.trackpad;
   late bool? _swapButtons = widget.profile.swapButtons;
   late bool? _hdr = widget.profile.hdr;
+  late bool? _yuv444 = widget.profile.yuv444;
   late bool _requirePrivacy = widget.profile.requirePrivacy;
 
   MatchDeskStreamProfile get _profile => MatchDeskStreamProfile(
@@ -50,6 +53,7 @@ class _MatchDeskStreamProfileDialogState
         trackpad: _trackpad,
         swapButtons: _swapButtons,
         hdr: _hdr,
+        yuv444: _yuv444,
         requirePrivacy: _requirePrivacy,
       );
 
@@ -59,6 +63,7 @@ class _MatchDeskStreamProfileDialogState
       _fps = preset.fps;
       _bitrate = preset.bitrate;
       _hdr = preset.hdr;
+      _codec = preset.codec ?? _codec;
     });
   }
 
@@ -108,6 +113,13 @@ class _MatchDeskStreamProfileDialogState
 
   @override
   Widget build(BuildContext context) {
+    final bitrates = widget.bundledWindows
+        ? MatchDeskStreamProfile.windowsBitrates
+        : MatchDeskStreamProfile.bitrates;
+    final codecs =
+        widget.embedded || widget.embeddedAndroid || widget.bundledWindows
+            ? MatchDeskStreamProfile.codecs
+            : MatchDeskStreamProfile.legacyCodecs;
     final resolutions = widget.embedded
         ? MatchDeskStreamProfile.embeddedResolutions
         : MatchDeskStreamProfile.resolutions;
@@ -128,7 +140,7 @@ class _MatchDeskStreamProfileDialogState
             Text(_tr(widget.androidHandoff
                 ? 'Apply these settings in Moonlight on Android.'
                 : 'These settings apply when MatchDesk starts Moonlight.')),
-            if (widget.embedded)
+            if (widget.embedded || widget.bundledWindows)
               Wrap(
                 spacing: 8,
                 children: [
@@ -140,6 +152,14 @@ class _MatchDeskStreamProfileDialogState
                   OutlinedButton(
                     onPressed: () => _applyPreset(MatchDeskStreamProfile.game),
                     child: Text(_tr('Game preset')),
+                  ),
+                  OutlinedButton(
+                    onPressed: () => _applyPreset(MatchDeskStreamProfile.ultra),
+                    child: Text(_tr('4K · 60 fps · 80 Mbps')),
+                  ),
+                  OutlinedButton(
+                    onPressed: () => _applyPreset(MatchDeskStreamProfile.wide),
+                    child: Text(_tr('2560×1600 · 120 fps · HEVC')),
                   ),
                 ],
               ),
@@ -155,10 +175,40 @@ class _MatchDeskStreamProfileDialogState
                 (v) => v.toString(), (v) => setState(() => _fps = v)),
             _field(
                 'Bitrate',
-                _bitrate,
-                MatchDeskStreamProfile.bitrates,
+                bitrates.contains(_bitrate) ? _bitrate : null,
+                bitrates,
                 (v) => '${v ~/ 1000} Mbps',
                 (v) => setState(() => _bitrate = v)),
+            _field(
+                'Codec',
+                codecs.contains(_codec) ? _codec : null,
+                codecs,
+                _codecName,
+                (v) => setState(() {
+                      _codec = v;
+                      if (v == 'H.264' &&
+                          (widget.embedded || widget.bundledWindows)) {
+                        _hdr = false;
+                      }
+                    })),
+            if (widget.embedded || widget.bundledWindows) ...[
+              _field(
+                  'HDR',
+                  _hdr,
+                  const [true, false],
+                  _onOff,
+                  (v) => setState(() {
+                        _hdr = v;
+                        if (v == true && _codec == 'H.264') _codec = 'HEVC';
+                      })),
+              if (_hdr == true)
+                Text(
+                    _tr('HDR requires a 10-bit HEVC or AV1 stream and a compatible display.'),
+                    style: Theme.of(context).textTheme.bodySmall),
+            ],
+            if (widget.bundledWindows)
+              _field('YUV 4:4:4 (if supported)', _yuv444, const [true, false],
+                  _onOff, (v) => setState(() => _yuv444 = v)),
             if (widget.embedded) ...[
               SwitchListTile.adaptive(
                 contentPadding: EdgeInsets.zero,
@@ -168,8 +218,6 @@ class _MatchDeskStreamProfileDialogState
                 value: _requirePrivacy,
                 onChanged: (v) => setState(() => _requirePrivacy = v),
               ),
-              _field('HDR', _hdr, const [true, false], _onOff,
-                  (v) => setState(() => _hdr = v)),
               _field(
                   'Swap Command and Ctrl',
                   _swapCommandControl,
@@ -178,8 +226,6 @@ class _MatchDeskStreamProfileDialogState
                   (v) => setState(() => _swapCommandControl = v)),
             ],
             if (!widget.embedded) ...[
-              _field('Codec', _codec, MatchDeskStreamProfile.codecs, _codecName,
-                  (v) => setState(() => _codec = v)),
               if (!widget.androidHandoff && !widget.embeddedAndroid)
                 _field(
                     'Display mode',

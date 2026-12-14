@@ -3019,7 +3019,7 @@ index 5461ec9..9d219e7 100644
 +
  @end
 diff --git a/Limelight/ViewControllers/MainFrameViewController.m b/Limelight/ViewControllers/MainFrameViewController.m
-index 169bb13..85a1eec 100644
+index 169bb13..21a1896 100644
 --- a/Limelight/ViewControllers/MainFrameViewController.m
 +++ b/Limelight/ViewControllers/MainFrameViewController.m
 @@ -8,8 +8,11 @@
@@ -3545,12 +3545,28 @@ index 169bb13..85a1eec 100644
      _streamConfig.gamepadMask = [ControllerSupport getConnectedGamepadMask:_streamConfig];
      
      // Probe for supported channel configurations
-@@ -684,18 +987,19 @@ static NSMutableSet* hostList;
+@@ -662,7 +965,11 @@ static NSMutableSet* hostList;
+     
+     _streamConfig.serverCodecModeSupport = app.host.serverCodecModeSupport;
+     
+-    switch (streamSettings.preferredCodec) {
++    // Keep the per-PC choice out of Moonlight's global preferences. AV1 falls
++    // through to HEVC and H.264 when VideoToolbox or the server lacks support.
++    NSNumber *codec = profile[@"codec"];
++    NSInteger preferredCodec = codec ? codec.integerValue : streamSettings.preferredCodec;
++    switch (preferredCodec) {
+         case CODEC_PREF_AV1:
+ #if defined(__IPHONE_16_0) || defined(__TVOS_16_0)
+             if (VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1)) {
+@@ -684,18 +991,22 @@ static NSMutableSet* hostList;
      }
      
      // HEVC is supported if the user wants it (or it's required by the chosen resolution) and the SoC supports it
 -    if ((_streamConfig.width > 4096 || _streamConfig.height > 4096 || streamSettings.enableHdr) && VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)) {
 +    BOOL enableHdr = profile[@"hdr"] == nil ? streamSettings.enableHdr : [profile[@"hdr"] boolValue];
++    if (codec && preferredCodec == CODEC_PREF_H264) {
++        enableHdr = NO;
++    }
 +    if ((_streamConfig.width > 4096 || _streamConfig.height > 4096 || enableHdr) && VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)) {
          _streamConfig.supportedVideoFormats |= VIDEO_FORMAT_H265;
          
@@ -3568,7 +3584,7 @@ index 169bb13..85a1eec 100644
          VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1) && (AVPlayer.availableHDRModes & AVPlayerHDRModeHDR10) != 0) {
          _streamConfig.supportedVideoFormats |= VIDEO_FORMAT_AV1_MAIN10;
      }
-@@ -703,6 +1007,9 @@ static NSMutableSet* hostList;
+@@ -703,6 +1014,9 @@ static NSMutableSet* hostList;
  }
  
  - (void)appLongClicked:(TemporaryApp *)app view:(UIView *)view {
@@ -3578,7 +3594,7 @@ index 169bb13..85a1eec 100644
      Log(LOG_D, @"Long clicked app: %@", app.name);
      
      [_appManager stopRetrieving];
-@@ -839,6 +1146,9 @@ static NSMutableSet* hostList;
+@@ -839,6 +1153,9 @@ static NSMutableSet* hostList;
  }
  
  - (void) appClicked:(TemporaryApp *)app view:(UIView *)view {
@@ -3588,7 +3604,7 @@ index 169bb13..85a1eec 100644
      Log(LOG_D, @"Clicked app: %@", app.name);
      
      [_appManager stopRetrieving];
-@@ -895,7 +1205,7 @@ static NSMutableSet* hostList;
+@@ -895,7 +1212,7 @@ static NSMutableSet* hostList;
  }
  
  - (void) showLoadingFrame:(void (^)(void))completion {
@@ -3597,7 +3613,7 @@ index 169bb13..85a1eec 100644
  }
  
  - (void) hideLoadingFrame:(void (^)(void))completion {
-@@ -907,6 +1217,8 @@ static NSMutableSet* hostList;
+@@ -907,6 +1224,8 @@ static NSMutableSet* hostList;
      if (@available(iOS 11.0, *)) {
          if (self.view.safeAreaInsets.left >= 20 || self.view.safeAreaInsets.right >= 20) {
              view.contentInset = UIEdgeInsetsMake(0, 20, 0, 20);
@@ -3606,7 +3622,7 @@ index 169bb13..85a1eec 100644
          }
      }
  }
-@@ -919,6 +1231,18 @@ static NSMutableSet* hostList;
+@@ -919,6 +1238,18 @@ static NSMutableSet* hostList;
      [self adjustScrollViewForSafeArea:self->hostScrollView];
  }
  
@@ -3625,7 +3641,7 @@ index 169bb13..85a1eec 100644
  - (void)viewDidLoad
  {
      [super viewDidLoad];
-@@ -927,7 +1251,7 @@ static NSMutableSet* hostList;
+@@ -927,7 +1258,7 @@ static NSMutableSet* hostList;
      // Set the side bar button action. When it's tapped, it'll show the sidebar.
      [_settingsButton setTarget:self.revealViewController];
      [_settingsButton setAction:@selector(revealToggle:)];
@@ -3634,7 +3650,7 @@ index 169bb13..85a1eec 100644
      // Set the host name button action. When it's tapped, it'll show the host selection view.
      [_upButton setTarget:self];
      [_upButton setAction:@selector(showHostSelectionView)];
-@@ -994,16 +1318,13 @@ static NSMutableSet* hostList;
+@@ -994,16 +1325,13 @@ static NSMutableSet* hostList;
      [self.collectionView addGestureRecognizer:cellLongPress];
  #endif
      
@@ -3657,7 +3673,7 @@ index 169bb13..85a1eec 100644
  }
  
  #if TARGET_OS_TV
-@@ -1030,47 +1351,26 @@ static NSMutableSet* hostList;
+@@ -1030,47 +1358,26 @@ static NSMutableSet* hostList;
  
  -(void)beginForegroundRefresh
  {
@@ -3720,7 +3736,7 @@ index 169bb13..85a1eec 100644
          }
      }
  }
-@@ -1080,9 +1380,6 @@ static NSMutableSet* hostList;
+@@ -1080,9 +1387,6 @@ static NSMutableSet* hostList;
      _background = NO;
      
      [self beginForegroundRefresh];
@@ -3730,7 +3746,7 @@ index 169bb13..85a1eec 100644
  }
  
  -(void)handleEnterBackground
-@@ -1107,18 +1404,32 @@ static NSMutableSet* hostList;
+@@ -1107,18 +1411,32 @@ static NSMutableSet* hostList;
      [self.navigationController.navigationBar setShadowImage:fakeImage];
      [self.navigationController.navigationBar setBackgroundImage:fakeImage forBarPosition:UIBarPositionAny barMetrics:UIBarMetricsDefault];
      
@@ -3769,7 +3785,7 @@ index 169bb13..85a1eec 100644
  }
  
  - (void)viewWillAppear:(BOOL)animated
-@@ -1159,7 +1470,11 @@ static NSMutableSet* hostList;
+@@ -1159,7 +1477,11 @@ static NSMutableSet* hostList;
      DataManager* dataMan = [[DataManager alloc] init];
      NSArray* hosts = [dataMan getHosts];
      @synchronized(hostList) {
@@ -3782,7 +3798,7 @@ index 169bb13..85a1eec 100644
          
          // Initialize the non-persistent host state
          for (TemporaryHost* host in hostList) {
-@@ -1184,6 +1499,9 @@ static NSMutableSet* hostList;
+@@ -1184,6 +1506,9 @@ static NSMutableSet* hostList;
      // before our main thread dispatch happens.
      NSArray* hostsCopy = [NSArray arrayWithArray:hosts];
      dispatch_async(dispatch_get_main_queue(), ^{
@@ -3792,7 +3808,7 @@ index 169bb13..85a1eec 100644
          Log(LOG_D, @"New host list:");
          for (TemporaryHost* host in hostsCopy) {
              Log(LOG_D, @"Host: \n{\n\t name:%@ \n\t address:%@ \n\t localAddress:%@ \n\t externalAddress:%@ \n\t ipv6Address:%@ \n\t uuid:%@ \n\t mac:%@ \n\t pairState:%d \n\t online:%d \n\t activeAddress:%@ \n}", host.name, host.address, host.localAddress, host.externalAddress, host.ipv6Address, host.uuid, host.mac, host.pairState, host.state, host.activeAddress);
-@@ -1198,6 +1516,9 @@ static NSMutableSet* hostList;
+@@ -1198,6 +1523,9 @@ static NSMutableSet* hostList;
  
  - (void)updateHostShortcuts {
  #if !TARGET_OS_TV

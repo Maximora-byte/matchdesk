@@ -157,6 +157,40 @@ void main() {
     expect(custom, findsNothing);
   }, variant: ios);
 
+  testWidgets(
+      'both high-quality shortcuts save HEVC settings for the selected PC',
+      (tester) async {
+    String? saved;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: WindowsPcProfileCard(
+          initialProfile:
+              '{"peerId":"pc","host":"pc.local","streamProfile":{"codec":"H.264","requirePrivacy":true}}',
+          saveProfile: (profile) async => saved = profile,
+          connectDesktop: (_) {},
+          translate: (name) => name,
+        ),
+      ),
+    ));
+    for (final (label, resolution, fps) in [
+      ('4K · 60 fps · 80 Mbps', '3840x2160', 60),
+      ('2560×1600 · 120 fps · HEVC', '2560x1600', 120),
+    ]) {
+      final chip = find.widgetWithText(ChoiceChip, label);
+      await tester.tap(chip);
+      await tester.pumpAndSettle();
+      expect(tester.widget<ChoiceChip>(chip).selected, isTrue);
+      expect(jsonDecode(saved!)['streamProfile'], {
+        'resolution': resolution,
+        'fps': fps,
+        'bitrate': 80000,
+        'codec': 'HEVC',
+        'hdr': false,
+        'requirePrivacy': true,
+      });
+    }
+  }, variant: ios);
+
   testWidgets('preset bar hides without a stream address', (tester) async {
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
