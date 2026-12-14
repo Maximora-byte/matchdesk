@@ -39,6 +39,7 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
+          ./packaging/windows-host/Test-4KDisplay.ps1
           ./packaging/windows-host/Test-Install-Sunshine.ps1
           ./packaging/windows-host/Test-Open-Host.ps1
           ./packaging/windows-host/Test-StreamPrivacy.ps1
@@ -140,6 +141,13 @@ jobs:
           if ((Get-Service RustDesk -ErrorAction SilentlyContinue) -or (Test-Path -LiteralPath $shortcut) -or
               !(Test-Path -LiteralPath $legacyShortcut)) {
             throw 'In-app setup must install streaming without installing RustDesk or modifying shortcuts.'
+          }
+          foreach ($item in 'Enable-4KDisplay.ps1','Display4K\MatchDisplay.exe','Display4K\driver.zip',
+                            'Display4K\nefconc.exe','Display4K\MTT-LICENSE.txt','Display4K\nefcon-LICENSE.txt') {
+            if (!(Test-Path -LiteralPath (Join-Path $appDir $item) -PathType Leaf)) { throw "Missing $item" }
+          }
+          if (Get-PnpDevice -Class Display -PresentOnly | Where-Object { $_.HardwareID -contains 'Root\MttVDD' }) {
+            throw 'Host setup must leave the optional virtual display driver uninstalled.'
           }
           $publicCert = Join-Path $appDir 'sunshine-local-cert.pem'
           $privateCert = Join-Path $appDir 'Sunshine\config\credentials\cacert.pem'

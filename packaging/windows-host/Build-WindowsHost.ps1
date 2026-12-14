@@ -138,6 +138,7 @@ git submodule update --init --recursive
         $env:GOARCH = $previousArchitecture
         Pop-Location
     }
+    & (Join-Path $PSScriptRoot 'Build-Display4K.ps1') -OutputDirectory $staging
     & $IsccPath "/DTailnetPayloadDir=$staging" "/O$staging" (Join-Path $PSScriptRoot 'WindowsHost.iss')
     if ($LASTEXITCODE -ne 0) {
         throw "Inno Setup compilation failed with exit code $LASTEXITCODE."

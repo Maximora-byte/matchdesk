@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_hbb/desktop/widgets/display4k_controls.dart';
 import 'package:flutter_hbb/desktop/widgets/stream_host_setup.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -74,5 +75,39 @@ void main() {
     await tester.tap(find.text('Set up streaming'));
     await tester.pumpAndSettle();
     expect(find.text('Sign in to Tailscale'), findsOneWidget);
+  });
+
+  testWidgets('virtual display starts as a timed test and needs confirmation',
+      (tester) async {
+    final commands = <DisplayAction>[];
+    var trial = false;
+    Future<DisplayState> act(DisplayAction a) async {
+      commands.add(a);
+      if (a == DisplayAction.trial) trial = true;
+      if (a == DisplayAction.confirm) trial = false;
+      return DisplayState(
+          ready: true,
+          trial: trial,
+          active: trial || commands.contains(DisplayAction.confirm));
+    }
+
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: SingleChildScrollView(
+      child: Display4KControls(run: act, translate: (key) => key),
+    ))));
+    await tester.tap(find.text('Virtual display and encoding'));
+    await tester.pumpAndSettle();
+    expect(commands, [DisplayAction.status]);
+    await tester.ensureVisible(find.text('Test for 30 seconds'));
+    await tester.tap(find.text('Test for 30 seconds'));
+    await tester.pumpAndSettle();
+    expect(commands.last, DisplayAction.trial);
+    await tester.ensureVisible(find.text('Keep virtual display'));
+    await tester.tap(find.text('Keep virtual display'));
+    await tester.pumpAndSettle();
+    expect(commands.last, DisplayAction.confirm);
+    expect(find.text('Restore physical displays'), findsOneWidget);
+    expect(find.text('Keep virtual display'), findsNothing);
   });
 }

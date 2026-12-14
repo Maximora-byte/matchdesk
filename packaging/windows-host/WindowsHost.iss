@@ -1,5 +1,5 @@
 #define BundleName "MatchDesk Host"
-#define BundleVersion "0.5.3"
+#define BundleVersion "0.5.4"
 #define InstallDirectory "RustDesk Windows Host"
 
 [Setup]
@@ -26,6 +26,9 @@ ReadyLabel2a=Sunshine and MatchDesk Tailnet are included. Full host setup needs 
 ReadyLabel2b=Sunshine and MatchDesk Tailnet are included. Full host setup needs Internet access if RustDesk is missing.
 
 [Files]
+Source: "Display4K\README.md"; DestDir: "{app}\Display4K"; Flags: ignoreversion
+Source: "{#TailnetPayloadDir}\Display4K\*"; DestDir: "{app}\Display4K"; Flags: ignoreversion
+Source: "Enable-4KDisplay.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#TailnetPayloadDir}\MatchDeskTailnet.exe"; DestDir: "{tmp}"; Flags: dontcopy noencryption
 Source: "{#TailnetPayloadDir}\sunshine.zip"; DestDir: "{tmp}"; Flags: dontcopy noencryption nocompression
 Source: "{#TailnetPayloadDir}\Sunshine-LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
