@@ -10,9 +10,9 @@
     {
       "id": "Sunshine",
       "filename": "sunshine.zip",
-      "url": "https://github.com/SunshineStream/Sunshine/releases/download/v2026.1210.14002/Sunshine-Windows-AMD64-lite.zip",
-      "sha256": "d0169aa399f10664f97ed2ff1e195af9dea6da237e59806065f4ab0dc3afab25",
-      "sourceRevision": "f8e5db537bc0171be9996ea4b53c93e9eb10ccb3",
+      "url": "https://github.com/SunshineStream/Sunshine/releases/download/v2026.1214.917/Sunshine-Windows-AMD64-lite.zip",
+      "sha256": "3635cfd2a180aa5a27426bd6ff8fc895db72c5872cdcc82a15d0e043f108dc3a",
+      "sourceRevision": "0ed8e057611873a73e74a2e8653c4405a074b518",
       "licenseSha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
     }
   ]

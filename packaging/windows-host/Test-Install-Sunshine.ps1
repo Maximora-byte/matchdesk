@@ -7,6 +7,31 @@ $archive = [IO.Path]::GetTempFileName()
 
 try {
     & {
+        $fetch = Join-Path $PSScriptRoot 'Get-SunshinePayload.ps1'
+        $calls = [Collections.Generic.List[string]]::new()
+        $fixture = [Text.Encoding]::ASCII.GetBytes('fixture')
+        [IO.File]::WriteAllBytes($archive, $fixture)
+        $digest = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
+        function curl.exe {
+            $calls.Add($args[-1])
+            [IO.File]::WriteAllBytes($archive, $fixture)
+            $global:LASTEXITCODE = if ($args[-1] -eq 'upstream') { 22 } else { 0 }
+        }
+        & $fetch -Upstream upstream -Mirror mirror -Destination $archive -Sha256 $digest
+        if (($calls -join ',') -ne 'upstream,mirror') { throw 'Missing release must use the pinned mirror.' }
+        foreach ($url in 'upstream', 'available') {
+            $calls.Clear()
+            try {
+                & $fetch -Upstream $url -Mirror mirror -Destination $archive -Sha256 ('0' * 64)
+                throw 'Invalid Sunshine bytes accepted.'
+            } catch {
+                if ($_.Exception.Message -notmatch 'SHA-256 mismatch') { throw }
+            }
+            if ($url -eq 'available' -and $calls.Count -ne 1) { throw 'Do not mask upstream corruption.' }
+        }
+    }
+
+    & {
         function Get-CimInstance {
             param($ClassName, $Filter)
             if ($ClassName -eq 'Win32_Service' -and $Filter -match 'SunshineService') {
