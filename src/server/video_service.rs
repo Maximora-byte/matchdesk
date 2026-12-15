@@ -1524,7 +1524,12 @@ fn check_qos(
         *rate = next;
         if encoder.support_changing_quality() {
             let ratio = next.1.map_or(next.0, |kbps| target_rate::ratio(cfg, kbps));
-            allow_err!(encoder.set_quality(ratio));
+            if let Err(err) = encoder.set_quality(ratio) {
+                log::trace!("Encoder rejected quality change: {err}");
+                if fixed_target_changed {
+                    bail!("SWITCH");
+                }
+            }
             video_qos.store_bitrate(encoder.bitrate());
         } else {
             // Now only vaapi doesn't support changing quality
