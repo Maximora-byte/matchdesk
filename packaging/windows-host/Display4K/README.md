@@ -2,6 +2,15 @@
 
 MatchDisplay 用已安装且已连接的 MTT 虚拟显示器临时替代实体桌面。仅针对硬件标识为 Root\MttVDD 或 MttVDD、显示器路径为 DISPLAY\MTT1337 的唯一可用设备。程序不安装驱动，不创建设备，不调用 USB 虚拟屏的驱动控制接口。初次使用请保持真实屏幕可用，并预留第二个控制入口。
 
+## 快捷键随登录启动
+
+Host 0.5.6 安装时不会注册任务。在实体屏正常使用时打开「本机串流 → 虚拟显示器与编码 → 启用显示快捷键」。临时试用不会创建任务。如果试用后已有临时控制器，请先恢复实体屏并停止快捷键，再点启用。
+
+- 任务名为 `MatchDesk.DisplayHotkeys.<用户 SID>`。仅在对应用户交互登录时运行，使用普通权限，无唤醒、解锁或定时切屏触发器。进程异常失败后间隔一分钟重试，最多三次。主动停止不会重启。
+- 已有手动配置的 `MatchDisplayHotkeys` 任务或启动文件夹中的 `MatchDisplay.lnk` 时保留原配置。要迁移时先按 F11 恢复，确认快照已清除，停止旧版快捷键并备份停用原启动项，再启用新版。不要同时启动两份控制器。
+- 升级前恢复实体屏并停止安装目录的控制器，升级完成后重新启用。正常停止会撤销当前账户的受管任务。若进程已退出但仍有任务，可在确认没有待恢复布局后从开始菜单选择 “MatchDesk - Disable display hotkeys at sign-in”。卸载前每个已启用的账户都须完成停用。任务与程序路径不匹配时不会删除。
+- 控制器异常退出时原有监护进程会尝试恢复实体屏，登录任务不会自动重新息屏。
+
 ## 首次使用
 
 1. 先在原控制器按 Ctrl+Alt+F11 恢复真实屏幕，再正常退出旧控制器。旧控制器工作时不要直接终止进程或删除其恢复文件。
@@ -26,7 +35,9 @@ Start-Process -FilePath $exe -WindowStyle Hidden -ArgumentList start
 
 | 参数 | 行为 |
 |---|---|
-| 无参数、start | 保持常驻并注册两个全局热键。发现遗留快照时先尝试恢复 |
+| 无参数、start | 安装版注册当前用户的快捷键任务并请求运行，便携版只在当前会话运行。发现遗留快照时先尝试恢复 |
+| session | 只在当前会话运行，不新增任务 |
+| unpin | 控制器停止且没有待恢复快照时撤销当前用户的受管启动项 |
 | status | 查询当前显示和守护状态。第一行格式为 `mttController=True trial=False active=True`，后续显示当前布局与 snapshot=True/False。active 仅代表唯一活动输出为 MTT；不表示 HDR、物理隐私或远控已验收 |
 | dump | 查询可用及已激活的 CCD 路径、PnP 标识、首选模式及候选数 |
 | check、check120 | 仅使用 SDC_VALIDATE 预检布局。check 将 120 Hz 作为可选项，check120 要求 4K60 及 1600p120 均通过。预检不能代替真实试切或 HDR 验证 |
@@ -60,5 +71,5 @@ status、dump、check、check120 可以指定一个尚不存在的输出文件�
 使用 Windows x64 的 .NET Framework 4.8 自带编译器，两个源文件一起编译，运行时无需额外 DLL。
 
 ```powershell
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /out:MatchDisplay.exe /r:System.Windows.Forms.dll /r:System.Management.dll MatchDisplay.cs WallpaperLink.cs
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /out:MatchDisplay.exe /r:System.Windows.Forms.dll /r:System.Management.dll /r:Microsoft.CSharp.dll MatchDisplay.cs WallpaperLink.cs HotkeyTask.cs
 ```

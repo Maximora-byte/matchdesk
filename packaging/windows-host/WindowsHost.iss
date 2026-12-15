@@ -1,5 +1,5 @@
 #define BundleName "MatchDesk Host"
-#define BundleVersion "0.5.5"
+#define BundleVersion "0.5.6"
 #define InstallDirectory "RustDesk Windows Host"
 
 [Setup]
@@ -55,6 +55,7 @@ Source: "..\..\flutter\windows\runner\resources\app_icon.ico"; DestDir: "{app}";
 Type: files; Name: "{commonprograms}\RustDesk Windows Host.lnk"; Check: InstallFullHost
 
 [Icons]
+Name: "{commonprograms}\MatchDesk - Disable display hotkeys at sign-in"; Filename: "{app}\Display4K\MatchDisplay.exe"; Parameters: "unpin"; WorkingDir: "{app}\Display4K"; IconFilename: "{app}\MatchDesk.ico"
 Name: "{commonprograms}\{#BundleName}"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File ""{app}\Open-Host.ps1"""; WorkingDir: "{app}"; IconFilename: "{app}\MatchDesk.ico"; Check: InstallFullHost
 
 [Code]
@@ -67,11 +68,94 @@ begin
   Result := ExpandConstant('{param:StreamingOnly|0}') <> '1';
 end;
 
+function InstalledControllerRunning(Controller: String): Boolean;
+var
+  Locator, Services, Processes, Proc: Variant;
+  I: Integer;
+  Image: String;
+begin
+  Result := False;
+  if not FileExists(Controller) then Exit;
+  { Query every session, including legacy controllers and their watchdogs.
+    A per-user copy also uses MatchDisplay.exe and shares the hotkey events. }
+  Locator := CreateOleObject('WbemScripting.SWbemLocator');
+  Services := Locator.ConnectServer('.', 'root\CIMV2');
+  Processes := Services.ExecQuery('SELECT ExecutablePath FROM Win32_Process WHERE Name=''MatchDisplay.exe''');
+  for I := 0 to Processes.Count - 1 do
+  begin
+    Proc := Processes.ItemIndex(I);
+    Image := Proc.ExecutablePath;
+    if (Image = '') or (CompareText(Image, Controller) = 0) then
+    begin
+      Result := True;
+      Exit;
+    end;
+  end;
+end;
+
+function HasDisplayHotkeyTask(Controller: String): Boolean;
+var
+  Scheduler, Root, Tasks, Task, Definition, Actions, Action: Variant;
+  I: Integer;
+  Prefix, Name, Image, Params: String;
+begin
+  Result := False;
+  Prefix := 'MatchDesk.DisplayHotkeys.S-1-';
+  Scheduler := CreateOleObject('Schedule.Service');
+  Scheduler.Connect();
+  Root := Scheduler.GetFolder('\');
+  Tasks := Root.GetTasks(1); { Include hidden tasks in the root folder only. }
+  for I := 1 to Tasks.Count do
+  begin
+    Task := Tasks.Item[I];
+    Name := Task.Name;
+    if CompareText(Copy(Name, 1, Length(Prefix)), Prefix) = 0 then
+    begin
+      Definition := Task.Definition;
+      if Definition.RegistrationInfo.Description = 'MatchDesk display hotkeys (per-user v1)' then
+      begin
+        Actions := Definition.Actions;
+        if Actions.Count = 1 then
+        begin
+          Action := Actions.Item[1];
+          Image := Action.Path;
+          Params := Action.Arguments;
+          if (CompareText(Image, Controller) = 0) and
+             (CompareText(Trim(Params), 'resident') = 0) then
+          begin
+            Result := True;
+            Exit;
+          end;
+        end;
+      end;
+    end;
+  end;
+end;
+
+function CheckDisplayHotkeys(Uninstalling: Boolean): String;
+var
+  Controller: String;
+begin
+  Result := '';
+  Controller := ExpandConstant('{app}\Display4K\MatchDisplay.exe');
+  try
+    if InstalledControllerRunning(Controller) then
+      Result := 'MatchDesk display hotkeys are running. Restore physical displays (Ctrl+Alt+F11), stop display hotkeys in MatchDesk in each active Windows session, then retry.'
+    else if Uninstalling then
+      if HasDisplayHotkeyTask(Controller) then
+        Result := 'Disable MatchDesk display hotkeys at sign-in for each enrolled Windows account before uninstalling. Restore physical displays (Ctrl+Alt+F11), stop display hotkeys, then select "MatchDesk - Disable display hotkeys at sign-in" in Start.';
+  except
+    Result := 'Could not verify MatchDesk display hotkeys. Check Windows Management Instrumentation and Task Scheduler, then retry. ' + GetExceptionMessage;
+  end;
+  if Result <> '' then Log(Result);
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   TempDir, AppDir, Params: String;
 begin
-  Result := '';
+  Result := CheckDisplayHotkeys(False);
+  if Result <> '' then Exit;
   if HostInstallComplete then
     Exit;
 
@@ -97,7 +181,10 @@ begin
     begin
       Log('Windows host installer exit code: ' + IntToStr(HostInstallExitCode));
       HostInstallComplete := (HostInstallExitCode = 0) or (HostInstallExitCode = 3010);
-      if not HostInstallComplete then
+      if HostInstallComplete then
+        { A different Windows session could have logged in during service setup. }
+        Result := CheckDisplayHotkeys(False)
+      else
         Result := 'The Windows host installation failed (code ' + IntToStr(HostInstallExitCode) +
           '). See the setup log: ' + ExpandConstant('{log}');
     end;
@@ -137,6 +224,13 @@ function InitializeUninstall(): Boolean;
 var
   Reason: String;
 begin
+  Reason := CheckDisplayHotkeys(True);
+  Result := Reason = '';
+  if not Result then
+  begin
+    SuppressibleMsgBox(Reason, mbError, MB_OK, IDOK);
+    Exit;
+  end;
   Result := not ManagedMttInstalled;
   if not Result then
   begin
@@ -149,11 +243,13 @@ end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
-  AppDir, Params: String;
+  AppDir, Params, Reason: String;
   CleanupExitCode: Integer;
 begin
   if CurUninstallStep <> usUninstall then
     Exit;
+  Reason := CheckDisplayHotkeys(True);
+  if Reason <> '' then RaiseException(Reason);
   AppDir := ExpandConstant('{app}');
   Params := '-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' +
     AppDir + '\Install-Tailnet.ps1" -Uninstall';

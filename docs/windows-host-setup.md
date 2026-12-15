@@ -6,13 +6,13 @@
 
 ### Sunshine 构建依赖
 
-Host 0.5.5 随包提供 Sunshine Windows AMD64 Lite 预发布版 `v2026.1214.917`。构建时先下载官方 ZIP 和对应提交的 GPL 许可证。下载失败时改从 [MatchDesk 依赖归档](https://github.com/Maximora-byte/matchdesk/releases/tag/deps-sunshine-v2026.1214.917) 获取同一文件。任一文件与 `packaging/windows-host/payloads.json` 中的 SHA-256 不符，构建即停止。使用 `Build-WindowsHost.ps1 -SunshineArchive <本地 ZIP 路径>` 可复用已下载的压缩包，仍会验证摘要并下载许可证。
+Host 0.5.6 随包提供 Sunshine Windows AMD64 Lite 预发布版 `v2026.1214.917`。构建时先下载官方 ZIP 和对应提交的 GPL 许可证。下载失败时改从 [MatchDesk 依赖归档](https://github.com/Maximora-byte/matchdesk/releases/tag/deps-sunshine-v2026.1214.917) 获取同一文件。任一文件与 `packaging/windows-host/payloads.json` 中的 SHA-256 不符，构建即停止。使用 `Build-WindowsHost.ps1 -SunshineArchive <本地 ZIP 路径>` 可复用已下载的压缩包，仍会验证摘要并下载许可证。
 
 归档内的 `Sunshine-source-0ed8e0576.tar.gz` 对应 [上游源码和构建脚本](https://github.com/SunshineStream/Sunshine/tree/0ed8e057611873a73e74a2e8653c4405a074b518)。如需子模块，请克隆上游，检出该提交后执行 `git submodule update --init --recursive`。安装目录中的 `Sunshine-SOURCE.txt` 也包含这些步骤。更新预发布版时请同时归档原版 ZIP、许可证、源码和校验清单，并同步安装脚本中的固定摘要。严格显示实验包独立维护。
 
 ## 4K 虚拟显示器与硬件编码
 
-Build 76 在 Windows x64 的「本机串流」中提供「虚拟显示器与编码」。旧版 Host 先点「更新串流」以安装 0.5.5。主机包随附 MTT 26.12.3、安装辅助工具和许可证，普通安装不会改变显示器或编码设置。
+Build 76 在 Windows x64 的「本机串流」中提供「虚拟显示器与编码」。使用 Build 76 时，快捷键持久化需单独升级至 Host 0.5.6，原客户端内置的 Host 仍为 0.5.5。请在恢复实体屏后升级，详见[快捷键与登录任务](../packaging/windows-host/Display4K/README.md)。主机包随附 MTT 26.12.3、安装辅助工具和许可证，普通安装不会改变显示器或编码设置。
 
 1. 保持实体屏可用，退出正在运行的串流，恢复其他虚拟屏工具并停止旧热键程序。需要虚拟屏时选择安装驱动。已存在的外部 MTT 配置会保留。请勿同时启用 RustDesk 隐私模式 2 和独立虚拟屏。
 2. 在支持的 Intel 主机上选择「使用 Intel Quick Sync」。这会重启 Sunshine，检查 HEVC 编码器是否可用，失败时尝试恢复原配置。已有手动编码设置时需先在 Sunshine 检查。此选项不会改变普通远控的编码器或其他应用的显卡选择。
