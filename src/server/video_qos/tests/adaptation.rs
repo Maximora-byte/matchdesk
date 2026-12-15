@@ -27,6 +27,48 @@ fn second(qos: &mut VideoQoS, delay: u32, dynamic: bool) {
 }
 
 #[test]
+fn target_mbps_backs_off_and_recovers_without_overshoot() {
+    let mut qos = session(true);
+    qos.user_image_quality(1, (80 << 20) | (400 << 8));
+    assert_eq!(qos.encoder_rate().1, Some(80_000));
+    for delay in [10, 10, 10, 800, 800, 800] {
+        second(&mut qos, delay, true);
+    }
+    assert!(qos.bitrate_reduced());
+    assert!(qos.encoder_rate().1.unwrap() < 80_000);
+    for _ in 0..120 {
+        second(&mut qos, 10, true);
+        assert!(qos.encoder_rate().1.unwrap() <= 80_000);
+    }
+    assert_eq!(qos.encoder_rate().1, Some(80_000));
+    assert!(!qos.bitrate_reduced());
+}
+
+#[test]
+fn legacy_and_invalid_targets_keep_the_percentage() {
+    let mut qos = session(false);
+    for mbps in [0, 121, 2047] {
+        qos.user_image_quality(1, (mbps << 20) | (200 << 8));
+        assert_eq!(qos.encoder_rate(), (4.0, None));
+    }
+    qos.user_image_quality(1, (120 << 20) | (200 << 8));
+    assert_eq!(qos.encoder_rate().1, Some(120_000));
+    qos.user_image_quality(1, 200 << 8);
+    assert_eq!(qos.encoder_rate(), (4.0, None));
+}
+
+#[test]
+fn mixed_display_encoders_report_unknown_until_one_remains() {
+    let mut qos = session(true);
+    qos.set_encoder_status(DISPLAY, 2, false);
+    qos.new_display("other".to_owned());
+    qos.set_encoder_status("other", 1, true);
+    assert_eq!(qos.active_encoder_status(), (0, true));
+    qos.remove_display("other");
+    assert_eq!(qos.active_encoder_status(), (2, false));
+}
+
+#[test]
 fn static_to_dynamic_ratio_recovery() {
     println!("Static recovery: 90 s healthy video, 12 s confirmed 800 ms delay, 60 s healthy static screen, then 90 s video. Bitrate is modeled as ratio * 6000 kbps.");
     println!("| restart profile | ratio after cut | ratio after static | time to 90% | time to 95% | final ratio | final FPS | modeled bitrate |");

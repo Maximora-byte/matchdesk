@@ -8,6 +8,7 @@ import 'windows_host_paths.dart';
 
 enum DisplayAction {
   status,
+  updateHost,
   install,
   enableQsv,
   undoQsv,
@@ -16,6 +17,8 @@ enum DisplayAction {
   trial120,
   trialhdr,
   trial120hdr,
+  trialipad,
+  trialipad43,
   confirm,
   on,
   start,
@@ -33,10 +36,58 @@ class DisplayState {
       this.trial = false,
       this.running = false,
       this.pauseWallpaper = false,
+      this.ipad11 = false,
+      this.ipad43 = false,
+      this.previousController = false,
+      this.previousHost = false,
+      this.installed = false,
+      this.foreign = false,
       this.wide = false});
   final bool ready, active, trial, running, pauseWallpaper, wide;
   final bool pendingSnapshot, managed;
+  final bool ipad11,
+      ipad43,
+      previousController,
+      previousHost,
+      installed,
+      foreign;
   bool get needsRestore => active || trial || pendingSnapshot;
+
+  factory DisplayState.fromReport(String text, {required bool pauseWallpaper}) {
+    final lines = const LineSplitter().convert(text);
+    if (lines.length < 3 ||
+        !RegExp(r'^mttController=(True|False) trial=(True|False) active=(True|False) managed=(True|False)$')
+            .hasMatch(lines.first) ||
+        !const {'snapshot=True', 'snapshot=False'}.contains(lines[2])) {
+      throw const FormatException('Invalid display status');
+    }
+    final flags = lines.first.split(' ');
+    // The older controller shares the hotkey namespace, but it cannot
+    // receive iPad commands even when the new helper validates both modes.
+    final features = lines.length > 3 ? lines[3].split(' ') : const <String>[];
+    final profiles = features.contains('ipadProfiles=True');
+    final foreign = features.contains('foreign=True');
+    bool validated(String mode) =>
+        lines.any((line) => line.startsWith('$mode validated modes='));
+    return DisplayState(
+      ready: !foreign && validated('4K60'),
+      wide: validated('1600p120'),
+      ipad11: profiles && validated('iPad11'),
+      ipad43: profiles && validated('iPad43'),
+      previousController: flags.contains('mttController=True') &&
+          features.contains('ipadProfiles=False') &&
+          (validated('iPad11') || validated('iPad43')),
+      previousHost: !features.any((field) => field.startsWith('ipadProfiles=')),
+      installed: features.contains('installed=True'),
+      foreign: foreign,
+      active: flags.contains('active=True'),
+      pendingSnapshot: lines[2] == 'snapshot=True',
+      managed: flags.contains('managed=True'),
+      running: flags.contains('mttController=True'),
+      trial: flags.contains('trial=True'),
+      pauseWallpaper: pauseWallpaper,
+    );
+  }
 }
 
 enum HostSetupStep {
@@ -204,6 +255,16 @@ Future<void> _install() async {
   if (!await File(installer).exists()) {
     throw StateError('Host setup is missing');
   }
+  final root = windowsHostDirectory();
+  if (root != null &&
+      await File(p.join(root, 'Display4K', 'MatchDisplay.exe')).exists()) {
+    final report = await _controller(root, 'status');
+    if (report.exitCode != 0 ||
+        DisplayState.fromReport(report.stdout, pauseWallpaper: false)
+            .needsRestore) {
+      throw StateError('Restore displays before updating');
+    }
+  }
   final result = await _runCommand(
     '\$ErrorActionPreference = "Stop"; '
     'exit (Start-Process -FilePath ${_quotePowerShell(installer)} '
@@ -237,6 +298,11 @@ Future<void> _openPairing() async {
   }
 }
 
+Future<ProcessResult> _controller(String root, String cmd) =>
+    Process.run(p.join(root, 'Display4K', 'MatchDisplay.exe'), [cmd],
+            workingDirectory: root, stdoutEncoding: utf8)
+        .timeout(const Duration(seconds: 20));
+
 Future<DisplayState> _displayAction(DisplayAction action) async {
   final root = windowsHostDirectory();
   if (root == null) throw StateError('Windows host is unavailable');
@@ -247,26 +313,14 @@ Future<DisplayState> _displayAction(DisplayAction action) async {
     throw StateError('No user profile');
   }
   final flag = File(p.join(local, 'MatchDisplay', 'pause-wallpaper.flag'));
-  Future<ProcessResult> execute(String cmd) =>
-      Process.run(exe, [cmd], workingDirectory: root, stdoutEncoding: utf8)
-          .timeout(const Duration(seconds: 20));
   Future<DisplayState> read({bool probe = false}) async {
-    final report = await execute(probe ? 'check' : 'status');
+    final report = await _controller(root, probe ? 'check' : 'status');
     if (report.exitCode != 0 && probe) return read();
     final text = report.stdout as String;
     if (report.exitCode != 0 || !text.startsWith('mttController=')) {
       throw StateError('Could not read the current display layout');
     }
-    return DisplayState(
-      ready: text.contains('4K60 validated'),
-      wide: text.contains('1600p120 validated'),
-      active: text.contains('active=True'),
-      pendingSnapshot: text.contains('snapshot=True'),
-      managed: text.contains('managed=True'),
-      running: text.contains('mttController=True'),
-      trial: text.contains('trial=True'),
-      pauseWallpaper: await flag.exists(),
-    );
+    return DisplayState.fromReport(text, pauseWallpaper: await flag.exists());
   }
 
   final args = switch (action) {
@@ -276,10 +330,28 @@ Future<DisplayState> _displayAction(DisplayAction action) async {
     DisplayAction.remove => '-RemoveDisplay',
     _ => null,
   };
-  if (args != null) {
+  if (action == DisplayAction.updateHost) {
+    final prior = await read();
+    if (!prior.previousHost ||
+        prior.running ||
+        prior.foreign ||
+        prior.needsRestore) {
+      throw StateError('Stop the previous display controller first');
+    }
+    await _install();
+  } else if (args != null) {
     final prior = await read();
     if (prior.needsRestore) throw StateError('Restore displays first');
-    if (action == DisplayAction.remove && (prior.running || !prior.managed)) {
+    if (action == DisplayAction.install &&
+        (prior.previousHost ||
+            prior.installed ||
+            prior.managed ||
+            prior.foreign ||
+            prior.running)) {
+      throw StateError('Another display is already installed or active');
+    }
+    if (action == DisplayAction.remove &&
+        (prior.running || !prior.managed || prior.foreign)) {
       throw StateError('Stop the managed controller first');
     }
     final result = await _runCommand(
@@ -297,7 +369,7 @@ Future<DisplayState> _displayAction(DisplayAction action) async {
     if (action == DisplayAction.start) {
       await Process.start(exe, ['start'],
           workingDirectory: root, mode: ProcessStartMode.detached);
-    } else if ((await execute(action.name)).exitCode != 0) {
+    } else if ((await _controller(root, action.name)).exitCode != 0) {
       throw StateError('Controller rejected display command');
     }
     for (var i = 0; i < 40; i++) {

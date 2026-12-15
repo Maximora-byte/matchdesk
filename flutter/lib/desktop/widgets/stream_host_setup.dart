@@ -258,6 +258,7 @@ class _StreamHostSetupState extends State<StreamHostSetup>
                 Display4KControls(
                   run: widget.backend.display!,
                   translate: widget.translate,
+                  canUpdateHost: _status!.installerAvailable && !_busy,
                 ),
             ],
           ),

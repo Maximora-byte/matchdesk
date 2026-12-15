@@ -855,6 +855,39 @@ class _GeneralState extends State<_General> {
     });
   }
 
+  Widget _encoderPolicy() {
+    const option = 'windows-encoder-policy';
+    const policies = {
+      'auto': 'Auto',
+      'intel': 'Prefer Intel Quick Sync',
+      'nvidia': 'Prefer NVIDIA NVENC',
+      'integrated': 'Integrated GPU only',
+      'software': 'Software only',
+    };
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: _kContentHMargin),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(translate('Remote desktop encoder')),
+          const SizedBox(height: 6),
+          ComboBox(
+            keys: policies.keys.toList(),
+            values: policies.values.map((name) => translate(name)).toList(),
+            initialKey: bind.mainGetOptionSync(key: option),
+            enabled: !isOptionFixed(option),
+            onChanged: (key) async {
+              await bind.mainSetOption(key: option, value: key);
+            },
+          ),
+          const SizedBox(height: 6),
+          Text(translate('encoder_policy_tip'),
+              style: Theme.of(context).textTheme.bodySmall),
+        ],
+      ),
+    );
+  }
+
   Widget hwcodec() {
     final hwcodec = bind.mainHasHwcodec();
     final vram = bind.mainHasVram();
@@ -870,7 +903,8 @@ class _GeneralState extends State<_General> {
               bind.mainCheckHwcodec();
             }
           },
-        )
+        ),
+        if (isWindows && !bind.isOutgoingOnly()) _encoderPolicy(),
       ]),
     );
   }

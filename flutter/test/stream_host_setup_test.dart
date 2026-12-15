@@ -135,4 +135,72 @@ void main() {
     expect(find.text('Remove managed virtual display'), findsOneWidget);
     expect(find.text('Install virtual display driver'), findsNothing);
   });
+
+  test('iPad presets require both a current controller and validated modes',
+      () {
+    DisplayState read(String features) => DisplayState.fromReport(
+        'mttController=True trial=False active=False managed=False\r\n'
+        'physical\r\nsnapshot=False\r\n$features\r\n'
+        '4K60 validated modes=1\r\niPad11 validated modes=1\r\n'
+        'iPad43 unavailable: unsupported\r\n',
+        pauseWallpaper: false);
+    expect(read('').ipad11, isFalse);
+    expect(read('').previousHost, isTrue);
+    final previous = read('ipadProfiles=False installed=True foreign=False');
+    expect(previous.previousController, isTrue);
+    expect(previous.previousHost, isFalse);
+    expect(previous.ipad11, isFalse);
+    final current = read('ipadProfiles=True installed=True foreign=False');
+    expect(current.ipad11, isTrue);
+    expect(current.ipad43, isFalse);
+    expect(current.ready, isTrue);
+  });
+
+  testWidgets('iPad uses a timed SDR test even after HDR was selected',
+      (tester) async {
+    final commands = <DisplayAction>[];
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: SingleChildScrollView(
+      child: Display4KControls(
+          run: (action) async {
+            commands.add(action);
+            return const DisplayState(ready: true, ipad11: true);
+          },
+          translate: (key) => key),
+    ))));
+    await tester.tap(find.text('Virtual display and encoding'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('HDR'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('3840 × 2160 · 60 Hz'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('iPad 11').last);
+    await tester.pumpAndSettle();
+    expect(find.text('HDR'), findsNothing);
+    await tester.ensureVisible(find.text('Test for 30 seconds'));
+    await tester.tap(find.text('Test for 30 seconds'));
+    await tester.pumpAndSettle();
+    expect(commands.last, DisplayAction.trialipad);
+  });
+
+  testWidgets('an active foreign display blocks duplicate installation',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: SingleChildScrollView(
+      child: Display4KControls(
+          run: (_) async => DisplayState.fromReport(
+              'mttController=False trial=False active=False managed=False\n'
+              'usbmmidd\nsnapshot=False\n'
+              'ipadProfiles=True installed=False foreign=True\n',
+              pauseWallpaper: false),
+          translate: (key) => key),
+    ))));
+    await tester.tap(find.text('Virtual display and encoding'));
+    await tester.pumpAndSettle();
+    expect(find.text('Install virtual display driver'), findsNothing);
+    expect(find.text('Test for 30 seconds'), findsNothing);
+    expect(find.textContaining('Display preflight failed'), findsOneWidget);
+  });
 }

@@ -153,6 +153,10 @@ jobs:
           executable="$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Info.plist")"
           bundle_id="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")"
           test "$bundle_id" = "$IPAD_BUNDLE_ID"
+          version=$(sed -n 's/^version: \([0-9.]*\)+[0-9][0-9]*$/\1/p' flutter/pubspec.yaml)
+          test -n "$version"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = "$version"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = "$((1000 + GITHUB_RUN_NUMBER))"
           xcrun lipo "$app/$executable" -verify_arch arm64
           test -n "$(find "$app" -name iPad.storyboardc -type d -print -quit)"
           test -n "$(find "$app" -name iPhone.storyboardc -type d -print -quit)"

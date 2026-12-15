@@ -947,7 +947,6 @@ Future<List<TRadioMenu<String>>> toolbarImageQuality(
       value: kRemoteImageQualityCustom,
       groupValue: groupValue,
       onChanged: (value) {
-        onChanged(value);
         customImageQualityDialog(ffi.sessionId, id, ffi);
       },
     ),

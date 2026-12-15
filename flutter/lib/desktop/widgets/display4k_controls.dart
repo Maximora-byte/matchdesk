@@ -8,9 +8,13 @@ export '../stream_host_backend.dart' show DisplayAction, DisplayState;
 
 class Display4KControls extends StatefulWidget {
   const Display4KControls(
-      {super.key, required this.run, required this.translate});
+      {super.key,
+      required this.run,
+      required this.translate,
+      this.canUpdateHost = false});
   final Future<DisplayState> Function(DisplayAction) run;
   final String Function(String) translate;
+  final bool canUpdateHost;
 
   @override
   State<Display4KControls> createState() => _Display4KControlsState();
@@ -19,7 +23,8 @@ class Display4KControls extends StatefulWidget {
 class _Display4KControlsState extends State<Display4KControls> {
   DisplayState? state;
   Timer? expiry;
-  bool busy = false, failed = false, wide = false, hdr = false;
+  bool busy = false, failed = false, hdr = false;
+  DisplayAction preset = DisplayAction.trial;
   String t(String key) => widget.translate(key);
 
   @override
@@ -38,32 +43,47 @@ class _Display4KControlsState extends State<Display4KControls> {
       final next = await widget.run(action);
       if (!mounted) return;
       state = next;
-      if (!next.wide) wide = false;
-      expiry?.cancel();
-      if (next.trial) {
-        expiry =
-            Timer(const Duration(seconds: 3), () => run(DisplayAction.status));
-      }
     } catch (_) {
       failed = true;
       if (action != DisplayAction.status) {
         try {
           state = await widget.run(DisplayAction.status);
         } catch (_) {
-          state = null;
+          if (state?.needsRestore != true) state = null;
         }
+      } else if (state?.needsRestore != true) {
+        state = null;
       }
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) {
+        expiry?.cancel();
+        if (state?.trial == true) {
+          expiry = Timer(
+              const Duration(seconds: 3), () => run(DisplayAction.status));
+        }
+        if (!presets(state).containsKey(preset)) preset = DisplayAction.trial;
+        setState(() => busy = false);
+      }
     }
   }
+
+  Map<DisplayAction, String> presets(DisplayState? data) => {
+        DisplayAction.trial: '3840 × 2160 · 60 Hz',
+        if (data?.wide == true) DisplayAction.trial120: '2560 × 1600 · 120 Hz',
+        if (data?.ipad11 == true)
+          DisplayAction.trialipad: 'iPad 11″ · 2420 × 1668 · 60 Hz',
+        if (data?.ipad43 == true)
+          DisplayAction.trialipad43: 'iPad 4:3 · 2560 × 1920 · 60 Hz',
+      };
 
   @override
   Widget build(BuildContext context) {
     final data = state;
-    final test = wide
-        ? (hdr ? DisplayAction.trial120hdr : DisplayAction.trial120)
-        : (hdr ? DisplayAction.trialhdr : DisplayAction.trial);
+    final test = switch (preset) {
+      DisplayAction.trial when hdr => DisplayAction.trialhdr,
+      DisplayAction.trial120 when hdr => DisplayAction.trial120hdr,
+      _ => preset,
+    };
     Widget button(String label, DisplayAction action, {bool primary = false}) {
       final press = busy ? null : () => run(action);
       return primary
@@ -87,6 +107,8 @@ class _Display4KControlsState extends State<Display4KControls> {
               style: TextStyle(color: Theme.of(context).colorScheme.error)),
         if (data != null) ...[
           Text(t(
+              'Shared by Remote Desktop and Sunshine. Use one virtual display at a time.')),
+          Text(t(
               'Ctrl+Alt+F10 switches to 4K. Ctrl+Alt+F11 restores the physical displays.')),
           const SizedBox(height: 12),
           if (data.needsRestore) ...[
@@ -103,25 +125,37 @@ class _Display4KControlsState extends State<Display4KControls> {
               button('Restore physical displays', DisplayAction.on),
             ]),
           ] else ...[
+            if (data.previousHost) ...[
+              Text(t(
+                  'Update the host for pairing, virtual displays and encoding controls.')),
+              if (widget.canUpdateHost && !data.running && !data.foreign)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: button('Update streaming', DisplayAction.updateHost),
+                ),
+            ],
             if (data.ready) ...[
-              DropdownButton<bool>(
-                value: wide,
+              if (data.previousController ||
+                  (data.previousHost && data.running))
+                Text(t(
+                    'Stop the previous display controller to use iPad presets.')),
+              DropdownButton<DisplayAction>(
+                value: preset,
                 isExpanded: true,
                 onChanged:
-                    busy ? null : (v) => setState(() => wide = v ?? false),
+                    busy ? null : (v) => setState(() => preset = v ?? preset),
                 items: [
-                  const DropdownMenuItem(
-                      value: false, child: Text('3840 × 2160 · 60 Hz')),
-                  if (data.wide)
-                    const DropdownMenuItem(
-                        value: true, child: Text('2560 × 1600 · 120 Hz')),
+                  for (final item in presets(data).entries)
+                    DropdownMenuItem(value: item.key, child: Text(item.value)),
                 ],
               ),
-              SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('HDR'),
-                  value: hdr,
-                  onChanged: busy ? null : (v) => setState(() => hdr = v)),
+              if (preset == DisplayAction.trial ||
+                  preset == DisplayAction.trial120)
+                SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('HDR'),
+                    value: hdr,
+                    onChanged: busy ? null : (v) => setState(() => hdr = v)),
               SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title:
@@ -141,12 +175,15 @@ class _Display4KControlsState extends State<Display4KControls> {
                 else
                   button('Enable display hotkeys', DisplayAction.start),
               ]),
-            ] else if (data.managed) ...[
+            ] else if (data.managed ||
+                data.installed ||
+                data.foreign ||
+                data.running) ...[
               Text(t(
                   'Display preflight failed. Restore the physical displays and check the driver.')),
               if (data.running)
                 button('Stop display hotkeys', DisplayAction.quit),
-            ] else ...[
+            ] else if (!data.previousHost) ...[
               Text(t(
                   'Install the optional MTT driver to use a virtual display.')),
               Align(
@@ -160,7 +197,7 @@ class _Display4KControlsState extends State<Display4KControls> {
               button('Use Intel Quick Sync', DisplayAction.enableQsv),
               button('Restore encoder settings', DisplayAction.undoQsv),
             ]),
-            if (data.managed && !data.running)
+            if (data.managed && !data.running && !data.foreign)
               Align(
                   alignment: AlignmentDirectional.centerStart,
                   child: TextButton(

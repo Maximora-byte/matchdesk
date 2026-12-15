@@ -1277,11 +1277,16 @@ impl Connection<'_> {
                     if conn.last_test_delay.is_none() && !(conn.port_forward_socket.is_some() && conn.authorized) {
                         conn.last_test_delay = Some(Instant::now());
                         let mut msg_out = Message::new();
-                        msg_out.set_test_delay(TestDelay{
-                            last_delay: conn.network_delay,
-                            target_bitrate: video_service::VIDEO_QOS.lock().unwrap().bitrate(),
-                            ..Default::default()
-                        });
+                        let mut probe = TestDelay { last_delay: conn.network_delay, ..Default::default() };
+                        if conn.is_authed_remote_conn() || conn.is_authed_view_camera_conn() {
+                            let qos = video_service::VIDEO_QOS.lock().unwrap();
+                            probe.target_bitrate = qos.bitrate();
+                            if conn.is_authed_remote_conn() {
+                                (probe.encoder_backend, probe.encoder_fallback) = qos.active_encoder_status();
+                                probe.bitrate_reduced = qos.bitrate_reduced();
+                            }
+                        }
+                        msg_out.set_test_delay(probe);
                         conn.send(msg_out.into()).await;
                     }
                     if conn.is_authed_remote_conn() || conn.view_camera {

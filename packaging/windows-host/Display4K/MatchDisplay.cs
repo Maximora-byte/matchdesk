@@ -22,11 +22,14 @@ sealed class MatchDisplay : NativeWindow {
     const string MutexName=@"Local\MatchDisplay.v1", GateName=@"Local\MatchDisplay.MTT.Switch";
     const string OffEvent=@"Local\MatchDisplay.Off", OnEvent=@"Local\MatchDisplay.On";
     const string MttEvent=@"Local\MatchDisplay.MTT.1600p";
+    // Creation, not the event's signalled state, coordinates with virtual_display_manager.rs.
+    const string DisplayLease=@"Local\MatchDesk.VirtualDisplay.v1";
     static readonly string Dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MatchDisplay");
     static readonly string Snapshot=Path.Combine(Dir,"layout.mtt.bin");
     static readonly StringComparer Same=StringComparer.OrdinalIgnoreCase;
     static readonly Encoding Utf8=new UTF8Encoding(false);
     static readonly Mode FourK=new Mode(3840,2160,60,false), Wide=new Mode(2560,1600,120,false),
+        IPad11=new Mode(2420,1668,60,false), IPad43=new Mode(2560,1920,60,false),
         FourKHDR=new Mode(3840,2160,60,true), WideHDR=new Mode(2560,1600,120,true);
 
     [DllImport(User32)] static extern int GetDisplayConfigBufferSizes(int flags,out int paths,out int modes);
@@ -86,6 +89,18 @@ sealed class MatchDisplay : NativeWindow {
             stage!=null && stage.Length==stagePrefix.Length+32 &&
             stage.StartsWith(stagePrefix,StringComparison.OrdinalIgnoreCase) &&
             Guid.TryParseExact(stage.Substring(stagePrefix.Length),"N",out id);
+    }
+    static bool InstalledDisplay() {
+        // A manually configured driver must never look like an invitation to reinstall.
+        try {
+            using(var key=Registry.LocalMachine.OpenSubKey(@"SOFTWARE\MikeTheTech\VirtualDisplayDriver"))
+                if(key!=null) return true;
+            using(var devices=Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\ROOT\DISPLAY"))
+                return devices!=null && devices.GetSubKeyNames().Any(node=>
+                    HardwareIds(@"ROOT\DISPLAY\"+node).Any(id=>Same.Equals(id,@"Root\MttVDD")||Same.Equals(id,"MttVDD")));
+        } catch(UnauthorizedAccessException) { return true; }
+          catch(System.Security.SecurityException) { return true; }
+          catch(IOException) { return true; }
     }
     static bool ManagedDisplay() {
         try {
@@ -507,11 +522,17 @@ sealed class MatchDisplay : NativeWindow {
     }
 
     const string Prefix=@"Local\MatchDisplay.MTT.v4.";
-    static readonly string[] Commands={"quit","on","confirm","trial","trial120","trialhdr","trial120hdr","off","off120","offhdr","off120hdr"};
+    static readonly Dictionary<string,Mode> Activations=new Dictionary<string,Mode>{
+        {"trial",FourK},{"trial120",Wide},{"trialhdr",FourKHDR},{"trial120hdr",WideHDR},
+        {"trialipad",IPad11},{"trialipad43",IPad43},
+        {"off",FourK},{"off120",Wide},{"offhdr",FourKHDR},{"off120hdr",WideHDR}
+    };
+    static readonly string[] Commands=new[]{"quit","on","confirm"}.Concat(Activations.Keys).ToArray();
     static readonly Dictionary<string,EventWaitHandle> Events=new Dictionary<string,EventWaitHandle>();
     static EventWaitHandle ready,trial;
     static Process guard;
-    static EventWaitHandle cancel;
+    static EventWaitHandle cancel,displayLease;
+    static Mode trialMode;
     static string EventName(string command) {
         return command=="off"?OffEvent:command=="on"?OnEvent:command=="off120"?MttEvent:Prefix+"cmd."+command;
     }
@@ -524,6 +545,13 @@ sealed class MatchDisplay : NativeWindow {
             UseShellExecute=true, WindowStyle=ProcessWindowStyle.Hidden
         });
     }
+    static EventWaitHandle AcquireDisplayLease(string name) {
+        bool first;
+        var handle=new EventWaitHandle(false,EventResetMode.ManualReset,name,out first);
+        if(first) return handle;
+        handle.Dispose();
+        throw new InvalidOperationException("Another MatchDesk virtual display operation is active.");
+    }
     static void ArmGuard(bool timed) {
         if(guard!=null && !guard.HasExited) return;
         DisarmGuard();
@@ -534,6 +562,7 @@ sealed class MatchDisplay : NativeWindow {
             cancel=new EventWaitHandle(false,EventResetMode.ManualReset,key+".stop");
             if(timed) trial.Set(); else trial.Reset();
             try {
+                displayLease=AcquireDisplayLease(DisplayLease);
                 guard=Launch("__guard "+current.Id+" "+current.StartTime.ToUniversalTime().Ticks+" "+token);
                 Require(up.WaitOne(5000),"Watchdog did not start; display unchanged.");
             } catch { DisarmGuard(); throw; }
@@ -542,6 +571,8 @@ sealed class MatchDisplay : NativeWindow {
     static void DisarmGuard() {
         if(cancel!=null) { cancel.Set(); cancel.Dispose(); cancel=null; }
         if(guard!=null) { guard.Dispose(); guard=null; }
+        if(displayLease!=null) { displayLease.Dispose(); displayLease=null; }
+        trialMode=null;
         trial.Reset();
     }
     static int Guard(string[] args) {
@@ -549,6 +580,7 @@ sealed class MatchDisplay : NativeWindow {
         if(args.Length!=4 || !Guid.TryParseExact(args[3],"N",out token)) return 2;
         string key=Prefix+args[3];
         using(var owner=Process.GetProcessById(int.Parse(args[1])))
+        using(var lease=EventWaitHandle.OpenExisting(DisplayLease))
         using(var stop=EventWaitHandle.OpenExisting(key+".stop"))
         using(var pending=EventWaitHandle.OpenExisting(Prefix+"trial")) {
             Require(owner.StartTime.ToUniversalTime().Ticks==long.Parse(args[2]) &&
@@ -571,25 +603,37 @@ sealed class MatchDisplay : NativeWindow {
     static void HandleCommand(string command) {
         if(command=="quit" || command=="on") {
             foreach(var ev in Events.Values) ev.Reset();
-            if(File.Exists(Snapshot) || command=="on") Act(null);
+            if((File.Exists(Snapshot) || command=="on") && !Act(null)) {
+                Log("restore incomplete; retaining recovery hotkey");
+                return;
+            }
             DisarmGuard();
             if(command=="quit") { ready.Reset(); Application.ExitThread(); }
             return;
         }
         if(command=="confirm") {
-            if(trial.WaitOne(0) && File.Exists(Snapshot)) { trial.Reset(); Log("trial confirmed"); }
+            if(trialMode==null || !trial.WaitOne(0) || !File.Exists(Snapshot)) return;
+            try {
+                var active=Layout.Read(ActivePaths);
+                Require(guard!=null && !guard.HasExited && active.N==1 &&
+                    active.IsOnly(active.Ends[0],trialMode) && active.HasColor(trialMode),
+                    "Trial mode changed; leaving automatic recovery armed.");
+                trial.Reset(); trialMode=null;
+                Log("trial confirmed");
+            } catch(Exception e) { Log("confirmation refused "+e.Message); }
             return;
         }
         if(trial.WaitOne(0)) { Log("trial pending; confirm or restore first"); return; }
         bool timed=command.StartsWith("trial",StringComparison.Ordinal);
         if(timed && File.Exists(Snapshot)) { Log("trial refused: restore first"); return; }
-        bool hdr=command.EndsWith("hdr",StringComparison.Ordinal);
-        bool high=command.Contains("120");
+        Mode mode;
+        if(!Activations.TryGetValue(command,out mode)) return;
         try {
             if(!File.Exists(Snapshot)) DisarmGuard();
             ArmGuard(timed);
             if(timed) Log("trial 30s "+command);
-            Act(high ? (hdr?WideHDR:Wide) : (hdr?FourKHDR:FourK));
+            bool switched=Act(mode);
+            if(timed && switched) trialMode=mode;
             if(!File.Exists(Snapshot)) DisarmGuard();
         } catch(Exception e) { Log("command failed "+e); }
     }
@@ -608,6 +652,7 @@ sealed class MatchDisplay : NativeWindow {
                 if(!RegisterHotKey(Handle,i,0x4003,111+i)) Check(Marshal.GetLastWin32Error(),"Register hotkey");
             foreach(string command in Commands)
                 Events[command]=new EventWaitHandle(false,EventResetMode.AutoReset,EventName(command));
+            using(var profiles=new EventWaitHandle(true,EventResetMode.ManualReset,Prefix+"ipadProfiles"))
             using(var timer=new System.Windows.Forms.Timer()) {
                 timer.Interval=180;
                 timer.Tick+=delegate {
@@ -616,6 +661,12 @@ sealed class MatchDisplay : NativeWindow {
                     if(guard!=null && guard.HasExited) {
                         if(File.Exists(Snapshot) && guard.ExitCode!=0) Act(null);
                         DisarmGuard();
+                    } else if(guard!=null && !File.Exists(Snapshot)) {
+                        // Confirm a separate rescue actually restored physical outputs.
+                        // A missing or unreadable snapshot alone must not disarm recovery.
+                        try {
+                            if(Layout.Read(ActivePaths).AllPhysical()) DisarmGuard();
+                        } catch(Exception e) { Debug.WriteLine(e.Message); }
                     }
                 };
                 Log("ready v4 MTT Ctrl+Alt+F10/F11");
@@ -643,10 +694,21 @@ sealed class MatchDisplay : NativeWindow {
             }
         }
         if(command=="confirm" && !Flag("trial")) return 4;
+        if((command=="trialipad" || command=="trialipad43") && !Flag("ipadProfiles")) return 3;
         if(command.StartsWith("trial",StringComparison.Ordinal) && File.Exists(Snapshot)) return 4;
         if((command.StartsWith("off",StringComparison.Ordinal)||command.StartsWith("trial",StringComparison.Ordinal)) && Flag("trial")) return 4;
         using(var ev=EventWaitHandle.OpenExisting(EventName(command))) ev.Set();
         return 0;
+    }
+    static bool IsCheck(string command) {
+        return command=="check" || command=="check120" || command=="checkipad" || command=="checkipad43";
+    }
+    static void CheckMode(StringBuilder report,Layout all,Mode mode,string label,bool required) {
+        try { report.AppendLine(label+" validated modes="+all.Plan(mode).K); }
+        catch(Exception e) {
+            if(required) throw;
+            report.AppendLine(label+" unavailable: "+e.Message);
+        }
     }
     static int Inspect(string[] args) {
         try {
@@ -655,7 +717,11 @@ sealed class MatchDisplay : NativeWindow {
             sb.AppendLine("mttController="+Flag("ready")+" trial="+Flag("trial")+" active="+(current.N==1 && current.Ends[0].Mtt)+" managed="+ManagedDisplay());
             sb.AppendLine(current.Summary()+current.Color());
             sb.AppendLine("snapshot="+File.Exists(Snapshot));
-            if(args[0]=="check" || args[0]=="check120") {
+            bool ipadProfiles=!Flag("ready") || Flag("ipadProfiles");
+            bool hasMtt=current.Ends.Any(e=>e.Mtt);
+            bool foreign=current.Ends.Any(e=>!e.Physical && !e.Mtt) || (hasMtt && current.N!=1);
+            sb.AppendLine("ipadProfiles="+ipadProfiles+" installed="+(hasMtt||InstalledDisplay())+" foreign="+foreign);
+            if(IsCheck(args[0])) {
                 var all=Layout.Read(AllPaths);
                 NoForeign(current);
                 byte[] data;
@@ -675,8 +741,11 @@ sealed class MatchDisplay : NativeWindow {
                 }
                 var requested=all.Plan(FourK);
                 sb.AppendLine("4K60 validated modes="+requested.K);
-                try { sb.AppendLine("1600p120 validated modes="+all.Plan(Wide).K); }
-                catch(Exception e) { if(args[0]=="check120") throw; sb.AppendLine("1600p120 unavailable: "+e.Message); }
+                bool ipad=args[0]=="checkipad" || args[0]=="checkipad43";
+                Require(!ipad || ipadProfiles,"Restore and quit the older controller before testing iPad profiles.");
+                CheckMode(sb,all,Wide,"1600p120",args[0]=="check120");
+                CheckMode(sb,all,IPad11,"iPad11",args[0]=="checkipad");
+                CheckMode(sb,all,IPad43,"iPad43",args[0]=="checkipad43");
             }
             if(args[0]=="dump") {
                 var paths=Layout.Read(AllPaths);
@@ -693,7 +762,7 @@ sealed class MatchDisplay : NativeWindow {
     }
     [STAThread] static int Main(string[] args) {
         string cmd=args.Length==0?"start":args[0].ToLowerInvariant();
-        if(cmd=="status" || cmd=="dump" || cmd=="watch" || cmd=="check" || cmd=="check120") {
+        if(cmd=="status" || cmd=="dump" || cmd=="watch" || IsCheck(cmd)) {
             Console.SetOut(new StreamWriter(Console.OpenStandardOutput(),Utf8){ AutoFlush=true });
         }
         if(cmd=="watch") {
@@ -706,7 +775,7 @@ sealed class MatchDisplay : NativeWindow {
             }
             return 0;
         }
-        if(cmd=="status" || cmd=="dump" || cmd=="check" || cmd=="check120") {
+        if(cmd=="status" || cmd=="dump" || IsCheck(cmd)) {
             if(args.Length>2) return 2;
             args[0]=cmd;
             return Inspect(args);

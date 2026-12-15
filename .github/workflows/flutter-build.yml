@@ -56,7 +56,7 @@ env:
   VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
   VCPKG_CMAKE_VERSION: "4.3.0"
   ARMV7_VCPKG_COMMIT_ID: "6f29f12e82a8293156836ad81cc9bf5af41fe836" # 2025.01.13, got "/opt/artifacts/vcpkg/vcpkg: No such file or directory" with latest version
-  VERSION: "1.5.5"
+  VERSION: "1.5.6"
   NDK_VERSION: "r28c"
   #signing keys env variable checks
   ANDROID_SIGNING_KEY: "${{ secrets.ANDROID_SIGNING_KEY }}"
@@ -438,6 +438,7 @@ jobs:
           # The build's own features, so the tests see the code that ships.
           FEATURES=$(python3 ./build.py --portable --flutter --skip-portable-pack --hwcodec ${{ matrix.job.build-args }} --print-features)
           cargo test --locked --release --lib --features "$FEATURES"
+          cargo test --locked --release -p scrap --lib --features hwcodec,vram hwcodec::
           # Its Windows tests run nowhere else.
           cargo test --locked --release -p clipboard
 
@@ -1859,13 +1860,18 @@ jobs:
           MATCHDESK_ANDROID_ARCH: ${{ matrix.job.arch }}
         run: |
           case "$MATCHDESK_ANDROID_ARCH" in
-            aarch64) abi=arm64-v8a ;;
-            armv7) abi=armeabi-v7a ;;
-            x86_64) abi=x86_64 ;;
+            aarch64) abi=arm64-v8a; offset=2000 ;;
+            armv7) abi=armeabi-v7a; offset=1000 ;;
+            x86_64) abi=x86_64; offset=4000 ;;
             *) exit 1 ;;
           esac
           apk="MatchDesk-Android-$MATCHDESK_ANDROID_ARCH.apk"
           apkanalyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          # Flutter's --split-per-abi adds an ABI-specific offset to the pubspec build.
+          build=$(sed -n 's/^version: [0-9.]*+\([0-9][0-9]*\)$/\1/p' flutter/pubspec.yaml)
+          test -n "$build"
+          test "$("$apkanalyzer" manifest version-name "$apk")" = "$VERSION"
+          test "$("$apkanalyzer" manifest version-code "$apk")" = "$((offset + build))"
           test "$("$apkanalyzer" resources value --config default --name app_name --type string "$apk")" = MatchDesk
           "$apkanalyzer" manifest print "$apk" |
             python3 scripts/verify-matchdesk-android-apk.py "$apk" "$abi"

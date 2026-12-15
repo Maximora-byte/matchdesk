@@ -94,6 +94,7 @@ use crate::ui_session_interface::SessionPermissionConfig;
 pub use super::lang::*;
 
 mod login_method;
+mod target_bitrate;
 
 #[cfg(not(target_os = "linux"))]
 mod audio_playback;
@@ -106,6 +107,7 @@ pub mod file_trait;
 pub mod helper;
 mod file_upload_limit;
 pub mod io_loop;
+mod route_preference;
 pub mod screenshot;
 
 pub const MILLI1: Duration = Duration::from_millis(1);
@@ -583,10 +585,17 @@ impl Client {
             .await;
         }
         let connect_futures = vec![preferred_fut, fallback_fut];
-        match select_ok(connect_futures).await {
-            Ok(conn) => Ok((conn.0 .0, conn.0 .1, conn.0 .2)),
-            Err(e) => Err(e),
+        if conn_type != ConnType::DEFAULT_CONN {
+            return select_ok(connect_futures).await.map(|result| result.0);
         }
+        // TCP and UDP can each finish on relay. Keep a verified relay available
+        // briefly while the competing punch completes its identity handshake.
+        route_preference::prefer_direct(
+            connect_futures,
+            Self::relay_fallback_delay_ms(),
+            |((conn, direct, pk, ..), ..)| (*direct, pk.as_deref().filter(|_| conn.is_secured())),
+        )
+        .await
     }
 
     fn is_expected_webrtc_ice_candidate(ice: &IceCandidate, session_key: &str) -> bool {
@@ -690,37 +699,42 @@ impl Client {
                 }
 
                 if let Some(rx) = local_ice_rx.as_mut() {
-                    loop {
+                    // Do not wait to coalesce trickle ICE. Only reorder candidates
+                    // already available from this offerer's own interfaces.
+                    let mut batch = Vec::new();
+                    while batch.len() < Self::MAX_PENDING_WEBRTC_ICE {
                         match rx.try_recv() {
-                            Ok(candidate) => {
-                                let mut msg = RendezvousMessage::new();
-                                msg.set_ice_candidate(IceCandidate {
-                                    id: peer.clone(),
-                                    session_key: session_key.clone(),
-                                    candidate,
-                                    ..Default::default()
-                                });
-                                // Bound the send so a stalled rendezvous socket cannot block the
-                                // bridge past its stop signal.
-                                match timeout(3000, socket.send(&msg)).await {
-                                    Ok(Ok(())) => {}
-                                    Ok(Err(err)) => {
-                                        log::warn!("failed to send WebRTC ICE candidate: {}", err);
-                                        return;
-                                    }
-                                    Err(_) => {
-                                        log::warn!("WebRTC ICE candidate send timed out");
-                                        return;
-                                    }
-                                }
-                                pending_resend.push((Instant::now(), msg));
-                            }
+                            Ok(candidate) => batch.push(candidate),
                             Err(TryRecvError::Empty) => break,
                             Err(TryRecvError::Disconnected) => {
                                 local_ice_rx = None;
                                 break;
                             }
                         }
+                    }
+                    route_preference::order_ice(&mut batch);
+                    for candidate in batch {
+                        let mut msg = RendezvousMessage::new();
+                        msg.set_ice_candidate(IceCandidate {
+                            id: peer.clone(),
+                            session_key: session_key.clone(),
+                            candidate,
+                            ..Default::default()
+                        });
+                        // Bound the send so a stalled rendezvous socket cannot block the
+                        // bridge past its stop signal.
+                        match timeout(3000, socket.send(&msg)).await {
+                            Ok(Ok(())) => {}
+                            Ok(Err(err)) => {
+                                log::warn!("failed to send WebRTC ICE candidate: {}", err);
+                                return;
+                            }
+                            Err(_) => {
+                                log::warn!("WebRTC ICE candidate send timed out");
+                                return;
+                            }
+                        }
+                        pending_resend.push((Instant::now(), msg));
                     }
                 }
 
@@ -1078,6 +1092,7 @@ impl Client {
                                         log::warn!("failed to set WebRTC relay answer: {}", err);
                                         false
                                     } else {
+                                        route_preference::order_ice(&mut pending_webrtc_ice);
                                         for candidate in pending_webrtc_ice.drain(..) {
                                             if let Err(err) =
                                                 webrtc.add_remote_ice_candidate(&candidate).await
@@ -1136,6 +1151,39 @@ impl Client {
                             }
                             .boxed(),
                         );
+                        // A relay response can also advertise IPv6 even without
+                        // WebRTC. Race the existing authenticated paths, not just
+                        // the relay's TCP connect against a KCP handshake.
+                        if conn_type == ConnType::DEFAULT_CONN
+                            && !interface.is_force_relay()
+                            && webrtc_for_connect.is_none()
+                            && connect_futures.len() > 1
+                            && !signed_id_pk.is_empty()
+                        {
+                            let attempts = connect_futures
+                                .into_iter()
+                                .map(|attempt| {
+                                    let (id, pk, key) = (&peer, signed_id_pk.clone(), &key);
+                                    async move {
+                                        let transport: ResultType<_> = attempt.await;
+                                        let (mut conn, kcp, typ, direct) = transport?;
+                                        let pk = Self::secure_connection(id, pk, key, &mut conn)
+                                            .await?;
+                                        Ok((conn, direct, pk, kcp, typ))
+                                    }
+                                    .boxed()
+                                })
+                                .collect();
+                            let winner = route_preference::prefer_direct(
+                                attempts,
+                                Self::relay_fallback_delay_ms(),
+                                |(conn, direct, pk, ..)| {
+                                    (*direct, pk.as_deref().filter(|_| conn.is_secured()))
+                                },
+                            )
+                            .await?;
+                            return Ok((winner, (rr.feedback, rendezvous_server), false));
+                        }
                         // Keep the adopted offerer in a guard that stays armed across the race AND
                         // secure_connection, so cancellation of this future by the outer race (or a
                         // secure-handshake failure) closes the pc instead of leaking it. It is
@@ -1299,6 +1347,7 @@ impl Client {
                         log::warn!("failed to set WebRTC answer: {}", err);
                         false
                     } else {
+                        route_preference::order_ice(&mut pending_webrtc_ice);
                         for candidate in pending_webrtc_ice.drain(..) {
                             if let Err(err) = webrtc.add_remote_ice_candidate(&candidate).await {
                                 log::warn!("failed to add buffered WebRTC ICE candidate: {}", err);
@@ -3387,7 +3436,7 @@ impl LoginConfigHandler {
                 }
                 quality
             };
-            msg.custom_image_quality = quality << 8;
+            msg.custom_image_quality = target_bitrate::encode(quality, &config.options, allow_more);
             #[cfg(feature = "flutter")]
             if let Some(custom_fps) = self.options.get("custom-fps") {
                 let mut custom_fps = custom_fps.parse().unwrap_or(30);
@@ -3536,16 +3585,18 @@ impl LoginConfigHandler {
     /// * `bitrate` - The given bitrate.
     /// * `quantizer` - The given quantizer.
     pub fn save_custom_image_quality(&mut self, image_quality: i32) -> Message {
+        let mut config = self.load_config();
+        let allow_more = !crate::using_public_server() || self.direct == Some(true);
+        let percent = target_bitrate::save(image_quality, &mut config.options, allow_more);
         let mut misc = Misc::new();
         misc.set_option(OptionMessage {
-            custom_image_quality: image_quality << 8,
+            custom_image_quality: target_bitrate::encode(percent, &config.options, allow_more),
             ..Default::default()
         });
         let mut msg_out = Message::new();
         msg_out.set_misc(misc);
-        let mut config = self.load_config();
         config.image_quality = "custom".to_owned();
-        config.custom_image_quality = vec![image_quality as _];
+        config.custom_image_quality = vec![percent];
         self.save_config(config);
         msg_out
     }
@@ -3997,7 +4048,7 @@ pub fn start_video_thread<F, T>(
     discard_queue: Arc<RwLock<bool>>,
     video_callback: F,
 ) where
-    F: 'static + FnMut(usize, &mut scrap::ImageRgb, *mut c_void, bool) + Send,
+    F: 'static + FnMut(usize, &mut scrap::ImageRgb, *mut c_void, bool, Duration) + Send,
     T: InvokeUiSession,
 {
     let mut video_callback = video_callback;
@@ -4053,6 +4104,7 @@ pub fn start_video_thread<F, T>(
                             let mut pixelbuffer = true;
                             let mut tmp_chroma = None;
                             let format_changed = handler.decoder.format() != format;
+                            let decode_start = std::time::Instant::now();
                             match handler.handle_frame(vf, &mut pixelbuffer, &mut tmp_chroma) {
                                 Ok(true) => {
                                     video_callback(
@@ -4060,6 +4112,7 @@ pub fn start_video_thread<F, T>(
                                         &mut handler.rgb,
                                         handler.texture.texture,
                                         pixelbuffer,
+                                        decode_start.elapsed(),
                                     );
 
                                     // chroma

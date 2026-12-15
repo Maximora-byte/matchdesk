@@ -1,5 +1,6 @@
 use base::platform::windows::is_windows_version_or_greater;
 use hbb_common::{bail, ResultType};
+use std::os::windows::io::{FromRawHandle, OwnedHandle};
 
 // This string is defined here.
 //  https://github.com/rustdesk-org/RustDeskIddDriver/blob/b370aad3f50028b039aad211df60c8051c4a64d6/RustDeskIddDriver/RustDeskIddDriver.inf#LL73C1-L73C40
@@ -34,7 +35,41 @@ pub fn is_virtual_display_supported() -> bool {
     }
 }
 
+// MatchDisplay and its watchdog keep this same session-scoped event alive until
+// the physical desktop is restored. No waiting, signalling or remote commands.
+pub(crate) fn acquire_virtual_display_slot() -> ResultType<OwnedHandle> {
+    use winapi::{
+        shared::winerror::ERROR_ALREADY_EXISTS,
+        um::{
+            errhandlingapi::{GetLastError, SetLastError},
+            synchapi::CreateEventW,
+        },
+    };
+    let name: Vec<u16> = "Local\\MatchDesk.VirtualDisplay.v1\0"
+        .encode_utf16()
+        .collect();
+    unsafe {
+        SetLastError(0);
+        let handle = CreateEventW(std::ptr::null_mut(), 1, 0, name.as_ptr());
+        if handle.is_null() {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        let existing = GetLastError() == ERROR_ALREADY_EXISTS;
+        let slot = OwnedHandle::from_raw_handle(handle.cast());
+        if existing {
+            bail!("Another MatchDesk virtual display operation is active");
+        }
+        // Older MatchDisplay helpers and manually activated MTT desktops
+        // predate the lease. Never treat these as a spare physical display.
+        if windows::has_active_mtt() {
+            bail!("Restore the active MTT display before adding another virtual monitor");
+        }
+        Ok(slot)
+    }
+}
+
 pub fn plug_in_headless() -> ResultType<()> {
+    let _slot = acquire_virtual_display_slot()?;
     let _ownership = crate::privacy_mode::acquire_display_write()?;
     match IDD_IMPL {
         IDD_IMPL_RUSTDESK => rustdesk_idd::plug_in_headless(),
@@ -72,6 +107,7 @@ pub fn get_platform_additions() -> serde_json::Map<String, serde_json::Value> {
 
 #[inline]
 pub fn plug_in_monitor(idx: u32, modes: Vec<virtual_display::MonitorMode>) -> ResultType<()> {
+    let _slot = acquire_virtual_display_slot()?;
     let _ownership = crate::privacy_mode::acquire_display_write()?;
     match IDD_IMPL {
         IDD_IMPL_RUSTDESK => rustdesk_idd::plug_in_index_modes(idx, modes),
@@ -1083,6 +1119,25 @@ mod windows {
         } else {
             &device_name[..name.len()] == name && device_name.as_bytes()[name.len() as usize] == 0
         }
+    }
+
+    pub(super) fn has_active_mtt() -> bool {
+        let mut dd: DISPLAY_DEVICEW = unsafe { std::mem::zeroed() };
+        dd.cb = std::mem::size_of::<DISPLAY_DEVICEW>() as DWORD;
+        for index in 0.. {
+            if unsafe { EnumDisplayDevicesW(null_mut(), index, &mut dd, 0) } == 0 {
+                break;
+            }
+            if dd.StateFlags & DISPLAY_DEVICE_ACTIVE == 0 {
+                continue;
+            }
+            let id = String::from_utf16_lossy(&dd.DeviceID);
+            let id = id.split('\0').next().unwrap_or_default();
+            if id.eq_ignore_ascii_case(r"Root\MttVDD") || id.eq_ignore_ascii_case("MttVDD") {
+                return true;
+            }
+        }
+        false
     }
 
     pub(super) fn get_device_names(device_string: Option<&str>) -> Vec<String> {
