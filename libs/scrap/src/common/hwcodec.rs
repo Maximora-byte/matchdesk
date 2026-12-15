@@ -25,6 +25,20 @@ use hwcodec::{
     },
 };
 
+#[cfg(windows)]
+pub(crate) mod encoder_policy;
+#[cfg(all(windows, feature = "vram"))]
+pub(crate) mod integrated_gpu;
+
+#[cfg(windows)]
+impl encoder_policy::Policy {
+    pub(crate) fn current() -> Self {
+        Self::parse(&hbb_common::config::Config::get_option(
+            base::config::keys::OPTION_WINDOWS_ENCODER_POLICY,
+        ))
+    }
+}
+
 #[cfg(all(test, windows, feature = "vram"))]
 mod tests;
 
@@ -182,7 +196,9 @@ impl EncoderApi for HwRamEncoder {
         );
         if bitrate > 0 {
             bitrate = Self::check_bitrate_range(&self.config, bitrate);
-            self.encoder.set_bitrate(bitrate as _).ok();
+            self.encoder
+                .set_bitrate(bitrate as _)
+                .map_err(|_| anyhow!("{} rejected {bitrate} kbps", self.config.name))?;
             self.bitrate = bitrate;
         }
         self.config.quality = ratio;
@@ -215,7 +231,30 @@ impl EncoderApi for HwRamEncoder {
 impl HwRamEncoder {
     pub fn try_get(format: CodecFormat) -> Option<CodecInfo> {
         let mut info = None;
-        let best = CodecInfo::prioritized(HwCodecConfig::get().ram_encode);
+        let candidates = HwCodecConfig::get().ram_encode;
+        #[cfg(windows)]
+        let candidates = {
+            let policy = encoder_policy::Policy::current();
+            let mut filtered = candidates;
+            // The system-memory encoder chooses its own adapter. Even a QSV
+            // name can select an Intel discrete GPU, so strict mode rejects it.
+            if !policy.allows_ram() {
+                return None;
+            }
+            let target = match format {
+                CodecFormat::H264 => DataFormat::H264,
+                CodecFormat::H265 => DataFormat::H265,
+                _ => return None,
+            };
+            filtered.retain(|c| c.format == target);
+            // Restrict before applying hwcodec's priority score. Merely
+            // reordering would lose to a later, higher-ranked entry.
+            if filtered.iter().any(|c| policy.prefers(&c.name)) {
+                filtered.retain(|c| policy.prefers(&c.name));
+            }
+            filtered
+        };
+        let best = CodecInfo::prioritized(candidates);
         match format {
             CodecFormat::H264 => {
                 if let Some(v) = best.h264 {
@@ -704,8 +743,47 @@ pub fn check_available_hwcodec() -> String {
     let vram_string = vram.2;
     #[cfg(not(feature = "vram"))]
     let vram_string = "".to_owned();
+    let ram_encode = Encoder::available_encoders(ctx.clone(), Some(vram_string));
+    // hwcodec stops after the first successful encoder per format. On a
+    // hybrid laptop that often leaves only QSV, even if NVENC is usable.
+    // Keep the original order for Auto. Probe only missing NVENC formats
+    // in this existing isolated capability-check process.
+    #[cfg(all(windows, feature = "vram"))]
+    let ram_encode = {
+        use hwcodec::{common::Driver, vram::Available};
+        let mut candidates = ram_encode;
+        let nv = Available {
+            e: vram
+                .0
+                .iter()
+                .filter(|f| {
+                    f.vendor == Driver::NV
+                        && candidates.iter().any(|c| c.format == f.data_format)
+                        && !candidates
+                            .iter()
+                            .any(|c| c.format == f.data_format && c.name.ends_with("_nvenc"))
+                })
+                .cloned()
+                .collect(),
+            d: Vec::new(),
+        };
+        if !nv.e.is_empty() {
+            match nv.serialize() {
+                Ok(filter) => {
+                    for mut extra in Encoder::available_encoders(ctx, Some(filter)) {
+                        // Only used when explicitly preferred. A subsequent
+                        // prioritized() must preserve the legacy Auto choice.
+                        extra.priority = i32::MAX;
+                        candidates.push(extra);
+                    }
+                }
+                Err(()) => log::warn!("Could not prepare the NVENC capability probe"),
+            }
+        }
+        candidates
+    };
     let c = HwCodecConfig {
-        ram_encode: Encoder::available_encoders(ctx, Some(vram_string)),
+        ram_encode,
         ram_decode: Decoder::available_decoders(),
         #[cfg(feature = "vram")]
         vram_encode: vram.0,

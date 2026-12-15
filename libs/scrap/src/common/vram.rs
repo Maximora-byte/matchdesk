@@ -171,9 +171,10 @@ impl EncoderApi for VRamEncoder {
             ratio,
         );
         if bitrate > 0 {
-            if self.encoder.set_bitrate((bitrate) as _).is_ok() {
-                self.bitrate = bitrate;
-            }
+            self.encoder
+                .set_bitrate(bitrate as _)
+                .map_err(|code| anyhow!("VRAM encoder rejected {bitrate} kbps: {code}"))?;
+            self.bitrate = bitrate;
         }
         Ok(())
     }
@@ -232,13 +233,31 @@ impl VRamEncoder {
             CodecFormat::H265 => DataFormat::H265,
             _ => return vec![],
         };
+        let ram = crate::hwcodec::HwRamEncoder::try_get(format);
+        #[cfg(windows)]
+        let policy = crate::hwcodec::encoder_policy::Policy::current();
         let v: Vec<_> = crate::hwcodec::HwCodecConfig::get()
             .vram_encode
             .drain(..)
             .filter(|c| c.driver == Driver::FFMPEG)
             .filter(|c| c.data_format == data_format)
             .collect();
-        if crate::hwcodec::HwRamEncoder::try_get(format).is_some() {
+        #[cfg(windows)]
+        let v: Vec<_> = v
+            .into_iter()
+            .filter(|c| {
+                let vendor = match c.vendor {
+                    Driver::MFX => "qsv",
+                    Driver::NV => "nvenc",
+                    Driver::AMF => "amf",
+                    Driver::FFMPEG => "unknown",
+                };
+                policy.allows_texture(vendor, ram.as_ref().map(|c| c.name.as_str()), || {
+                    crate::hwcodec::integrated_gpu::is_integrated(c.luid)
+                })
+            })
+            .collect();
+        if ram.is_some() {
             // has fallback, no need to require all adapters support
             v
         } else {
