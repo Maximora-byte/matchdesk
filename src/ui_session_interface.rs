@@ -1931,6 +1931,9 @@ impl<T: InvokeUiSession> Interface for Session<T> {
             self.update_quality_status(QualityStatus {
                 delay: Some(t.last_delay as _),
                 target_bitrate: Some(t.target_bitrate as _),
+                encoder_backend: Some(t.encoder_backend),
+                encoder_fallback: Some(t.encoder_fallback),
+                bitrate_reduced: Some(t.bitrate_reduced),
                 ..Default::default()
             });
             handle_test_delay(t, peer).await;

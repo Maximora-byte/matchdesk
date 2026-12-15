@@ -65,6 +65,7 @@ use std::{
 pub const OPTION_REFRESH: &'static str = "refresh";
 
 mod static_refresh;
+mod target_rate;
 
 #[cfg(windows)]
 const DXGI_RECOVERY_LIMIT: usize = 3;
@@ -651,17 +652,19 @@ fn run(vs: VideoService) -> ResultType<()> {
     }
     let mut video_qos = VIDEO_QOS.lock().unwrap();
     let mut spf = video_qos.spf();
-    let mut quality = video_qos.ratio();
+    let mut rate = video_qos.encoder_rate();
     let record_incoming = config::option2bool(
         "allow-auto-record-incoming",
         &Config::get_option("allow-auto-record-incoming"),
     );
     let client_record = video_qos.record();
     drop(video_qos);
+    let requested_codec = Encoder::negotiated_codec();
+    let mut fallback = false;
     let (mut encoder, encoder_cfg, codec_format, use_i444, recorder) = match setup_encoder(
         &c,
         sp.name(),
-        quality,
+        rate,
         client_record,
         record_incoming,
         last_portable_service_running,
@@ -670,18 +673,19 @@ fn run(vs: VideoService) -> ResultType<()> {
     ) {
         Ok(result) => result,
         Err(err) => {
+            fallback = true;
             log::error!("Failed to create encoder: {err:?}, fallback to VP9");
             Encoder::set_fallback(&EncoderCfg::VPX(VpxEncoderConfig {
                 width: c.width as _,
                 height: c.height as _,
-                quality,
+                quality: rate.0,
                 codec: VpxVideoCodecId::VP9,
                 keyframe_interval: None,
             }));
             setup_encoder(
                 &c,
                 sp.name(),
-                quality,
+                rate,
                 client_record,
                 record_incoming,
                 last_portable_service_running,
@@ -708,7 +712,12 @@ fn run(vs: VideoService) -> ResultType<()> {
         .lock()
         .unwrap()
         .set_support_changing_quality(&sp.name(), encoder.support_changing_quality());
-    log::info!("initial quality: {quality:?}");
+    VIDEO_QOS.lock().unwrap().set_encoder_status(
+        &sp.name(),
+        target_rate::backend(&encoder_cfg),
+        fallback || requested_codec != codec_format,
+    );
+    log::info!("initial quality: {rate:?}");
 
     if sp.is_option_true(OPTION_REFRESH) {
         sp.set_option_bool(OPTION_REFRESH, false);
@@ -754,7 +763,8 @@ fn run(vs: VideoService) -> ResultType<()> {
         check_uac_switch(c.privacy_mode_id, c._capturer_privacy_mode_id)?;
         check_qos(
             &mut encoder,
-            &mut quality,
+            &encoder_cfg,
+            &mut rate,
             &mut spf,
             client_record,
             &mut send_counter,
@@ -960,7 +970,7 @@ fn run(vs: VideoService) -> ResultType<()> {
                 static_refresh.try_encode(
                     &yuv,
                     spf,
-                    quality,
+                    rate.0,
                     now,
                     ms,
                     &mut encoder,
@@ -1071,7 +1081,7 @@ impl Drop for Raii {
 fn setup_encoder(
     c: &CapturerInfo,
     name: String,
-    quality: f32,
+    rate: (f32, Option<u32>),
     client_record: bool,
     record_incoming: bool,
     last_portable_service_running: bool,
@@ -1084,14 +1094,17 @@ fn setup_encoder(
     bool,
     Arc<Mutex<Option<Recorder>>>,
 )> {
-    let encoder_cfg = get_encoder_config(
+    let mut encoder_cfg = get_encoder_config(
         &c,
         name.to_string(),
-        quality,
+        rate.0,
         client_record || record_incoming,
         last_portable_service_running,
         source,
     );
+    if let Some(kbps) = rate.1 {
+        target_rate::apply(&mut encoder_cfg, kbps);
+    }
     Encoder::set_fallback(&encoder_cfg);
     let codec_format = Encoder::negotiated_codec();
     let recorder = get_recorder(record_incoming, display_idx, source == VideoSource::Camera);
@@ -1495,7 +1508,8 @@ pub fn make_display_changed_msg(
 
 fn check_qos(
     encoder: &mut Encoder,
-    ratio: &mut f32,
+    cfg: &EncoderCfg,
+    rate: &mut (f32, Option<u32>),
     spf: &mut Duration,
     client_record: bool,
     send_counter: &mut usize,
@@ -1504,14 +1518,19 @@ fn check_qos(
 ) -> ResultType<()> {
     let mut video_qos = VIDEO_QOS.lock().unwrap();
     *spf = video_qos.spf();
-    if *ratio != video_qos.ratio() {
-        *ratio = video_qos.ratio();
+    let next = video_qos.encoder_rate();
+    if *rate != next {
+        let fixed_target_changed = rate.1 != next.1;
+        *rate = next;
         if encoder.support_changing_quality() {
-            allow_err!(encoder.set_quality(*ratio));
+            let ratio = next.1.map_or(next.0, |kbps| target_rate::ratio(cfg, kbps));
+            allow_err!(encoder.set_quality(ratio));
             video_qos.store_bitrate(encoder.bitrate());
         } else {
             // Now only vaapi doesn't support changing quality
-            if !video_qos.in_vbr_state() && !video_qos.latest_quality().is_custom() {
+            if fixed_target_changed
+                || (!video_qos.in_vbr_state() && !video_qos.latest_quality().is_custom())
+            {
                 log::info!("switch to change quality");
                 bail!("SWITCH");
             }

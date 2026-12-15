@@ -448,7 +448,8 @@ class RustdeskImpl {
       {required UuidValue sessionId, required int value, dynamic hint}) {
     return Future(() => js.context.callMethod('setByName', [
           'custom_image_quality',
-          value,
+          // The JS client understands the legacy percentage only.
+          value & 0xfff,
         ]));
   }
 

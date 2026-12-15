@@ -562,21 +562,27 @@ class QualityMonitor extends StatelessWidget {
   final QualityMonitorModel qualityMonitorModel;
   QualityMonitor(this.qualityMonitorModel);
 
-  Widget _row(String info, String? value, {Color? rightColor}) {
+  Widget _row(String info, String value, {Color color = Colors.white}) {
     return Row(
       children: [
         Expanded(
-            flex: 8,
-            child: AutoSizeText(info,
-                style: TextStyle(color: Color.fromARGB(255, 210, 210, 210)),
-                textAlign: TextAlign.right,
-                maxLines: 1)),
-        Spacer(flex: 1),
+          flex: 5,
+          child: AutoSizeText(translate(info),
+              minFontSize: 9,
+              style: const TextStyle(fontSize: 13, color: Colors.white70),
+              overflow: TextOverflow.ellipsis,
+              maxLines: 1),
+        ),
+        const SizedBox(width: 6),
         Expanded(
-            flex: 8,
-            child: AutoSizeText(value ?? '',
-                style: TextStyle(color: rightColor ?? Colors.white),
-                maxLines: 1)),
+          flex: 7,
+          child: AutoSizeText(value,
+              minFontSize: 9,
+              style: TextStyle(fontSize: 13, color: color),
+              textAlign: TextAlign.right,
+              overflow: TextOverflow.ellipsis,
+              maxLines: 1),
+        ),
       ],
     );
   }
@@ -584,35 +590,73 @@ class QualityMonitor extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ChangeNotifierProvider.value(
       value: qualityMonitorModel,
-      child: Consumer<QualityMonitorModel>(
-          builder: (context, qualityMonitorModel, child) => qualityMonitorModel
-                  .show
-              ? Container(
-                  constraints: BoxConstraints(maxWidth: 200),
-                  padding: const EdgeInsets.all(8),
-                  color: MyTheme.canvasColor.withAlpha(150),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _row("Speed", qualityMonitorModel.data.speed ?? '-'),
-                      _row("FPS", qualityMonitorModel.data.fps ?? '-'),
-                      // let delay be 0 if fps is 0
-                      _row(
-                          "Delay",
-                          "${qualityMonitorModel.data.delay == null ? '-' : (qualityMonitorModel.data.fps ?? "").replaceAll(' ', '').replaceAll('0', '').isEmpty ? 0 : qualityMonitorModel.data.delay}ms",
-                          rightColor: Colors.green),
-                      _row("Target Bitrate",
-                          "${qualityMonitorModel.data.targetBitrate ?? '-'}kb"),
-                      _row(
-                          "Codec", qualityMonitorModel.data.codecFormat ?? '-'),
-                      _row("Chroma", qualityMonitorModel.data.chroma ?? '-'),
-                      if (qualityMonitorModel.webrtcTransport != null)
-                        _row("Transport",
-                            qualityMonitorModel.webrtcTransport!),
-                    ],
-                  ),
-                )
-              : const SizedBox.shrink()));
+      child: Consumer<QualityMonitorModel>(builder: (context, model, child) {
+        if (!model.show) return const SizedBox.shrink();
+        final data = model.data;
+        final transport = [
+          if (model.direct != null)
+            translate(model.direct! ? 'Direct' : 'Relay'),
+          if (model.transport != null) model.transport!,
+        ].join(' · ');
+        final encoder = data.encoder;
+        final codec = [
+          if (data.codecFormat != null) data.codecFormat!,
+          if (data.chroma != null && data.chroma != '-') data.chroma!,
+        ].join(' · ');
+        final size = MediaQuery.sizeOf(context);
+        return IgnorePointer(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: size.width * 0.8,
+              maxHeight: size.height * 0.8,
+            ),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.topRight,
+              child: Container(
+                width: 222,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(8),
+                  color: MyTheme.canvasColor.withAlpha(195),
+                ),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  if (transport.isNotEmpty) _row('Transport', transport),
+                  if (model.resolution != null)
+                    _row('Resolution', model.resolution!),
+                  _row('FPS', data.fps ?? '-'),
+                  _row('Delay', data.delay == null ? '-' : '${data.delay} ms'),
+                  if (data.decodeTime != null) _row('Decode', data.decodeTime!),
+                  if ((data.queuedFrames ?? 0) > 1)
+                    _row('Decode queue', '${data.queuedFrames}',
+                        color: Colors.amber),
+                  _row('Speed', data.speed ?? '-'),
+                  if (data.videoRate != null)
+                    _row('Video rate', data.videoRate!),
+                  _row('Target bitrate', data.targetRate ?? '-',
+                      color: data.bitrateReduced ? Colors.amber : Colors.white),
+                  if (codec.isNotEmpty) _row('Codec', codec),
+                  if (encoder != null)
+                    _row(
+                        'Encoder',
+                        encoder == 'Software' || encoder == 'Hardware'
+                            ? translate(encoder)
+                            : encoder),
+                  for (final flag in [
+                    if (data.encoderFallback) 'Encoder fallback',
+                    if (data.bitrateReduced) 'Bitrate reduced',
+                  ])
+                    AutoSizeText(translate(flag),
+                        maxLines: 1,
+                        style:
+                            const TextStyle(color: Colors.amber, fontSize: 13)),
+                ]),
+              ),
+            ),
+          ),
+        );
+      }));
 }
 
 class BlockableOverlayState extends OverlayKeyState {

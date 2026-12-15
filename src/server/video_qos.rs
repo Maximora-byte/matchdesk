@@ -263,6 +263,7 @@ struct UserData {
     auto_adjust_fps: Option<u32>, // reserve for compatibility
     custom_fps: Option<u32>,
     quality: Option<(i64, Quality)>, // (time, quality)
+    target_kbps: Option<u32>,
     delay: UserDelay,
     record: bool,
     joined_at: Option<Instant>, // set by on_connection_open; the start-up guard's clock
@@ -285,6 +286,7 @@ impl UserData {
 struct DisplayData {
     send_counter: usize, // Number of times encode during period
     support_changing_quality: bool,
+    encoder_status: (u32, bool),
 }
 
 // Main QoS controller structure
@@ -365,6 +367,34 @@ impl VideoQoS {
         self.bitrate_store
     }
 
+    pub fn set_encoder_status(&mut self, name: &str, backend: u32, fallback: bool) {
+        if let Some(display) = self.displays.get_mut(name) {
+            display.encoder_status = (backend, fallback);
+        }
+    }
+
+    pub fn active_encoder_status(&self) -> (u32, bool) {
+        self.displays
+            .values()
+            .map(|d| d.encoder_status)
+            .reduce(|(a, f), (b, g)| (if a == b { a } else { 0 }, f || g))
+            .unwrap_or_default()
+    }
+
+    pub fn bitrate_reduced(&self) -> bool {
+        self.ratio < self.latest_quality().ratio()
+    }
+
+    // The same congestion decisions apply to all displays, but each encoder
+    // converts this per-stream target using its own resolution and codec.
+    pub fn encoder_rate(&mut self) -> (f32, Option<u32>) {
+        let ratio = self.ratio();
+        let kbps = self
+            .latest_target_kbps()
+            .map(|target| (target as f32 * (ratio / BR_MAX).min(1.0)).round() as u32);
+        (ratio, kbps)
+    }
+
     // Get current bitrate ratio with bounds checking
     pub fn ratio(&mut self) -> f32 {
         if self.ratio < BR_MIN_HIGH_RESOLUTION || self.ratio > BR_MAX {
@@ -404,6 +434,7 @@ impl VideoQoS {
 
     // Clean up user session
     pub fn on_connection_close(&mut self, id: i32) {
+        let target = self.latest_target_kbps();
         self.users.remove(&id);
         if self.users.is_empty() {
             *self = Default::default();
@@ -411,6 +442,9 @@ impl VideoQoS {
         }
         // The stream follows the remaining viewers at once; a departed viewer's
         // start-up guard left with its entry.
+        if target != self.latest_target_kbps() {
+            self.ratio = self.latest_quality().ratio();
+        }
         self.adjust_fps();
     }
 
@@ -446,9 +480,19 @@ impl VideoQoS {
             }
         };
 
-        let quality = Some((hbb_common::get_time(), convert_quality(image_quality)));
+        // Legacy hosts mask bits 8..19 for the fallback percentage. Bits
+        // 20..30 carry whole Mbps. Use the full ABR range independently of
+        // that fallback so high targets can back off on a congested relay.
+        let mbps = image_quality >> 20;
+        let target = (1..=120).contains(&mbps) && image_quality & 0xff == 0;
+        let quality = if target {
+            Quality::Custom(BR_MAX)
+        } else {
+            convert_quality(image_quality)
+        };
         if let Some(user) = self.users.get_mut(&id) {
-            user.quality = quality;
+            user.quality = Some((hbb_common::get_time(), quality));
+            user.target_kbps = target.then(|| mbps as u32 * 1000);
             // update ratio directly
             self.ratio = self.latest_quality().ratio();
         }
@@ -674,19 +718,29 @@ impl VideoQoS {
     }
 
     // Get latest quality settings from all users
-    pub fn latest_quality(&self) -> Quality {
+    fn latest_quality_user(&self) -> Option<&UserData> {
         self.users
-            .iter()
-            .map(|(_, u)| u.quality)
-            .filter(|q| *q != None)
-            .max_by(|a, b| a.unwrap_or_default().0.cmp(&b.unwrap_or_default().0))
-            .flatten()
-            .unwrap_or((0, Quality::Balanced))
-            .1
+            .values()
+            .filter(|u| u.quality.is_some())
+            .max_by_key(|u| u.quality.map(|q| q.0))
+    }
+
+    pub fn latest_quality(&self) -> Quality {
+        self.latest_quality_user()
+            .and_then(|u| u.quality)
+            .map(|(_, quality)| quality)
+            .unwrap_or(Quality::Balanced)
+    }
+
+    fn latest_target_kbps(&self) -> Option<u32> {
+        self.latest_quality_user().and_then(|u| u.target_kbps)
     }
 
     // Lowest ratio the latest quality allows: keeps about 1Mbps at high resolutions.
     fn min_ratio(&self) -> f32 {
+        if let Some(kbps) = self.latest_target_kbps() {
+            return (BR_MAX * 250.0 / kbps as f32).max(BR_MIN_HIGH_RESOLUTION);
+        }
         let current_bitrate = self.bitrate();
         let ratio_1mbps = if current_bitrate > 0 {
             Some((self.ratio * 1000.0 / current_bitrate as f32).max(BR_MIN_HIGH_RESOLUTION))
@@ -756,7 +810,9 @@ impl VideoQoS {
         let current_bitrate = self.bitrate();
 
         // Calculate ratio for adding 150kbps bandwidth
-        let ratio_add_150kbps = if current_bitrate > 0 {
+        // Large Mbps targets would take tens of minutes to recover at
+        // 150 kbps per window. Keep the proportional 5–15% ramp for them.
+        let ratio_add_150kbps = if current_bitrate > 0 && self.latest_target_kbps().is_none() {
             Some((current_bitrate + 150) as f32 * current_ratio / current_bitrate as f32)
         } else {
             None

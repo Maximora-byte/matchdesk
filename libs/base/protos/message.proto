@@ -707,6 +707,11 @@ message TestDelay {
   bool from_client = 2;
   uint32 last_delay = 3;
   uint32 target_bitrate = 4;
+  // MatchDesk extensions. Zero denotes an unreported or mixed backend.
+  // 1 software, 2 Intel QSV, 3 NVENC, 4 AMD AMF, 5 other hardware.
+  uint32 encoder_backend = 100;
+  bool encoder_fallback = 101;
+  bool bitrate_reduced = 102;
 }
 
 message PublicKey {

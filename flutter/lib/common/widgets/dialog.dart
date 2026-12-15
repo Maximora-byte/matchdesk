@@ -19,6 +19,7 @@ import '../../common.dart';
 import '../../models/model.dart';
 import '../../models/platform_model.dart';
 import 'address_book.dart';
+import 'remote_quality_editor.dart';
 
 void clientClose(SessionID sessionId, FFI ffi) async {
   if (allowAskForNoteAtEndOfConnection(ffi, true)) {
@@ -1901,6 +1902,65 @@ customImageQualityDialog(SessionID sessionId, String id, FFI ffi) async {
     initFps = kDefaultFps;
   }
 
+  if (!hideFps && !hideMoreQuality) {
+    final mbps = int.tryParse(await bind.sessionGetOption(
+            sessionId: sessionId, arg: 'matchdesk-target-mbps') ??
+        '');
+    final pi = ffi.ffiModel.pi;
+    final index = pi.currentDisplay;
+    final display = pi.tryGetDisplayIfNotAllDisplay();
+    bool canResize() =>
+        ffi.ffiModel.keyboard &&
+        !ffi.ffiModel.viewOnly &&
+        index == pi.currentDisplay &&
+        pi.tryGetDisplayIfNotAllDisplay() != null;
+    bool supports444() =>
+        versionCmp(pi.version, '1.2.4') >= 0 &&
+        const ['AV1', 'VP9'].contains(ffi.qualityMonitorModel.data.codecFormat);
+    bool trueColor() =>
+        bind.sessionGetToggleOptionSync(sessionId: sessionId, arg: 'i444');
+    final editor = RemoteQualityEditor(
+      percent: initQuality.toInt(),
+      fps: initFps.toInt(),
+      mbps: mbps != null && mbps >= 1 && mbps <= 120 ? mbps : null,
+      current: display == null
+          ? null
+          : (width: display.width, height: display.height),
+      available: {
+        if (canResize())
+          for (final r in pi.resolutions) (width: r.width, height: r.height),
+      },
+      trueColor: supports444() ? trueColor() : null,
+      translate: translate,
+      onApply: (quality, fps, mode, i444) async {
+        await bind.sessionSetImageQuality(
+            sessionId: sessionId, value: kRemoteImageQualityCustom);
+        await setCustomValues(quality: quality.toDouble(), fps: fps.toDouble());
+        if (i444 != null && supports444() && i444 != trueColor()) {
+          await bind.sessionToggleOption(sessionId: sessionId, value: 'i444');
+          await bind.sessionChangePreferCodec(sessionId: sessionId);
+        }
+        if (mode != null &&
+            canResize() &&
+            pi.resolutions.any(
+                (r) => r.width == mode.width && r.height == mode.height)) {
+          await bind.sessionChangeResolution(
+              sessionId: sessionId,
+              display: index,
+              width: mode.width,
+              height: mode.height);
+        }
+        ffi.dialogManager.dismissAll();
+      },
+    );
+    msgBoxCommon(ffi.dialogManager, 'Custom Image Quality', editor, [
+      dialogButton('Close', onPressed: () => ffi.dialogManager.dismissAll()),
+    ]);
+    return;
+  }
+
+  await bind.sessionSetImageQuality(
+      sessionId: sessionId, value: kRemoteImageQualityCustom);
   final content = customImageQualityWidget(
       initQuality: initQuality,
       initFps: initFps,

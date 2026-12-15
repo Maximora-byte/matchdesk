@@ -96,6 +96,8 @@ pub struct Remote<T: InvokeUiSession> {
     #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
     client_conn_id: i32, // used for file clipboard
     data_count: Arc<AtomicUsize>,
+    // Compressed frame bytes only, excluding clipboard, audio and protocol overhead.
+    video_bytes: u64,
     video_format: CodecFormat,
     elevation_requested: bool,
     peer_info: ParsedPeerInfo,
@@ -152,6 +154,7 @@ impl<T: InvokeUiSession> Remote<T> {
             #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
             client_conn_id: 0,
             data_count: Arc::new(AtomicUsize::new(0)),
+            video_bytes: 0,
             video_format: CodecFormat::Unknown,
             stop_voice_call_sender: None,
             voice_call_request_timestamp: None,
@@ -416,16 +419,19 @@ impl<T: InvokeUiSession> Remote<T> {
                             }
                             fps_instant = Instant::now();
                             let mut speed = self.data_count.swap(0, Ordering::Relaxed);
-                            speed = speed * 1000 / elapsed as usize;
+                            speed = (speed as u128 * 1000 / elapsed) as usize;
                             let speed = format!("{:.2}kB/s", speed as f32 / 1024 as f32);
 
+                            let video_bytes = std::mem::take(&mut self.video_bytes);
+                            let mut decoded = DecodeSample::default();
+                            let mut queued_frames = 0;
                             let fps = self.video_threads.iter().map(|(k, v)| {
-                                // Correcting the inaccuracy of status_timer
-                                (k.clone(), (*v.frame_count.read().unwrap() as i32) * 1000 / elapsed as i32)
+                                let sample = std::mem::take(&mut *v.decoded.write().unwrap());
+                                decoded.frames += sample.frames;
+                                decoded.duration += sample.duration;
+                                queued_frames += v.video_queue.read().unwrap().len();
+                                (*k, (sample.frames as u128 * 1000 / elapsed) as i32)
                             }).collect::<HashMap<usize, i32>>();
-                            self.video_threads.iter().for_each(|(_, v)| {
-                                *v.frame_count.write().unwrap() = 0;
-                            });
                             self.fps_control(direct, fps.clone(), &mut peer).await;
                             let chroma = self.chroma.read().unwrap().clone();
                             let chroma = match chroma {
@@ -441,6 +447,9 @@ impl<T: InvokeUiSession> Remote<T> {
                             };
                             self.handler.update_quality_status(QualityStatus {
                                 speed: Some(speed),
+                                video_kbps: self.first_frame.then_some((video_bytes as u128 * 8 / elapsed) as u64),
+                                decode_us: decoded.mean_us(),
+                                queued_frames: Some(queued_frames),
                                 fps,
                                 chroma,
                                 codec_format,
@@ -1570,17 +1579,6 @@ impl<T: InvokeUiSession> Remote<T> {
         }
     }
 
-    fn contains_key_frame(vf: &VideoFrame) -> bool {
-        use video_frame::Union::*;
-        match &vf.union {
-            Some(vf) => match vf {
-                Vp8s(f) | Vp9s(f) | Av1s(f) | H264s(f) | H265s(f) => f.frames.iter().any(|e| e.key),
-                _ => false,
-            },
-            None => false,
-        }
-    }
-
     // Currently, this function only considers decoding speed and queue length, not network delay.
     // The controlled end can consider auto fps as the maximum decoding fps.
     #[inline]
@@ -1741,6 +1739,8 @@ impl<T: InvokeUiSession> Remote<T> {
         if let Ok(msg_in) = Message::parse_from_bytes(&data) {
             match msg_in.union {
                 Some(message::Union::VideoFrame(vf)) => {
+                    let (bytes, key) = frame_stats(&vf);
+                    self.video_bytes = self.video_bytes.saturating_add(bytes);
                     if !self.first_frame {
                         self.first_frame = true;
                         log::info!("Received first video frame");
@@ -1758,7 +1758,7 @@ impl<T: InvokeUiSession> Remote<T> {
                     let Some(thread) = self.video_threads.get_mut(&display) else {
                         return true;
                     };
-                    if Self::contains_key_frame(&vf) {
+                    if key {
                         thread
                             .video_sender
                             .send(MediaData::VideoFrame(Box::new(vf)))
@@ -2936,13 +2936,13 @@ impl<T: InvokeUiSession> Remote<T> {
         let video_queue = Arc::new(RwLock::new(ArrayQueue::new(client::VIDEO_QUEUE_SIZE)));
         let (video_sender, video_receiver) = std::sync::mpsc::channel::<MediaData>();
         let decode_fps = Arc::new(RwLock::new(None));
-        let frame_count = Arc::new(RwLock::new(0));
+        let decoded = Arc::new(RwLock::new(DecodeSample::default()));
         let discard_queue = Arc::new(RwLock::new(false));
         let video_thread = VideoThread {
             video_queue: video_queue.clone(),
             video_sender,
             decode_fps: decode_fps.clone(),
-            frame_count: frame_count.clone(),
+            decoded: decoded.clone(),
             fps_control: Default::default(),
             discard_queue: discard_queue.clone(),
         };
@@ -2958,8 +2958,13 @@ impl<T: InvokeUiSession> Remote<T> {
             move |display: usize,
                   data: &mut scrap::ImageRgb,
                   _texture: *mut c_void,
-                  pixelbuffer: bool| {
-                *frame_count.write().unwrap() += 1;
+                  pixelbuffer: bool,
+                  decode_duration: Duration| {
+                {
+                    let mut sample = decoded.write().unwrap();
+                    sample.frames += 1;
+                    sample.duration += decode_duration;
+                }
                 if pixelbuffer {
                     handler.on_rgba(display, data);
                 } else {
@@ -3188,11 +3193,36 @@ struct FpsControl {
     inactive_counter: usize,
 }
 
+// Count frames before queuing: dropped compressed frames still consumed bandwidth.
+fn frame_stats(vf: &VideoFrame) -> (u64, bool) {
+    use video_frame::Union::*;
+    match &vf.union {
+        Some(Vp8s(f) | Vp9s(f) | Av1s(f) | H264s(f) | H265s(f)) => {
+            f.frames.iter().fold((0, false), |(bytes, key), frame| {
+                (bytes + frame.data.len() as u64, key || frame.key)
+            })
+        }
+        _ => (0, false),
+    }
+}
+
+#[derive(Default)]
+struct DecodeSample {
+    frames: usize,
+    duration: Duration,
+}
+
+impl DecodeSample {
+    fn mean_us(&self) -> Option<u128> {
+        self.duration.as_micros().checked_div(self.frames as u128)
+    }
+}
+
 struct VideoThread {
     video_queue: Arc<RwLock<ArrayQueue<VideoFrame>>>,
     video_sender: MediaSender,
     decode_fps: Arc<RwLock<Option<usize>>>,
-    frame_count: Arc<RwLock<usize>>,
+    decoded: Arc<RwLock<DecodeSample>>,
     discard_queue: Arc<RwLock<bool>>,
     fps_control: FpsControl,
 }
@@ -3201,6 +3231,41 @@ impl Drop for VideoThread {
     fn drop(&mut self) {
         // since channels are buffered, messages sent before the disconnect will still be properly received.
         *self.discard_queue.write().unwrap() = true;
+    }
+}
+
+#[cfg(test)]
+mod quality_tests {
+    use super::*;
+
+    #[test]
+    fn quality_counts_only_encoded_bytes_and_keeps_key_detection() {
+        let mut vf = VideoFrame::new();
+        assert_eq!(frame_stats(&vf), (0, false));
+        let mut frames = EncodedVideoFrames::new();
+        frames.frames.push(EncodedVideoFrame {
+            data: vec![1, 2].into(),
+            ..Default::default()
+        });
+        vf.set_h265s(frames.clone());
+        assert_eq!(frame_stats(&vf), (2, false));
+        frames.frames.push(EncodedVideoFrame {
+            data: vec![3, 4, 5].into(),
+            key: true,
+            ..Default::default()
+        });
+        vf.set_av1s(frames);
+        assert_eq!(frame_stats(&vf), (5, true));
+    }
+
+    #[test]
+    fn quality_idle_has_no_decode_time() {
+        assert_eq!(DecodeSample::default().mean_us(), None);
+        let sample = DecodeSample {
+            frames: 4,
+            duration: Duration::from_millis(9),
+        };
+        assert_eq!(sample.mean_us(), Some(2250));
     }
 }
 
@@ -3282,7 +3347,7 @@ mod tests {
                 video_queue: Arc::new(RwLock::new(ArrayQueue::new(client::VIDEO_QUEUE_SIZE))),
                 video_sender,
                 decode_fps: Arc::new(RwLock::new(Some(23))),
-                frame_count: Default::default(),
+                decoded: Default::default(),
                 discard_queue: Default::default(),
                 fps_control: Default::default(),
             },

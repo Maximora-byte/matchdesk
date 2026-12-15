@@ -730,6 +730,12 @@ impl InvokeUiSession for FlutterHandler {
             "update_quality_status",
             &[
                 ("speed", &status.speed.map_or(NULL, |it| it)),
+                ("video_kbps", &status.video_kbps.map_or(NULL, |it| it.to_string())),
+                ("decode_us", &status.decode_us.map_or(NULL, |it| it.to_string())),
+                ("queued_frames", &status.queued_frames.map_or(NULL, |it| it.to_string())),
+                ("encoder_backend", &status.encoder_backend.map_or(NULL, |it| it.to_string())),
+                ("encoder_fallback", &status.encoder_fallback.map_or(NULL, |it| it.to_string())),
+                ("bitrate_reduced", &status.bitrate_reduced.map_or(NULL, |it| it.to_string())),
                 (
                     "fps",
                     &serde_json::ser::to_string(&status.fps).unwrap_or(NULL.to_owned()),

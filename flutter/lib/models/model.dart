@@ -385,6 +385,7 @@ class FfiModel with ChangeNotifier {
       } else if (name == 'connection_ready') {
         setConnectionType(peerId, evt['secure'] == 'true',
             evt['direct'] == 'true', evt['stream_type'] ?? '');
+        parent.target?.qualityMonitorModel.resetSamples();
         resetRestartReconnectState();
       } else if (name == 'switch_display') {
         // switch display is kept for backward compatibility
@@ -3954,6 +3955,54 @@ class QualityMonitorData {
   String? targetBitrate;
   String? codecFormat;
   String? chroma;
+  int? videoKbps;
+  int? decodeUs;
+  int? queuedFrames;
+  bool encoderFallback = false;
+  bool bitrateReduced = false;
+  String? encoder;
+
+  static String? formatRate(int? kbps) {
+    if (kbps == null || kbps < 0) return null;
+    if (kbps < 1000) return '$kbps kbps';
+    return '${(kbps / 1000).toStringAsFixed(2)} Mbps';
+  }
+
+  String? get targetRate {
+    final kbps = int.tryParse(targetBitrate ?? '');
+    return kbps == 0 ? null : formatRate(kbps);
+  }
+
+  String? get videoRate => formatRate(videoKbps);
+  String? get decodeTime =>
+      decodeUs == null ? null : '${(decodeUs! / 1000).toStringAsFixed(2)} ms';
+
+  // The local sampler and the host's delay probes arrive independently.
+  // Do not clear video metrics on a probe or keep a previous idle frame's time.
+  void updatePerformance(Map<String, dynamic> evt) {
+    int? number(String field) {
+      final value = int.tryParse(evt[field]?.toString() ?? '');
+      return value == null || value < 0 ? null : value;
+    }
+
+    if ((evt['speed'] ?? '') != '') {
+      videoKbps = number('video_kbps');
+      decodeUs = number('decode_us');
+      queuedFrames = number('queued_frames');
+    }
+    if ((evt['delay'] ?? '') != '') {
+      encoder = switch (number('encoder_backend')) {
+        1 => 'Software',
+        2 => 'Intel QSV',
+        3 => 'NVENC',
+        4 => 'AMD AMF',
+        5 => 'Hardware',
+        _ => null,
+      };
+      encoderFallback = evt['encoder_fallback'] == 'true';
+      bitrateReduced = evt['bitrate_reduced'] == 'true';
+    }
+  }
 }
 
 class QualityMonitorModel with ChangeNotifier {
@@ -3961,14 +4010,33 @@ class QualityMonitorModel with ChangeNotifier {
 
   QualityMonitorModel(this.parent);
   var _show = false;
-  final _data = QualityMonitorData();
+  var _data = QualityMonitorData();
 
   bool get show => _show;
   QualityMonitorData get data => _data;
 
-  // Only a WebRTC session on the web names its transport here: web has no
-  // session tab to show it on (the desktop tab's tooltip already does), and
-  // WebRTC is the one path that can be direct or TURN.
+  void resetSamples() {
+    _data = QualityMonitorData();
+    notifyListeners();
+  }
+
+  bool? get direct => parent.target?.ffiModel.direct;
+  String? get transport {
+    final type = parent.target?.ffiModel.cachedPeerData.streamType;
+    return webrtcTransport ?? (type == null || type.isEmpty ? null : type);
+  }
+
+  String? get resolution {
+    final pi = parent.target?.ffiModel.pi;
+    if (pi == null) return null;
+    final index = pi.currentDisplay;
+    if (index < 0 || index >= pi.displays.length) return null;
+    final display = pi.displays[index];
+    if (display.width <= 0 || display.height <= 0) return null;
+    return '${display.width} × ${display.height}';
+  }
+
+  // Preserve the web client's explicit TURN indicator.
   String? get webrtcTransport {
     if (!isWeb) return null;
     final ffiModel = parent.target?.ffiModel;
@@ -3990,6 +4058,7 @@ class QualityMonitorModel with ChangeNotifier {
 
   updateQualityStatus(Map<String, dynamic> evt) {
     try {
+      _data.updatePerformance(evt);
       if (evt.containsKey('speed') && (evt['speed'] as String).isNotEmpty) {
         _data.speed = evt['speed'];
       }
