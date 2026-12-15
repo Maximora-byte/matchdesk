@@ -240,6 +240,9 @@ pub enum FS {
         include_hidden: bool,
         conn_id: i32,
         overwrite_detection: bool,
+        /// Older local servers do not return FileBlockConsumed.
+        #[serde(default)]
+        pipelined: bool,
     },
     CancelRead {
         id: i32,
@@ -469,6 +472,8 @@ pub enum Data {
         compressed: bool,
         conn_id: i32,
     },
+    /// The local connection has sent or discarded one CM block.
+    FileBlockConsumed,
     /// File read completed successfully
     FileReadDone {
         id: i32,
