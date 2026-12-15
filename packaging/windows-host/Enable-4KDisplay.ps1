@@ -142,7 +142,7 @@ function Set-DisplayModes([xml]$Xml, [string]$Intel) {
     $t = $Xml.vdd_settings
     if ($Intel) { $t.gpu.friendlyname = $Intel }
     $t.SelectSingleNode('global').RemoveAll()
-    $t.SelectSingleNode('resolutions').InnerXml = (@('3840,2160,60','2560,1600,120','2560,1600,60','2560,1440,120','2560,1440,60','1920,1080,120','1920,1080,60') | ForEach-Object {
+    $t.SelectSingleNode('resolutions').InnerXml = (@('3840,2160,60','2560,1600,120','2420,1668,60','2560,1920,60','2560,1600,60','2560,1440,120','2560,1440,60','1920,1080,120','1920,1080,60') | ForEach-Object {
         $x,$y,$f = $_ -split ','
         "<resolution><width>$x</width><height>$y</height><refresh_rate>$f</refresh_rate></resolution>"
     }) -join ''
@@ -361,7 +361,13 @@ foreach ($path in $programFiles,$hostRoot,$PSCommandPath) { Assert-ProtectedItem
 $lockPath = "$hostRoot\.display4k.lock"
 if (Test-Path -LiteralPath $lockPath) { Assert-ProtectedItem $lockPath }
 $lock = [IO.File]::Open($lockPath,[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+$displayLease = $null
 try {
+    if ($InstallDisplay -or $RemoveDisplay) {
+        $created = $false
+        $displayLease = [Threading.EventWaitHandle]::new($false, 'ManualReset', 'Local\MatchDesk.VirtualDisplay.v1', [ref]$created)
+        if (!$created) { throw 'Restore the active virtual display before changing its driver.' }
+    }
     $sunIds = @(Get-Process -Name sunshine -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id)
     if ($sunIds.Count -and (Test-StreamingSockets @(Get-CimInstance -Namespace root/StandardCimv2 -ClassName MSFT_NetUDPEndpoint) $sunIds)) {
         throw 'Stop active Sunshine streams before making changes.'
@@ -372,5 +378,6 @@ try {
     if ($InstallDisplay) { Install-OptionalDisplay $intel }
     if ($QuickSync -ne 'Skip') { Update-QuickSync $intel -Auto:($QuickSync -eq 'Auto') }
 } finally {
+    if ($displayLease) { $displayLease.Dispose() }
     $lock.Dispose()
 }

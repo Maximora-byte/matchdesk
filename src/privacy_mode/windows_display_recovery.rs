@@ -514,6 +514,7 @@ pub(super) struct DisplayRecovery {
     snapshot: PathBuf,
     transition: PathBuf,
     lease: Option<DisplayLease>,
+    _virtual_slot: Option<std::os::windows::io::OwnedHandle>,
 }
 
 impl DisplayRecovery {
@@ -533,11 +534,16 @@ impl DisplayRecovery {
             snapshot,
             transition,
             lease,
+            _virtual_slot: None,
         })
     }
 
     pub(super) fn begin() -> ResultType<Self> {
         let mut recovery = Self::open()?;
+        // Keep the reservation across preparation, activation and rollback.
+        // Never block a recovery-only opener on the presence of another helper.
+        recovery._virtual_slot =
+            Some(crate::virtual_display_manager::acquire_virtual_display_slot()?);
         if recovery.snapshot.try_exists()?
             || recovery.transition.try_exists()?
             || recovery

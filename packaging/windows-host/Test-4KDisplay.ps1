@@ -40,5 +40,6 @@ if ((Get-IntelTarget @([pscustomobject]@{ Name='Intel(R) Graphics'; PNPDeviceID=
 Set-DisplayModes $model 'Intel(R) Graphics'
 $modes = @($model.vdd_settings.resolutions.resolution | ForEach-Object { "$($_.width)x$($_.height)@$($_.refresh_rate)" })
 if ($modes[0] -ne '3840x2160@60' -or $modes -notcontains '2560x1600@120' -or
+    $modes -notcontains '2420x1668@60' -or $modes -notcontains '2560x1920@60' -or
     $model.vdd_settings.gpu.friendlyname -ne 'Intel(R) Graphics') { throw 'Invalid monitor modes.' }
 Write-Host 'Optional display and Quick Sync policy tests passed.'
