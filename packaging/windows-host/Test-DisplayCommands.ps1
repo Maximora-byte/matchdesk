@@ -5,6 +5,27 @@ $exe = (Resolve-Path -LiteralPath $Executable).ProviderPath
 $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($exe))
 $type = $assembly.GetType('MatchDisplay', $true)
 $flags = [Reflection.BindingFlags]'Static, NonPublic'
+# Inspect an in-memory definition only. No task registration or control signal.
+$hotkeys = $assembly.GetType('HotkeyTask', $true)
+$scheduler = $hotkeys.GetMethod('Connect', $flags).Invoke($null, @())
+$definition = $hotkeys.GetMethod('Definition', $flags).Invoke($null, @($scheduler))
+$owned = $hotkeys.GetMethod('Owned', $flags)
+$settings = $definition.Settings
+if (!$owned.Invoke($null, @($definition)) -or $settings.WakeToRun -or
+    $settings.DisallowStartIfOnBatteries -or $settings.StopIfGoingOnBatteries -or
+    $settings.ExecutionTimeLimit -ne 'PT0S' -or $settings.MultipleInstances -ne 2 -or
+    $settings.RestartInterval -ne 'PT1M' -or $settings.RestartCount -ne 3 -or
+    $definition.Principal.RunLevel -ne 0 -or $definition.Principal.LogonType -ne 3 -or
+    $definition.Triggers.Count -ne 1 -or $definition.Triggers.Item(1).Type -ne 9 -or
+    $definition.Actions.Item(1).Arguments -ne 'resident') {
+    throw 'Incorrect hotkey task policy.'
+}
+$definition.Actions.Item(1).Arguments = 'off'
+if ($owned.Invoke($null, @($definition))) { throw 'Accepted a display-switching task.' }
+$definition.Actions.Item(1).Arguments = 'resident'
+$definition.Actions.Item(1).Path = 'C:\unexpected\MatchDisplay.exe'
+if ($owned.Invoke($null, @($definition))) { throw 'Accepted another controller.' }
+
 $prefix = $type.GetField('Prefix', $flags).GetRawConstantValue()
 $names = @($prefix + 'ready'; $prefix + 'trial'; $prefix + 'ipadProfiles')
 $eventName = $type.GetMethod('EventName', $flags)

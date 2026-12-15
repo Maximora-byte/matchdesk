@@ -252,6 +252,34 @@ jobs:
           $uninstallLog = Join-Path $artifactDir 'windows-host-uninstall.log'
           $uninstaller = Get-ChildItem -LiteralPath $appDir -Filter 'unins*.exe' -File | Select-Object -First 1
           if (-not $uninstaller) { throw 'Setup uninstaller is missing.' }
+          # Exercise task ownership on a disposable runner. No display is switched
+          # and the fixture is disabled at registration so it can never launch.
+          $controller = Join-Path $appDir 'Display4K\MatchDisplay.exe'
+          $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($controller))
+          $hotkeys = $assembly.GetType('HotkeyTask', $true)
+          $flags = [Reflection.BindingFlags]'Static,NonPublic'
+          $service = $hotkeys.GetMethod('Connect', $flags).Invoke($null, @())
+          $root = $service.GetFolder('\')
+          $definition = $hotkeys.GetMethod('Definition', $flags).Invoke($null, @($service))
+          $definition.Settings.Enabled = $false
+          $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+          $taskName = "MatchDesk.DisplayHotkeys.$sid"
+          $fixture = $root.RegisterTaskDefinition($taskName, $definition, 10, $sid, $null, 3)
+          if ($fixture.Enabled -or !$hotkeys.GetMethod('Owned', $flags).Invoke($null, @($fixture.Definition))) {
+            throw 'Task ownership did not round trip.'
+          }
+          $blockedLog = Join-Path $artifactDir 'windows-host-hotkey-block.log'
+          $blocked = Start-Process -FilePath $uninstaller.FullName -ArgumentList @(
+            '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/LOG="{0}"' -f $blockedLog)
+          ) -Wait -WindowStyle Hidden -PassThru
+          if (!(Test-Path -LiteralPath $controller) -or
+              !(Select-String -LiteralPath $blockedLog -SimpleMatch 'Disable MatchDesk display hotkeys at sign-in' -Quiet)) {
+            throw 'Uninstall failed to protect the enrolled user.'
+          }
+          $removed = Start-Process -FilePath $controller -ArgumentList 'unpin' -WindowStyle Hidden -Wait -PassThru
+          if ($removed.ExitCode -ne 0 -or (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) {
+            throw 'Controller did not remove its own task.'
+          }
           $uninstall = Start-Process -FilePath $uninstaller.FullName -ArgumentList @(
             '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', ('/LOG="{0}"' -f $uninstallLog)
           ) -Wait -PassThru

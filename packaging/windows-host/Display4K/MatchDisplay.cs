@@ -1,5 +1,5 @@
 // MatchDisplay: Ctrl+Alt+F10 = MTT only, Ctrl+Alt+F11 = restore the original displays.
-// .NET Framework 4.8, csc /target:winexe /platform:x64 /optimize+ /r:System.Windows.Forms.dll /r:System.Management.dll MatchDisplay.cs WallpaperLink.cs
+// .NET Framework 4.8, csc /target:winexe /platform:x64 /optimize+ /r:System.Windows.Forms.dll /r:System.Management.dll /r:Microsoft.CSharp.dll MatchDisplay.cs WallpaperLink.cs HotkeyTask.cs
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -608,7 +608,13 @@ sealed class MatchDisplay : NativeWindow {
                 return;
             }
             DisarmGuard();
-            if(command=="quit") { ready.Reset(); Application.ExitThread(); }
+            if(command=="quit") {
+                if(HotkeyTask.Installed) {
+                    try { HotkeyTask.Remove(); }
+                    catch(Exception e) { Log("hotkey task removal failed: "+e.Message); return; }
+                }
+                ready.Reset(); Application.ExitThread();
+            }
             return;
         }
         if(command=="confirm") {
@@ -688,7 +694,7 @@ sealed class MatchDisplay : NativeWindow {
             if(Mutex.TryOpenExisting(MutexName,out existing)) { existing.Dispose(); return 3; }
             if(command=="quit" || command=="confirm") return 4;
             if(command=="on") return Act(null)?0:1;
-            using(var host=Launch("start")) {
+            using(var host=Launch("session")) {
                 for(int i=0;i<100 && !Flag("ready") && !host.HasExited;i++) Thread.Sleep(50);
                 if(!Flag("ready")) return 3;
             }
@@ -782,13 +788,25 @@ sealed class MatchDisplay : NativeWindow {
         }
         try {
             if(cmd=="__guard") return Guard(args);
-            if(args.Length>1 || (cmd!="start" && cmd!="rescue" && !Commands.Contains(cmd))) return 2;
+            if(args.Length>1 || (cmd!="start" && cmd!="rescue" && cmd!="session" &&
+                cmd!="resident" && cmd!="unpin" && !Commands.Contains(cmd))) return 2;
             Directory.CreateDirectory(Dir);
             if(cmd=="rescue") {
                 Require(!File.Exists(Path.Combine(Dir,"active")),"A legacy controller owns the desktop.");
                 return Act(null)?0:1;
             }
-            if(cmd!="start") return Send(cmd);
+            if(cmd=="unpin") {
+                if(!HotkeyTask.Installed || Flag("ready") || File.Exists(Snapshot)) return 4;
+                HotkeyTask.Remove();
+                return 0;
+            }
+            if(cmd=="start" && HotkeyTask.Installed) {
+                if(Flag("ready")) return 0;
+                HotkeyTask.Start();
+                Log("requested hotkeys through the interactive logon task");
+                return 0;
+            }
+            if(cmd!="start" && cmd!="session" && cmd!="resident") return Send(cmd);
             bool first;
             using(var single=new Mutex(false,MutexName,out first)) {
                 if(!first) return Flag("ready")?0:3;

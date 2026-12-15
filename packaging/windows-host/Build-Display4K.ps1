@@ -29,5 +29,5 @@ foreach($file in 'MTT-LICENSE.txt','nefcon-LICENSE.txt') {
 }
 $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $exe = Join-Path $dest 'MatchDisplay.exe'
-& $csc /nologo /target:winexe /platform:x64 /optimize+ /r:System.Windows.Forms.dll /r:System.Management.dll "/out:$exe" (Join-Path $src 'MatchDisplay.cs') (Join-Path $src 'WallpaperLink.cs')
+& $csc /nologo /target:winexe /platform:x64 /optimize+ /r:System.Windows.Forms.dll /r:System.Management.dll "/out:$exe" (Join-Path $src 'MatchDisplay.cs') (Join-Path $src 'WallpaperLink.cs') (Join-Path $src 'HotkeyTask.cs') /r:Microsoft.CSharp.dll
 if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe)) { throw 'MatchDisplay build failed.' }
