@@ -20,6 +20,7 @@ import '../../common/widgets/overlay.dart';
 import '../../common/widgets/dialog.dart';
 import '../../common/widgets/remote_input.dart';
 import '../../models/input_model.dart';
+import '../../models/ipad_trackpad.dart';
 import '../../models/model.dart';
 import '../../models/platform_model.dart';
 import '../../models/shortcut_model.dart';
@@ -146,6 +147,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     _physicalFocusNode.requestFocus();
     HardwareKeyboard.instance.addHandler(_handleLocalKeyEvent);
     gFFI.inputModel.listenToMouse(true);
+    if (isIPad) {
+      inputModel.ipadTrackpad
+        ..natural = bind.mainGetLocalOption(key: IPadTrackpad.naturalKey) != 'N'
+        ..pinch = bind.mainGetLocalOption(key: IPadTrackpad.pinchKey) != 'N';
+    }
     gFFI.qualityMonitorModel.checkShowQualityMonitor(sessionId);
     keyboardSubscription =
         keyboardVisibilityController.onChange.listen(onSoftKeyboardChanged);
@@ -166,6 +172,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       // side effect of registering callbacks (inside toolbarControls) is
       // what we want here.
       if (mounted) {
+        if (isIPad) unawaited(inputModel.updateTrackpadSpeed());
         toolbarControls(context, widget.id, gFFI);
         // Mobile has no DesktopTabController, so tab-switch shortcuts will
         // log a no-handler debug line if a user binds one.
@@ -1444,6 +1451,29 @@ void showOptions(
             onChanged: (value) => gFFI.canvasModel.setLocked(value == true)));
   }
 
+  final showTrackpad = isIPad && !gFFI.ffiModel.isPeerAndroid;
+  if (showTrackpad) {
+    final pad = gFFI.inputModel.ipadTrackpad;
+    displayToggles.addAll([
+      TToggleMenu(
+          child: Text(translate('Natural scrolling')),
+          value: pad.natural,
+          onChanged: (value) {
+            pad.natural = value == true;
+            bind.mainSetLocalOption(
+                key: IPadTrackpad.naturalKey, value: pad.natural ? 'Y' : 'N');
+          }),
+      TToggleMenu(
+          child: Text(translate('Pinch to zoom the local canvas')),
+          value: pad.pinch,
+          onChanged: (value) {
+            pad.pinch = value == true;
+            bind.mainSetLocalOption(
+                key: IPadTrackpad.pinchKey, value: pad.pinch ? 'Y' : 'N');
+          }),
+    ]);
+  }
+
   List<TToggleMenu> privacyModeList = [];
   if ((gFFI.ffiModel.pi.features.privacyMode && gFFI.ffiModel.keyboard) ||
       privacyModeState.isNotEmpty) {
@@ -1536,6 +1566,14 @@ void showOptions(
       ...cursorTogglesList,
       if (cursorToggles.isNotEmpty) const Divider(color: MyTheme.border),
       ...displayTogglesList,
+      if (showTrackpad)
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          visualDensity: VisualDensity.compact,
+          title: Text(translate('Trackpad speed')),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => trackpadSpeedDialog(gFFI.sessionId, gFFI),
+        ),
     ];
 
     final lockAfterSessionValue = lockAfterSession?.value.obs;

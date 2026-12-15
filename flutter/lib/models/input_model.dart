@@ -19,6 +19,7 @@ import '../../models/shortcut_model.dart';
 import '../../models/state_model.dart';
 import '../common/widgets/keyboard_shortcuts/shortcut_utils.dart';
 import 'input_modifier_utils.dart';
+import 'ipad_trackpad.dart';
 import 'local_flutter_shortcuts.dart';
 import 'wheel_page_scroll.dart';
 import 'relative_mouse_model.dart';
@@ -431,6 +432,9 @@ class InputModel {
   );
 
   // trackpad
+  late final ipadTrackpad = IPadTrackpad();
+  bool get _useIPadTrackpad =>
+      isIPad && !isViewCamera && peerPlatform != kPeerPlatformAndroid;
   var _trackpadLastDelta = Offset.zero;
   var _stopFling = true;
   var _fling = false;
@@ -1652,6 +1656,10 @@ class InputModel {
   }
 
   void onPointerPanZoomStart(PointerPanZoomStartEvent e) {
+    if (_useIPadTrackpad) {
+      ipadTrackpad.reset();
+      return;
+    }
     _lastScale = 1.0;
     _stopFling = true;
     if (isViewOnly) return;
@@ -1663,6 +1671,26 @@ class InputModel {
 
   // https://docs.flutter.dev/release/breaking-changes/trackpad-gestures
   void onPointerPanZoomUpdate(PointerPanZoomUpdateEvent e) {
+    if (_useIPadTrackpad) {
+      ipadTrackpad.update(
+        e,
+        speed: _trackpadSpeedInner *
+            (peerPlatform == kPeerPlatformLinux ? _trackpadAdjustPeerLinux : 1.0),
+        scroll: (x, y) {
+          if (isViewOnly || !keyboardPerm) return;
+          bind.sessionSendMouse(
+              sessionId: sessionId,
+              msg: '{"type": "trackpad", "x": "$x", "y": "$y"}');
+        },
+        zoom: (factor, position) {
+          final canvas = parent.target?.canvasModel;
+          if (canvas != null && !canvas.locked) {
+            canvas.updateScale(factor, position);
+          }
+        },
+      );
+      return;
+    }
     if (isViewOnly) return;
     if (isViewCamera) return;
     if (peerPlatform != kPeerPlatformAndroid) {
@@ -1787,6 +1815,11 @@ class InputModel {
   }
 
   void onPointerPanZoomEnd(PointerPanZoomEndEvent e) {
+    if (_useIPadTrackpad) {
+      // Don't append the desktop timer-driven fling to iPadOS deltas.
+      ipadTrackpad.reset();
+      return;
+    }
     if (isViewCamera) return;
     if (peerPlatform == kPeerPlatformAndroid) {
       handlePointerEvent('touch', kMouseEventTypePanEnd, e.position);

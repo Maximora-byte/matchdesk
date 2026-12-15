@@ -21,6 +21,14 @@ class CustomTouchGestureRecognizer extends ScaleGestureRecognizer {
     _init();
   }
 
+  // Flutter counts a trackpad PanZoom stream as two fingers and bypasses
+  // supportedDevices in ScaleGestureRecognizer.isPointerPanZoomAllowed.
+  bool excludeTrackpad = false;
+
+  @override
+  bool isPointerPanZoomAllowed(PointerPanZoomStartEvent event) =>
+      !excludeTrackpad && super.isPointerPanZoomAllowed(event);
+
   // oneFingerPan
   GestureDragStartCallback? onOneFingerPanStart;
   GestureDragUpdateCallback? onOneFingerPanUpdate;
