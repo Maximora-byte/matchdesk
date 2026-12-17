@@ -6,7 +6,7 @@ void main() {
     expect(usesMatchDeskWindowsReleases(windows: true, customClient: false),
         isTrue);
     expect(matchDeskWindowsReleases.toString(),
-        'https://github.com/Maximora-byte/matchdesk/releases');
+        'https://github.com/matchallcode/matchdesk/releases');
   });
 
   test('other platforms and custom Windows clients keep their update policy',

@@ -7,11 +7,11 @@
 首次克隆时执行以下命令。
 
 ```sh
-git clone --recurse-submodules https://github.com/Maximora-byte/matchdesk.git
+git clone --recurse-submodules https://github.com/matchallcode/matchdesk.git
 cd matchdesk
 ```
 
-已有开发副本使用 `build` 指向 MatchDesk。可以用 `git remote set-url build https://github.com/Maximora-byte/matchdesk.git` 更新旧地址。直接克隆的副本在下面的命令中用 `origin`。
+已有开发副本使用 `build` 指向 MatchDesk。可以用 `git remote set-url build https://github.com/matchallcode/matchdesk.git` 更新旧地址。直接克隆的副本在下面的命令中用 `origin`。
 
 ```sh
 git fetch build

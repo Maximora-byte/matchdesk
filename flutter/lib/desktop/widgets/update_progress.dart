@@ -10,7 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 const _eventKeyUpdateMe = 'update-me';
 
 final matchDeskWindowsReleases =
-    Uri.https('github.com', '/Maximora-byte/matchdesk/releases');
+    Uri.https('github.com', '/matchallcode/matchdesk/releases');
 
 bool usesMatchDeskWindowsReleases({
   required bool windows,

@@ -10,7 +10,7 @@ try {
         $manifest = Get-Content (Join-Path $PSScriptRoot 'payloads.json') -Raw | ConvertFrom-Json
         $sunshine = $manifest.components | Where-Object id -eq 'Sunshine'
         $version = $sunshine.url.Split('/')[-2]
-        $expected = "https://github.com/Maximora-byte/matchdesk/releases/download/deps-sunshine-$version/Sunshine-Windows-AMD64-lite.zip"
+        $expected = "https://github.com/matchallcode/matchdesk/releases/download/deps-sunshine-$version/Sunshine-Windows-AMD64-lite.zip"
         $calls = [Collections.Generic.List[string]]::new()
         function curl.exe {
             $calls.Add($args[-1])

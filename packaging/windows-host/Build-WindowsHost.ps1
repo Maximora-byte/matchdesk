@@ -62,7 +62,7 @@ try {
     }
     $sunshine = $sunshine[0]
     $sunshineVersion = ([uri]$sunshine.url).Segments[-2].TrimEnd('/')
-    $mirror = "https://github.com/Maximora-byte/matchdesk/releases/download/deps-sunshine-$sunshineVersion"
+    $mirror = "https://github.com/matchallcode/matchdesk/releases/download/deps-sunshine-$sunshineVersion"
     $fetch = Join-Path $PSScriptRoot 'Get-SunshinePayload.ps1'
     $archive = Join-Path $staging $sunshine.filename
     if ($SunshineArchive) {
