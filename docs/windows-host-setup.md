@@ -6,7 +6,7 @@
 
 ### Sunshine 构建依赖
 
-Host 0.5.6 随包提供 Sunshine Windows AMD64 Lite 预发布版 `v2026.1214.917`。构建时先下载官方 ZIP 和对应提交的 GPL 许可证。下载失败时改从 [MatchDesk 依赖归档](https://github.com/Maximora-byte/matchdesk/releases/tag/deps-sunshine-v2026.1214.917) 获取同一文件。任一文件与 `packaging/windows-host/payloads.json` 中的 SHA-256 不符，构建即停止。使用 `Build-WindowsHost.ps1 -SunshineArchive <本地 ZIP 路径>` 可复用已下载的压缩包，仍会验证摘要并下载许可证。
+Host 0.5.6 随包提供 Sunshine Windows AMD64 Lite 预发布版 `v2026.1214.917`。构建时先下载官方 ZIP 和对应提交的 GPL 许可证。下载失败时改从 [MatchDesk 依赖归档](https://github.com/matchallcode/matchdesk/releases/tag/deps-sunshine-v2026.1214.917) 获取同一文件。任一文件与 `packaging/windows-host/payloads.json` 中的 SHA-256 不符，构建即停止。使用 `Build-WindowsHost.ps1 -SunshineArchive <本地 ZIP 路径>` 可复用已下载的压缩包，仍会验证摘要并下载许可证。
 
 归档内的 `Sunshine-source-0ed8e0576.tar.gz` 对应 [上游源码和构建脚本](https://github.com/SunshineStream/Sunshine/tree/0ed8e057611873a73e74a2e8653c4405a074b518)。如需子模块，请克隆上游，检出该提交后执行 `git submodule update --init --recursive`。安装目录中的 `Sunshine-SOURCE.txt` 也包含这些步骤。更新预发布版时请同时归档原版 ZIP、许可证、源码和校验清单，并同步安装脚本中的固定摘要。严格显示实验包独立维护。
 

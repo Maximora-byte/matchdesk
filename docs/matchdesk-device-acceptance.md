@@ -4,7 +4,7 @@
 
 ## 1. 安装
 
-从 [MatchDesk Releases](https://github.com/Maximora-byte/matchdesk/releases) 获取待验收版本的 IPA，或从指定提交的 [MatchDesk iOS and iPadOS IPA](../.github/workflows/ipad-prototype.yml) 运行记录下载产物。安装之前核对产物的提交和 SHA-256。当前仓库的 IPA 工作流产出未签名包。
+从 [MatchDesk Releases](https://github.com/matchallcode/matchdesk/releases) 获取待验收版本的 IPA，或从指定提交的 [MatchDesk iOS and iPadOS IPA](../.github/workflows/ipad-prototype.yml) 运行记录下载产物。安装之前核对产物的提交和 SHA-256。当前仓库的 IPA 工作流产出未签名包。
 
 | 安装方式 | 步骤 | 通过标准 | 记录字段 |
 | --- | --- | --- | --- |

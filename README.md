@@ -13,13 +13,13 @@ MatchDesk 把远程桌面和游戏串流放进同一个设备列表。远控使�
 
 ## 试用
 
-1. 从 [桌面与 Android 预览构建](https://github.com/Maximora-byte/matchdesk/actions/workflows/matchdesk-client-preview.yml)获取测试产物。iPhone 和 iPad 共用一个 IPA，需签名后安装。[iOS 与 iPadOS 构建指南](docs/ipad-moonlight-prototype.md)
+1. 从 [桌面与 Android 预览构建](https://github.com/matchallcode/matchdesk/actions/workflows/matchdesk-client-preview.yml)获取测试产物。iPhone 和 iPad 共用一个 IPA，需签名后安装。[iOS 与 iPadOS 构建指南](docs/ipad-moonlight-prototype.md)
 2. 在目标电脑上配置远控主机。要串流游戏，在电脑上启动 Sunshine。[Windows 主机安装](docs/windows-host-setup.md) · [无人值守主机设置](docs/matchdesk-unattended.md)
 3. 在 MatchDesk 添加目标电脑。远控使用电脑的 RustDesk ID，首次串流需要在 Sunshine 完成 PIN 配对。[客户端使用指南](docs/match-all-desk-client.md)
 
 ## 开发与反馈
 
-开发主线为 `prototype/matchdesk-brand`。[克隆、构建和提交检查](docs/matchdesk-development.md) · [提交 MatchDesk 问题](https://github.com/Maximora-byte/matchdesk/issues/new/choose)
+开发主线为 `prototype/matchdesk-brand`。[克隆、构建和提交检查](docs/matchdesk-development.md) · [提交 MatchDesk 问题](https://github.com/matchallcode/matchdesk/issues/new/choose)
 
 ## 上游项目与许可
 
