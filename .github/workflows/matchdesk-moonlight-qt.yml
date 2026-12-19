@@ -43,7 +43,7 @@ jobs:
           version: ${{ env.QT_VERSION }}
           set-env: false
           add-tools-to-path: false
-          tools: tools_qtcreator_gui
+          # The pinned player falls back to MSVC nmake when jom is absent.
           aqtsource: git+https://github.com/miurahr/aqtinstall.git@073e34d7c2ab4ae6961ed7cca690b3abd5ba5a7e
       - name: Install the ARM64 cross toolchain
         if: matrix.arch == 'aarch64'
