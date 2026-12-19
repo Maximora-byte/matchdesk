@@ -29,6 +29,9 @@ type Message = RendezvousMessage;
 #[cfg(not(target_os = "ios"))]
 pub(super) fn start_listening() -> ResultType<()> {
     let addr = SocketAddr::from(([0, 0, 0, 0], get_broadcast_port()));
+    #[cfg(target_os = "macos")]
+    let socket = bind_discovery(addr)?;
+    #[cfg(not(target_os = "macos"))]
     let socket = std::net::UdpSocket::bind(addr)?;
     socket.set_read_timeout(Some(std::time::Duration::from_millis(1000)))?;
     log::info!("lan discovery listener started");
@@ -336,4 +339,32 @@ async fn handle_received_peers(
     #[cfg(feature = "flutter")]
     crate::flutter_ffi::main_load_lan_peers();
     Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn bind_discovery(addr: SocketAddr) -> std::io::Result<UdpSocket> {
+    // The foreground listener can still own this port during service handover.
+    for _ in 0..20 {
+        match UdpSocket::bind(addr) {
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            }
+            result => return result,
+        }
+    }
+    UdpSocket::bind(addr)
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn discovery_retries_after_service_handover() {
+    let old = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let addr = old.local_addr().unwrap();
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        drop(old);
+    });
+    let socket = bind_discovery(addr).unwrap();
+    release.join().unwrap();
+    assert_eq!(socket.local_addr().unwrap(), addr);
 }
