@@ -292,6 +292,7 @@ impl<T: InvokeUiSession> Remote<T> {
                 let mut status_timer =
                     crate::rustdesk_interval(time::interval(Duration::new(1, 0)));
                 let mut fps_instant = Instant::now();
+                let trace_video = std::env::var("MATCHDESK_VIDEO_STATS").as_deref() == Ok("1");
 
                 let _keep_it = client::hc_connection(feedback, rendezvous_server, token).await;
                 let mut last_recv_time = Instant::now();
@@ -414,7 +415,9 @@ impl<T: InvokeUiSession> Remote<T> {
                                 break;
                             }
                             let elapsed = fps_instant.elapsed().as_millis();
-                            if elapsed < 1000 {
+                            // Match ThrottledInterval's 90% floor. A 999 ms tick is a full
+                            // sample, and all rates below use the actual elapsed time.
+                            if elapsed < 900 {
                                 continue;
                             }
                             fps_instant = Instant::now();
@@ -429,7 +432,19 @@ impl<T: InvokeUiSession> Remote<T> {
                                 let sample = std::mem::take(&mut *v.decoded.write().unwrap());
                                 decoded.frames += sample.frames;
                                 decoded.duration += sample.duration;
-                                queued_frames += v.video_queue.read().unwrap().len();
+                                let queue = v.video_queue.read().unwrap().len();
+                                queued_frames += queue;
+                                // One sample per display per quality tick, never per frame.
+                                if trace_video && (sample.frames > 0 || queue > 0) {
+                                    log::info!(
+                                        "VideoStats display={} direct={} window_ms={} frames={} decode_us={} submit_us={} max_decode_us={} max_submit_us={} queue={} capacity_fps={} prior_cap={}",
+                                        k, direct, elapsed, sample.frames,
+                                        sample.mean_us().unwrap_or_default(), sample.submit_us().unwrap_or_default(),
+                                        sample.max_decode.as_micros(), sample.max_submit.as_micros(), queue,
+                                        v.decode_fps.read().unwrap().unwrap_or_default(),
+                                        self.last_auto_fps.unwrap_or_default()
+                                    );
+                                }
                                 (*k, (sample.frames as u128 * 1000 / elapsed) as i32)
                             }).collect::<HashMap<usize, i32>>();
                             self.fps_control(direct, fps.clone(), &mut peer).await;
@@ -1628,6 +1643,7 @@ impl<T: InvokeUiSession> Remote<T> {
             limited_fps = custom_fps;
         }
         let last_auto_fps = self.last_auto_fps;
+        let initialized = last_auto_fps.is_some();
         let displays = self.video_threads.keys().cloned().collect::<Vec<_>>();
         let mut fps_trending = |display: usize| {
             let thread = self.video_threads.get_mut(&display)?;
@@ -1635,16 +1651,32 @@ impl<T: InvokeUiSession> Remote<T> {
             let len = thread.video_queue.read().unwrap().len();
             let decode_fps = thread.decode_fps.read().unwrap().clone()?;
             let last_auto_fps = last_auto_fps.clone().unwrap_or(custom_fps as _);
+            let fast_direct = direct && custom_fps >= 60;
+            let overloaded = len > std::cmp::max(1, decode_fps / 2);
+            // A single two-frame burst may coincide with a slow callback. Confirm
+            // small backlogs on the next tick, but act on severe pressure immediately.
+            let small = fast_direct && len == 2 && !overloaded && last_auto_fps > limited_fps;
+            let pending = std::mem::replace(&mut ctl.small_backlog, small);
             if ctl.inactive_counter > inactive_threshold {
                 return None;
             }
-            if len > 1 && last_auto_fps > limited_fps || len > std::cmp::max(1, decode_fps / 2) {
+            if len > 1 && last_auto_fps > limited_fps || overloaded {
                 ctl.idle_counter = 0;
+                if small && !pending && initialized {
+                    return None;
+                }
                 return Some(false);
             }
             if len <= 1 {
                 ctl.idle_counter += 1;
-                if ctl.idle_counter > 3 && last_auto_fps + 3 <= limited_fps {
+                let recovered = if fast_direct {
+                    ctl.idle_counter >= 2
+                        && ctl.inactive_counter == 0
+                        && (last_auto_fps + 3 <= limited_fps || limited_fps == custom_fps)
+                } else {
+                    ctl.idle_counter > 3 && last_auto_fps + 3 <= limited_fps
+                };
+                if recovered && last_auto_fps < limited_fps {
                     return Some(true);
                 }
             }
@@ -2960,17 +2992,16 @@ impl<T: InvokeUiSession> Remote<T> {
                   _texture: *mut c_void,
                   pixelbuffer: bool,
                   decode_duration: Duration| {
-                {
-                    let mut sample = decoded.write().unwrap();
-                    sample.frames += 1;
-                    sample.duration += decode_duration;
-                }
+                // Synchronous renderer handoff, not GPU completion or presentation.
+                let submit_start = Instant::now();
                 if pixelbuffer {
                     handler.on_rgba(display, data);
                 } else {
                     #[cfg(all(feature = "vram", feature = "flutter"))]
                     handler.on_texture(display, _texture);
                 }
+                let submit = submit_start.elapsed();
+                decoded.write().unwrap().record(decode_duration, submit);
             },
         );
         self.video_threads.insert(display, video_thread);
@@ -3190,6 +3221,7 @@ struct FpsControl {
     refresh_times: usize,
     last_refresh_instant: Option<Instant>,
     idle_counter: usize,
+    small_backlog: bool,
     inactive_counter: usize,
 }
 
@@ -3210,9 +3242,24 @@ fn frame_stats(vf: &VideoFrame) -> (u64, bool) {
 struct DecodeSample {
     frames: usize,
     duration: Duration,
+    submit: Duration,
+    max_decode: Duration,
+    max_submit: Duration,
 }
 
 impl DecodeSample {
+    fn record(&mut self, decode: Duration, submit: Duration) {
+        self.frames += 1;
+        self.duration += decode;
+        self.submit += submit;
+        self.max_decode = self.max_decode.max(decode);
+        self.max_submit = self.max_submit.max(submit);
+    }
+
+    fn submit_us(&self) -> Option<u128> {
+        self.submit.as_micros().checked_div(self.frames as u128)
+    }
+
     fn mean_us(&self) -> Option<u128> {
         self.duration.as_micros().checked_div(self.frames as u128)
     }
@@ -3259,11 +3306,24 @@ mod quality_tests {
     }
 
     #[test]
+    fn separate_frame_costs() {
+        let mut sample = DecodeSample::default();
+        for (decode, submit) in [(3, 5), (7, 15)] {
+            sample.record(Duration::from_millis(decode), Duration::from_millis(submit));
+        }
+        assert_eq!(sample.mean_us(), Some(5000));
+        assert_eq!(sample.submit_us(), Some(10000));
+        assert_eq!(sample.max_decode.as_micros(), 7000);
+        assert_eq!(sample.max_submit.as_micros(), 15000);
+    }
+
+    #[test]
     fn quality_idle_has_no_decode_time() {
         assert_eq!(DecodeSample::default().mean_us(), None);
         let sample = DecodeSample {
             frames: 4,
             duration: Duration::from_millis(9),
+            ..Default::default()
         };
         assert_eq!(sample.mean_us(), Some(2250));
     }
@@ -3334,6 +3394,71 @@ mod tests {
         assert!(
             arrives(&mut far).await,
             "a clipboard after the login was held back"
+        );
+    }
+
+    #[tokio::test]
+    async fn direct_60_ignores_one_small_burst_but_limits_sustained_pressure() {
+        let (mut remote, mut peer, mut far) = remote_and_peer().await;
+        remote.handler.lc.write().unwrap().set_custom_fps(60, false);
+        let (video_sender, _receiver) = std::sync::mpsc::channel();
+        let queue = Arc::new(RwLock::new(ArrayQueue::new(client::VIDEO_QUEUE_SIZE)));
+        let capacity = Arc::new(RwLock::new(Some(80)));
+        remote.video_threads.insert(
+            0,
+            VideoThread {
+                video_queue: queue.clone(),
+                video_sender,
+                decode_fps: capacity.clone(),
+                decoded: Default::default(),
+                discard_queue: Default::default(),
+                fps_control: Default::default(),
+            },
+        );
+        remote
+            .fps_control(true, HashMap::from([(0, 60)]), &mut peer)
+            .await;
+        assert!(arrives(&mut far).await);
+        *capacity.write().unwrap() = Some(16);
+        for _ in 0..2 {
+            queue.read().unwrap().push(VideoFrame::new()).unwrap();
+        }
+        remote
+            .fps_control(true, HashMap::from([(0, 52)]), &mut peer)
+            .await;
+        assert!(
+            !arrives(&mut far).await,
+            "one short burst cut the 60 FPS stream"
+        );
+        remote
+            .fps_control(true, HashMap::from([(0, 16)]), &mut peer)
+            .await;
+        let bytes = timeout(1000, far.next()).await.unwrap().unwrap().unwrap();
+        assert_eq!(
+            Message::parse_from_bytes(&bytes)
+                .unwrap()
+                .misc()
+                .option()
+                .custom_fps,
+            14
+        );
+        for _ in 0..2 {
+            queue.read().unwrap().pop();
+        }
+        *capacity.write().unwrap() = Some(80);
+        for _ in 0..2 {
+            remote
+                .fps_control(true, HashMap::from([(0, 14)]), &mut peer)
+                .await;
+        }
+        let bytes = timeout(1000, far.next()).await.unwrap().unwrap().unwrap();
+        assert_eq!(
+            Message::parse_from_bytes(&bytes)
+                .unwrap()
+                .misc()
+                .option()
+                .custom_fps,
+            60
         );
     }
 
