@@ -1644,6 +1644,7 @@ impl<T: InvokeUiSession> Remote<T> {
         }
         let last_auto_fps = self.last_auto_fps;
         let initialized = last_auto_fps.is_some();
+        let fast_direct = direct && custom_fps >= 60;
         let displays = self.video_threads.keys().cloned().collect::<Vec<_>>();
         let mut fps_trending = |display: usize| {
             let thread = self.video_threads.get_mut(&display)?;
@@ -1651,7 +1652,6 @@ impl<T: InvokeUiSession> Remote<T> {
             let len = thread.video_queue.read().unwrap().len();
             let decode_fps = thread.decode_fps.read().unwrap().clone()?;
             let last_auto_fps = last_auto_fps.clone().unwrap_or(custom_fps as _);
-            let fast_direct = direct && custom_fps >= 60;
             let overloaded = len > std::cmp::max(1, decode_fps / 2);
             // A single two-frame burst may coincide with a slow callback. Confirm
             // small backlogs on the next tick, but act on severe pressure immediately.
@@ -1693,6 +1693,11 @@ impl<T: InvokeUiSession> Remote<T> {
             let mut auto_fps = limited_fps;
             if should_decrease && limited_fps < max_queue_len {
                 auto_fps = limited_fps / 2;
+            }
+            // A recovering decoder can still have a large backlog. Only raise
+            // the cap through the normal drained-queue recovery path.
+            if fast_direct && should_decrease {
+                auto_fps = auto_fps.min(last_auto_fps.unwrap_or(custom_fps));
             }
             if auto_fps < 1 {
                 auto_fps = 1;
@@ -3442,9 +3447,17 @@ mod tests {
                 .custom_fps,
             14
         );
-        for _ in 0..2 {
-            queue.read().unwrap().pop();
+        // Recovery of the decoder alone cannot justify raising the cap
+        // while more than half a second of frames still await decoding.
+        *capacity.write().unwrap() = Some(40);
+        for _ in 2..21 {
+            queue.read().unwrap().push(VideoFrame::new()).unwrap();
         }
+        remote
+            .fps_control(true, HashMap::from([(0, 14)]), &mut peer)
+            .await;
+        assert!(!arrives(&mut far).await, "overload raised the 14 FPS cap");
+        while queue.read().unwrap().pop().is_some() {}
         *capacity.write().unwrap() = Some(80);
         for _ in 0..2 {
             remote
