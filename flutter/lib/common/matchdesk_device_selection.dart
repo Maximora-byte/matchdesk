@@ -16,6 +16,36 @@ typedef MatchDeskPeerSummary = ({
 typedef MatchDeskModeIntent = ({String id, MdMode mode});
 
 abstract final class MatchDeskDeviceSelection {
+  // IP endpoints have no rendezvous presence. Use the local transport snapshot.
+  static final ipDesktops = ValueNotifier<Set<String>>({});
+
+  static void updateIpDesktops(List<dynamic>? ids) {
+    final next = ids?.whereType<String>().toSet() ?? <String>{};
+    if (!setEquals(next, ipDesktops.value)) ipDesktops.value = next;
+  }
+
+  static String? directStatus(String id) {
+    if (ipDesktops.value.contains(id)) return 'Connected';
+    if (!id.contains('.') && !id.contains(':')) return null;
+    try {
+      if (!id.startsWith('[') && ':'.allMatches(id).length > 1) {
+        Uri.parseIPv6Address(id);
+      } else {
+        final uri = Uri.parse('tcp://$id');
+        if (uri.userInfo.isNotEmpty || uri.path.isNotEmpty ||
+            uri.hasQuery || uri.hasFragment || uri.port > 65535) return null;
+        if (id.startsWith('[')) {
+          Uri.parseIPv6Address(uri.host);
+        } else {
+          Uri.parseIPv4Address(uri.host);
+        }
+      }
+      return 'Direct IP Access';
+    } on FormatException {
+      return null;
+    }
+  }
+
   static final _selected = _PeerSelectionNotifier();
   static final _streamEligibility = <bool Function(String)>{};
   static final intent = ValueNotifier<MatchDeskModeIntent?>(null);

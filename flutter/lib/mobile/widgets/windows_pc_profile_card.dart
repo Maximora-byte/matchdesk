@@ -402,7 +402,12 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ValueListenableBuilder<Set<String>>(
+        valueListenable: MatchDeskDeviceSelection.ipDesktops,
+        builder: (context, _, __) => _buildWorkspace(context),
+      );
+
+  Widget _buildWorkspace(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final profile = _profile;
@@ -470,6 +475,8 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
     final selectedPeer = widget.registerForSelection ? _selectedPeer : null;
     final peer = selectedPeer ?? widget.peerSummary;
     final summary = peer?.id == profile.peerId ? peer : null;
+    final direct = MatchDeskDeviceSelection.directStatus(profile.peerId);
+    final offline = direct == null && summary?.online == false;
     final platform =
         profile.platform.isEmpty ? summary?.platform ?? '' : profile.platform;
     final useEmbeddedTailnet =
@@ -497,7 +504,12 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
         ].where((value) => value.isNotEmpty).join(' · '),
         platformIcon: mdPlatformIcon(platform),
         chips: [
-          if (summary case final peer?)
+          if (direct != null)
+            StatusChip(
+              label: tr(direct),
+              tone: direct == 'Connected' ? StatusTone.success : StatusTone.info,
+            )
+          else if (summary case final peer?)
             StatusChip(
               label: tr(peer.online ? 'Online' : 'Offline'),
               tone: peer.online ? StatusTone.success : StatusTone.neutral,
@@ -592,7 +604,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
             label: Text(tr('Set up streaming')),
           ),
         ),
-      if (summary?.online == false && wake != null)
+      if (offline && wake != null)
         Padding(
           padding: const EdgeInsets.only(top: MdSpace.sm),
           child: Wrap(
@@ -628,7 +640,7 @@ class _WindowsPcProfileCardState extends State<WindowsPcProfileCard> {
           expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _deviceEndpoints(profile),
-            if (summary?.online != false && wake != null) wake,
+            if (!offline && wake != null) wake,
           ],
         ),
       ),

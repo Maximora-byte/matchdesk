@@ -56,8 +56,11 @@ class _PeerCardState extends State<_PeerCard>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    return Obx(() =>
-        stateGlobal.isPortrait.isTrue ? _buildPortrait() : _buildLandscape());
+    return ValueListenableBuilder<Set<String>>(
+      valueListenable: MatchDeskDeviceSelection.ipDesktops,
+      builder: (context, _, __) => Obx(() =>
+          stateGlobal.isPortrait.isTrue ? _buildPortrait() : _buildLandscape()),
+    );
   }
 
   Widget gestureDetector({required Widget child}) {
@@ -161,7 +164,8 @@ class _PeerCardState extends State<_PeerCard>
       peer.alias.isEmpty ? formatID(peer.id) : peer.alias;
 
   String _peerSubtitle(Peer peer, String hostname) {
-    final status = translate(peer.online ? 'Online' : 'Offline');
+    final status = translate(MatchDeskDeviceSelection.directStatus(peer.id) ??
+        (peer.online ? 'Online' : 'Offline'));
     return hostname.isEmpty || hostname == _peerTitle(peer)
         ? status
         : '$status · $hostname';
@@ -223,7 +227,7 @@ class _PeerCardState extends State<_PeerCard>
                   child: Column(
                     children: [
                       Row(children: [
-                        getOnline(isPortrait ? 4 : 8, peer.online),
+                        getOnline(isPortrait ? 4 : 8, peer.online, id: peer.id),
                         Expanded(
                             child: Text(
                           _peerTitle(peer),
@@ -411,7 +415,7 @@ class _PeerCardState extends State<_PeerCard>
                     children: [
                       Expanded(
                           child: Row(children: [
-                        getOnline(8, peer.online),
+                        getOnline(8, peer.online, id: peer.id),
                         Expanded(
                             child: Text(
                           _peerTitle(peer),
@@ -1519,14 +1523,16 @@ void _rdpDialog(String id) async {
   });
 }
 
-Widget getOnline(double rightPadding, bool online) {
+Widget getOnline(double rightPadding, bool online, {String? id}) {
+  final direct = id == null ? null : MatchDeskDeviceSelection.directStatus(id);
+  if (direct != null) online = direct == 'Connected';
   return Tooltip(
-      message: translate(online ? 'Online' : 'Offline'),
+      message: translate(direct ?? (online ? 'Online' : 'Offline')),
       waitDuration: const Duration(seconds: 1),
       child: Padding(
           padding: EdgeInsets.fromLTRB(0, 4, rightPadding, 4),
           child: CircleAvatar(
-              radius: 3, backgroundColor: online ? Colors.green : kColorWarn)));
+              radius: 3, backgroundColor: online ? Colors.green : direct == null ? kColorWarn : Colors.grey)));
 }
 
 Widget build_more(BuildContext context,

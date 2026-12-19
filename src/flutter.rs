@@ -2077,6 +2077,24 @@ pub mod sessions {
     }
 
     #[inline]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub fn connected_ip_desktops() -> Vec<String> {
+        SESSIONS
+            .read()
+            .unwrap()
+            .iter()
+            .filter(|((id, kind), session)| {
+                *kind == ConnType::DEFAULT_CONN
+                    && !session.session_handlers.read().unwrap().is_empty()
+                    && session.connection_round_state.lock().unwrap().is_connected()
+                    && (id.parse::<std::net::IpAddr>().is_ok()
+                        || id.parse::<std::net::SocketAddr>().is_ok())
+            })
+            .map(|((id, _), _)| id.clone())
+            .collect()
+    }
+
+    #[inline]
     pub fn get_session_count(peer_id: String, conn_type: ConnType) -> usize {
         SESSIONS
             .read()
@@ -2404,6 +2422,28 @@ pub mod sessions {
     mod tests {
         use super::*;
         use hbb_common::{config::OVERWRITE_LOCAL_SETTINGS, tokio::sync::mpsc};
+
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        #[test]
+        fn direct_status_tracks_transport_not_open_windows() {
+            let id = "192.0.2.9:21118".to_owned();
+            let session = FlutterSession::default();
+            session
+                .session_handlers
+                .write()
+                .unwrap()
+                .insert(SessionID::new_v4(), Default::default());
+            let state = session.connection_round_state.clone();
+            let key = (id.clone(), ConnType::DEFAULT_CONN);
+            SESSIONS.write().unwrap().insert(key.clone(), session);
+            let round = state.lock().unwrap().new_round();
+            assert!(!connected_ip_desktops().contains(&id));
+            state.lock().unwrap().set_connected();
+            assert!(connected_ip_desktops().contains(&id));
+            state.lock().unwrap().set_disconnected(round);
+            assert!(!connected_ip_desktops().contains(&id));
+            SESSIONS.write().unwrap().remove(&key);
+        }
 
         #[test]
         fn closing_last_desktop_window_stops_same_peer_connections_before_ui_cleanup() {

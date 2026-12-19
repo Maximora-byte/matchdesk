@@ -16,6 +16,7 @@ import 'package:flutter_hbb/models/peer_model.dart';
 
 import '../../common.dart' hide Dialog;
 import '../../common/formatter/id_formatter.dart';
+import '../../common/matchdesk_device_selection.dart';
 import '../../common/matchdesk_streaming.dart';
 import '../../common/widgets/matchdesk_mark.dart';
 import '../../common/widgets/peer_tab_page.dart';
@@ -175,6 +176,8 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
   updateStatus() async {
     final status =
         jsonDecode(await bind.mainGetConnectStatus()) as Map<String, dynamic>;
+    if (!mounted) return;
+    MatchDeskDeviceSelection.updateIpDesktops(status['ip_desktops'] as List?);
     final statusNum = status['status_num'] as int;
     if (statusNum == 0) {
       stateGlobal.svcStatus.value = SvcStatus.connecting;

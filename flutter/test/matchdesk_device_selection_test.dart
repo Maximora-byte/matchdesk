@@ -30,6 +30,35 @@ Widget workspace(Future<void> Function(String) save,
     );
 
 void main() {
+  test('direct endpoint labels exclude ordinary device IDs and host names', () {
+    for (final id in ['192.0.2.5', '2001:db8::a', '[2001:db8::a]:21118']) {
+      expect(MatchDeskDeviceSelection.directStatus(id), 'Direct IP Access');
+    }
+    for (final id in ['123456789', 'pc.local:21118', '192.0.2.1:bad']) {
+      expect(MatchDeskDeviceSelection.directStatus(id), isNull);
+    }
+  });
+
+  testWidgets('IP card does not report an offline ID for a direct endpoint',
+      (tester) async {
+    const endpoint = '192.168.137.68:21118';
+    await tester.pumpWidget(workspace((_) async {},
+        profile: '{"peerId":"$endpoint","host":""}'));
+    MatchDeskDeviceSelection.selected.value =
+        (id: endpoint, title: 'Mac', platform: 'Mac OS', online: false);
+    await tester.pumpAndSettle();
+    expect(find.text('Offline'), findsNothing);
+    expect(find.text('Direct IP Access'), findsOneWidget);
+    addTearDown(() => MatchDeskDeviceSelection.updateIpDesktops(null));
+    MatchDeskDeviceSelection.updateIpDesktops([endpoint]);
+    await tester.pump();
+    expect(find.text('Connected'), findsOneWidget);
+    MatchDeskDeviceSelection.updateIpDesktops(['192.168.137.1:21118']);
+    await tester.pump();
+    expect(find.text('Connected'), findsNothing);
+    expect(find.text('Direct IP Access'), findsOneWidget);
+  });
+
   final ios = TargetPlatformVariant.only(TargetPlatform.iOS);
 
   testWidgets('intent opens the stream for the selected device',

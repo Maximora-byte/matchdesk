@@ -1185,7 +1185,9 @@ pub fn main_get_lan_peers() -> String {
 pub fn main_get_connect_status() -> String {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
-        serde_json::to_string(&get_connect_status()).unwrap_or("".to_string())
+        let mut status = serde_json::json!(get_connect_status());
+        status["ip_desktops"] = serde_json::json!(sessions::connected_ip_desktops());
+        status.to_string()
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
@@ -2376,7 +2378,14 @@ pub fn session_register_gpu_texture(
 }
 
 pub fn query_onlines(ids: Vec<String>) {
-    let _ = flutter::async_tasks::query_onlines(ids);
+    // IP endpoints have no rendezvous entry. Keep their addresses local.
+    let ids: Vec<_> = ids
+        .into_iter()
+        .filter(|id| id.parse::<std::net::IpAddr>().is_err() && id.parse::<std::net::SocketAddr>().is_err())
+        .collect();
+    if !ids.is_empty() {
+        let _ = flutter::async_tasks::query_onlines(ids);
+    }
 }
 
 pub fn version_to_number(v: String) -> SyncReturn<i64> {
