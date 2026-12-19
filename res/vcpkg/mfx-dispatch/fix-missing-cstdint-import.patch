@@ -59,8 +59,8 @@ index 9d3823ec3e4a06851c689810c9d1accb2dfb42f9..beea53220c4b016f8520acb5a3073cbd
 @@ -23,6 +23,7 @@
  #include <stdlib.h>
  #include <string.h>
-
+ 
 +#include <cstdint>
  #include <list>
-
+ 
  #include "mfxloader.h"
